@@ -24,6 +24,8 @@ import org.daemonlogic.scry.data.model.*
 import org.daemonlogic.scry.data.network.BinanceWebSocketManager
 import org.daemonlogic.scry.data.network.CycleNetworkBudget
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
+import org.daemonlogic.scry.domain.BucketClockScheduler
+import org.daemonlogic.scry.domain.HorizonFeedRouter
 import org.daemonlogic.scry.domain.adaptive.AdaptiveConfig
 import org.daemonlogic.scry.domain.adaptive.AdaptiveDecisionEngine
 import org.daemonlogic.scry.domain.adaptive.AdaptiveRuntime
@@ -1470,8 +1472,9 @@ class AlphaPulseRepository(
                     )
                 forecastTargets.add(target)
 
-                // Phase-locked target timestamp to candle boundary (:00.000s)
-                val targetTimestamp = ((now / 60000L) + h.minutes) * 60000L
+                // Clock-aligned target timestamp to the horizon's wall-clock bucket.
+                val targetTimestamp =
+                    BucketClockScheduler.bucketEnd(now, HorizonFeedRouter.bucketIntervalMs(h.id))
 
                 // Throttle window = full horizon length: a new forecast is only issued once the
                 // previous one for the same horizon has settled (or expired). The previous

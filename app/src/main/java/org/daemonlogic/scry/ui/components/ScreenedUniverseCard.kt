@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -292,7 +293,8 @@ fun ScreenedUniverseCard(
                     modifier =
                         Modifier
                             .background(BrandSurface)
-                            .border(1.dp, BrandBorder),
+                            .border(1.dp, BrandBorder)
+                            .heightIn(max = 320.dp),
                 ) {
                     // Searchable combobox: type-to-filter with keyboard navigation
                     // (Up / Down / Enter / Escape).
@@ -347,7 +349,12 @@ fun ScreenedUniverseCard(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = "No matching coin",
+                                    text =
+                                        if (allActiveCoins.isEmpty()) {
+                                            "Loading active universe..."
+                                        } else {
+                                            "No matching coin"
+                                        },
                                     color = TextTertiary,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,

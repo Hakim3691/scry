@@ -1,9 +1,6 @@
 package org.daemonlogic.scry.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +11,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,19 +21,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.daemonlogic.scry.core.Formatters
+import org.daemonlogic.scry.data.model.ModelDownloadManager
 import org.daemonlogic.scry.domain.screener.ReferenceCoins
 import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.components.PredictionLedgerSection
-import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandBearish
-import org.daemonlogic.scry.ui.theme.BrandBorder
-import org.daemonlogic.scry.ui.theme.BrandCard
 import org.daemonlogic.scry.ui.theme.BrandDark
 import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
@@ -68,6 +60,7 @@ fun PredictionScreen(
         predictionViewModel?.uiState?.collectAsStateWithLifecycle()
             ?: remember { mutableStateOf(PredictionUiState()) }
     )
+    val modelDownloadState = remember { ModelDownloadManager.stateOf("chronos") }
 
     val selectedSymbol = predictionUiState.selectedSymbol
     val baseSymbol = if (selectedSymbol.isBlank()) "\u2014" else ReferenceCoins.baseSymbol(selectedSymbol)
@@ -130,25 +123,6 @@ fun PredictionScreen(
             } else {
                 Spacer(modifier = Modifier.weight(1f))
             }
-            // Compact asset pill / re-selector inside the header (PRD §3 UI).
-            Row(
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(BrandCard)
-                        .border(BorderStroke(1.dp, BrandBorder), RoundedCornerShape(50))
-                        .clickable { onChangeCoin() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = baseSymbol,
-                    color = BrandAccent,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Text(text = " \u25BE", color = BrandAccent)
-            }
         }
 
         val status =
@@ -174,6 +148,8 @@ fun PredictionScreen(
             onExportClick = { vm?.exportAndShareAuditCsv() },
             rows = rows,
             emptyMessage = emptyMessage,
+            showSettled = predictionUiState.showSettled,
+            onToggleSettled = { value -> predictionViewModel?.setShowSettled(value) },
         )
 
         Text(

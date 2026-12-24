@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -65,7 +66,11 @@ fun CoinDropdown(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.background(BrandSurface).border(1.dp, BrandBorder),
+            modifier =
+                Modifier
+                    .background(BrandSurface)
+                    .border(1.dp, BrandBorder)
+                    .heightIn(max = 300.dp),
         ) {
             if (coins.isEmpty()) {
                 DropdownMenuItem(text = { Text("No coins", color = TextTertiary) }, onClick = {})

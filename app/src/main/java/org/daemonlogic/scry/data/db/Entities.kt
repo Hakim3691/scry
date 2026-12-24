@@ -37,6 +37,22 @@ data class PredictionEntity(
     val errorPct: Double? = null,
     val inCone: Boolean? = null,
     val learningAction: String = "Pending Settlement",
+    /** Prediction-market telemetry: probability the price finishes above the strike. */
+    @ColumnInfo(defaultValue = "0.0") val pUp: Double = 0.0,
+    /** Prediction-market telemetry: probability the price finishes below the strike. */
+    @ColumnInfo(defaultValue = "0.0") val pDown: Double = 0.0,
+    /** Prediction-market telemetry: best yes ask price observed on the venue. */
+    @ColumnInfo(defaultValue = "NULL") val marketYesAskPrice: Double? = null,
+    /** Prediction-market telemetry: net edge after fees. */
+    @ColumnInfo(defaultValue = "0.0") val netEdge: Double = 0.0,
+    /** Prediction-market telemetry: oracle basis offset in USD. */
+    @ColumnInfo(defaultValue = "0.0") val oracleBasisOffsetUsd: Double = 0.0,
+    /** Prediction-market telemetry: Brier score contribution. */
+    @ColumnInfo(defaultValue = "NULL") val brierContribution: Double? = null,
+    /** Prediction-market telemetry: log-loss contribution. */
+    @ColumnInfo(defaultValue = "NULL") val logLossContribution: Double? = null,
+    /** Prediction-market telemetry: gate decision reason. */
+    @ColumnInfo(defaultValue = "''") val gateReason: String = "",
     /** Model provider that generated this forecast (for §19 independent cross-validation). */
     val modelProvider: String = "",
     val versionTag: String = "", // Links to ModelVersion for §55 reproducibility

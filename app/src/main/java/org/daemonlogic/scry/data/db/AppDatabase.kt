@@ -38,7 +38,7 @@ import org.daemonlogic.scry.data.local.CandleEntity
         // C-101: the workspace tables the retired `proactive_ms_db` used to own.
         AssetEntity::class, CampaignEntity::class, AuditTrailEntity::class, CandleEntity::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -309,6 +309,23 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * v1.0.3: adds prediction-market telemetry columns to the price ledger.
+         */
+        internal val MIGRATION_18_19 =
+            object : Migration(18, 19) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    addColumnIfMissing(db, "predictions", "pUp", "REAL NOT NULL DEFAULT 0.0")
+                    addColumnIfMissing(db, "predictions", "pDown", "REAL NOT NULL DEFAULT 0.0")
+                    addColumnIfMissing(db, "predictions", "marketYesAskPrice", "REAL")
+                    addColumnIfMissing(db, "predictions", "netEdge", "REAL NOT NULL DEFAULT 0.0")
+                    addColumnIfMissing(db, "predictions", "oracleBasisOffsetUsd", "REAL NOT NULL DEFAULT 0.0")
+                    addColumnIfMissing(db, "predictions", "brierContribution", "REAL")
+                    addColumnIfMissing(db, "predictions", "logLossContribution", "REAL")
+                    addColumnIfMissing(db, "predictions", "gateReason", "TEXT NOT NULL DEFAULT ''")
+                }
+            }
+
         private fun addColumnIfMissing(
             db: SupportSQLiteDatabase,
             table: String,
@@ -363,6 +380,7 @@ abstract class AppDatabase : RoomDatabase() {
                             MIGRATION_15_16,
                             MIGRATION_16_17,
                             MIGRATION_17_18,
+                            MIGRATION_18_19,
                         ).addCallback(CATALOGUE_SEED)
                         .fallbackToDestructiveMigration()
                         .build()

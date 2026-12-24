@@ -82,8 +82,18 @@ fun PredictionLedgerSection(
     onExportClick: () -> Unit,
     rows: List<PredictionEntity>,
     emptyMessage: String = "No forecast rows match the active filter",
+    showSettled: Boolean = false,
+    onToggleSettled: ((Boolean) -> Unit)? = null,
 ) {
-    var showSettled by remember { mutableStateOf(false) }
+    var internalShowSettled by remember { mutableStateOf(false) }
+    val effectiveShowSettled = onToggleSettled?.let { showSettled } ?: internalShowSettled
+    val toggleSettled: () -> Unit = {
+        if (onToggleSettled != null) {
+            onToggleSettled(!effectiveShowSettled)
+        } else {
+            internalShowSettled = !internalShowSettled
+        }
+    }
 
     val filteredList = rows
     val pendingCount = filteredList.count { !it.settled }
@@ -91,7 +101,7 @@ fun PredictionLedgerSection(
 
     // The ledger is a working list: a settled row has already been graded, so it only
     // appears when the user asks for it.
-    val visibleList = filteredList.filter { showSettled || !it.settled }
+    val visibleList = filteredList.filter { effectiveShowSettled || !it.settled }
 
     val filteredSettled = filteredList.filter { it.settled }
     val filteredHit = filteredList.count { it.settled && it.inCone == true }
@@ -135,8 +145,8 @@ fun PredictionLedgerSection(
             settledCount = settledCount,
             summary = hitRateText,
             summaryColor = hitRateColor,
-            showSettled = showSettled,
-            onToggleSettled = { showSettled = !showSettled },
+            showSettled = effectiveShowSettled,
+            onToggleSettled = toggleSettled,
             onExportClick = onExportClick,
             onClearClick = onClearClick,
         )
@@ -271,6 +281,62 @@ fun PredictionLedgerSection(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.width(85.dp),
                         )
+                        Text(
+                            text = String.format(Locale.US, "%.2f", item.pUp),
+                            color = TextSecondary,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(55.dp),
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.2f", item.pDown),
+                            color = TextSecondary,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(55.dp),
+                        )
+                        Text(
+                            text = item.marketYesAskPrice?.let { String.format(Locale.US, "%.4f", it) } ?: "--",
+                            color = TextSecondary,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(70.dp),
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.4f", item.netEdge),
+                            color = TextSecondary,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(60.dp),
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.2f", item.oracleBasisOffsetUsd),
+                            color = TextSecondary,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(70.dp),
+                        )
+                        Text(
+                            text = item.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--",
+                            color = TextSecondary,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(65.dp),
+                        )
+                        Text(
+                            text = item.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--",
+                            color = TextSecondary,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(65.dp),
+                        )
+                        Text(
+                            text = if (item.gateReason.isBlank()) "--" else item.gateReason,
+                            color = TextSecondary,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(80.dp),
+                        )
                         Box(modifier = Modifier.width(90.dp)) {
                             if (item.settled) {
                                 val hit = item.inCone == true
@@ -323,6 +389,14 @@ fun PredictionLedgerSection(
                 LedgerHeaderCell("REALIZED", 75.dp)
                 LedgerHeaderCell("DEVIATION", 85.dp)
                 LedgerHeaderCell("CONE STATUS", 90.dp)
+                LedgerHeaderCell("pUp", 55.dp)
+                LedgerHeaderCell("pDown", 55.dp)
+                LedgerHeaderCell("marketYesAskPrice", 70.dp)
+                LedgerHeaderCell("netEdge", 60.dp)
+                LedgerHeaderCell("oracleBasisOffsetUsd", 70.dp)
+                LedgerHeaderCell("brierContribution", 65.dp)
+                LedgerHeaderCell("logLossContribution", 65.dp)
+                LedgerHeaderCell("gateReason", 80.dp)
                 LedgerHeaderCell("SGD LEARNING ACTION", 130.dp)
             },
             rows = tableRows,

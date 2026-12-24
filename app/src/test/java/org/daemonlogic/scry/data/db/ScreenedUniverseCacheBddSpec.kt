@@ -113,7 +113,7 @@ class ScreenedUniverseCacheBddSpec {
 
             assertEquals(
                 "Room must record the upgraded version (18 adds the candle-cache index)",
-                18,
+                19,
                 queryInt(raw, "PRAGMA user_version"),
             )
             assertEquals(
@@ -525,6 +525,7 @@ class ScreenedUniverseCacheBddSpec {
                 AppDatabase.MIGRATION_15_16,
                 AppDatabase.MIGRATION_16_17,
                 AppDatabase.MIGRATION_17_18,
+                AppDatabase.MIGRATION_18_19,
             ).build()
 
     private fun queryInt(
