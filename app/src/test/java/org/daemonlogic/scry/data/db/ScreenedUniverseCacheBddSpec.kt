@@ -112,8 +112,8 @@ class ScreenedUniverseCacheBddSpec {
             val raw = upgraded.openHelper.writableDatabase
 
             assertEquals(
-                "Room must record the upgraded version (17 adds the v1.1.12 W6 Kronos drift columns)",
-                17,
+                "Room must record the upgraded version (18 adds the candle-cache index)",
+                18,
                 queryInt(raw, "PRAGMA user_version"),
             )
             assertEquals(
@@ -524,6 +524,7 @@ class ScreenedUniverseCacheBddSpec {
                 AppDatabase.MIGRATION_14_15,
                 AppDatabase.MIGRATION_15_16,
                 AppDatabase.MIGRATION_16_17,
+                AppDatabase.MIGRATION_17_18,
             ).build()
 
     private fun queryInt(

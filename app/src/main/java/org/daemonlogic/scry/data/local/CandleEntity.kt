@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
  * Phase 2 (Spec §5 Heavy Data): persisted HTF candle store with UTC-normalized
  * timestamps, enabling the >4h staleness check before background re-download.
  */
-@Entity(tableName = "htf_candles")
+@Entity(tableName = "htf_candles", indices = [androidx.room.Index(value = ["symbol", "interval"])])
 data class CandleEntity(
     @PrimaryKey val id: String, // "<SYMBOL>|<interval>|<openTimeUtcMs>"
     val symbol: String,

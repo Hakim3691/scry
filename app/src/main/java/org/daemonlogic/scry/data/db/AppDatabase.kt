@@ -38,7 +38,7 @@ import org.daemonlogic.scry.data.local.CandleEntity
         // C-101: the workspace tables the retired `proactive_ms_db` used to own.
         AssetEntity::class, CampaignEntity::class, AuditTrailEntity::class, CandleEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -298,6 +298,17 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * v1.0.2: indexes the §5 candle cache so per-horizon Room reads stay cheap as the
+         * cache grows, and keeps the broader kline cache wiring fast on device.
+         */
+        internal val MIGRATION_17_18 =
+            object : Migration(17, 18) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_htf_candles_symbol_interval` ON `htf_candles` (`symbol`, `interval`)")
+                }
+            }
+
         private fun addColumnIfMissing(
             db: SupportSQLiteDatabase,
             table: String,
@@ -351,6 +362,7 @@ abstract class AppDatabase : RoomDatabase() {
                             MIGRATION_14_15,
                             MIGRATION_15_16,
                             MIGRATION_16_17,
+                            MIGRATION_17_18,
                         ).addCallback(CATALOGUE_SEED)
                         .fallbackToDestructiveMigration()
                         .build()

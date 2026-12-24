@@ -2538,19 +2538,55 @@ class AlphaPulseRepository(
                         "/fapi/v1/klines?symbol=$symbol&interval=${horizon.id}" +
                             "&limit=${CycleNetworkBudget.PATTERN_BARS}",
                     )
-                (0 until array.length()).map { index ->
-                    val bar = array.getJSONArray(index)
-                    PatternCandle(
-                        openTime = bar.getLong(0),
-                        open = bar.getDouble(1),
-                        high = bar.getDouble(2),
-                        low = bar.getDouble(3),
-                        close = bar.getDouble(4),
-                        volume = bar.getDouble(5),
-                    )
+                val parsed =
+                    (0 until array.length()).map { index ->
+                        val bar = array.getJSONArray(index)
+                        PatternCandle(
+                            openTime = bar.getLong(0),
+                            open = bar.getDouble(1),
+                            high = bar.getDouble(2),
+                            low = bar.getDouble(3),
+                            close = bar.getDouble(4),
+                            volume = bar.getDouble(5),
+                        )
+                    }
+                if (parsed.isNotEmpty()) {
+                    val entities =
+                        parsed.map { candle ->
+                            org.daemonlogic.scry.data.local.CandleEntity(
+                                id = "$symbol|${horizon.id}|${candle.openTime}",
+                                symbol = symbol,
+                                interval = horizon.id,
+                                openTimeUtcMs = candle.openTime,
+                                closeTimeUtcMs = candle.openTime + horizon.durationMs,
+                                open = candle.open,
+                                high = candle.high,
+                                low = candle.low,
+                                close = candle.close,
+                                volume = candle.volume,
+                                quoteVolume = 0.0,
+                                fetchedAtMs = now,
+                            )
+                        }
+                    klinesCache.putKlines(symbol, horizon.id, entities)
                 }
+                parsed
             } catch (_: Exception) {
-                cached?.candles ?: emptyList()
+                val roomCached = klinesCache.getKlines(symbol, horizon.id)
+                if (roomCached.isNotEmpty()) {
+                    roomCached.map { entity ->
+                        PatternCandle(
+                            openTime = entity.openTimeUtcMs,
+                            open = entity.open,
+                            high = entity.high,
+                            low = entity.low,
+                            close = entity.close,
+                            volume = entity.volume,
+                        )
+                    }
+                } else {
+                    cached?.candles ?: emptyList()
+                }
             }
         val fetchEndMs = System.currentTimeMillis()
         val fetchLatencyMs = fetchEndMs - fetchStartMs
@@ -2577,27 +2613,64 @@ class AlphaPulseRepository(
             return cached.candles
         }
 
+        val interval = CycleNetworkBudget.STRATEGY_INTERVAL
         val fetched =
             try {
                 val array =
                     client.getJsonArray(
                         "/fapi/v1/klines?symbol=$symbol" +
-                            "&interval=${CycleNetworkBudget.STRATEGY_INTERVAL}" +
+                            "&interval=$interval" +
                             "&limit=${CycleNetworkBudget.STRATEGY_BARS}",
                     )
-                (0 until array.length()).map { index ->
-                    val bar = array.getJSONArray(index)
-                    StrategyCandle(
-                        openTime = bar.getLong(0),
-                        open = bar.getDouble(1),
-                        high = bar.getDouble(2),
-                        low = bar.getDouble(3),
-                        close = bar.getDouble(4),
-                        volume = bar.getDouble(5),
-                    )
+                val parsed =
+                    (0 until array.length()).map { index ->
+                        val bar = array.getJSONArray(index)
+                        StrategyCandle(
+                            openTime = bar.getLong(0),
+                            open = bar.getDouble(1),
+                            high = bar.getDouble(2),
+                            low = bar.getDouble(3),
+                            close = bar.getDouble(4),
+                            volume = bar.getDouble(5),
+                        )
+                    }
+                if (parsed.isNotEmpty()) {
+                    val entities =
+                        parsed.map { candle ->
+                            org.daemonlogic.scry.data.local.CandleEntity(
+                                id = "$symbol|$interval|${candle.openTime}",
+                                symbol = symbol,
+                                interval = interval,
+                                openTimeUtcMs = candle.openTime,
+                                closeTimeUtcMs = candle.openTime + CycleNetworkBudget.STRATEGY_TTL_MS,
+                                open = candle.open,
+                                high = candle.high,
+                                low = candle.low,
+                                close = candle.close,
+                                volume = candle.volume,
+                                quoteVolume = 0.0,
+                                fetchedAtMs = now,
+                            )
+                        }
+                    klinesCache.putKlines(symbol, interval, entities)
                 }
+                parsed
             } catch (_: Exception) {
-                emptyList()
+                val roomCached = klinesCache.getKlines(symbol, interval)
+                if (roomCached.isNotEmpty()) {
+                    roomCached.map { entity ->
+                        StrategyCandle(
+                            openTime = entity.openTimeUtcMs,
+                            open = entity.open,
+                            high = entity.high,
+                            low = entity.low,
+                            close = entity.close,
+                            volume = entity.volume,
+                        )
+                    }
+                } else {
+                    emptyList()
+                }
             }
 
         val series =
