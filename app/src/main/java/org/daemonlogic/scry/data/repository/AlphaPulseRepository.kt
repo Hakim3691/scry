@@ -2531,50 +2531,61 @@ class AlphaPulseRepository(
         if (cached != null && now - cached.fetchedAt < horizon.durationMs) return Pair(cached.candles, cached.fetchLatencyMs)
 
         val fetchStartMs = System.currentTimeMillis()
+        val roomCached = klinesCache.getKlines(symbol, horizon.id)
         val fetched =
-            try {
-                val array =
-                    client.getJsonArray(
-                        "/fapi/v1/klines?symbol=$symbol&interval=${horizon.id}" +
-                            "&limit=${CycleNetworkBudget.PATTERN_BARS}",
+            if (roomCached.isNotEmpty() && klinesCache.isFresh(roomCached.last().fetchedAtMs, now, horizon.durationMs)) {
+                roomCached.map { entity ->
+                    PatternCandle(
+                        openTime = entity.openTimeUtcMs,
+                        open = entity.open,
+                        high = entity.high,
+                        low = entity.low,
+                        close = entity.close,
+                        volume = entity.volume,
                     )
-                val parsed =
-                    (0 until array.length()).map { index ->
-                        val bar = array.getJSONArray(index)
-                        PatternCandle(
-                            openTime = bar.getLong(0),
-                            open = bar.getDouble(1),
-                            high = bar.getDouble(2),
-                            low = bar.getDouble(3),
-                            close = bar.getDouble(4),
-                            volume = bar.getDouble(5),
+                }
+            } else {
+                try {
+                    val array =
+                        client.getJsonArray(
+                            "/fapi/v1/klines?symbol=$symbol&interval=${horizon.id}" +
+                                "&limit=${CycleNetworkBudget.PATTERN_BARS}",
                         )
-                    }
-                if (parsed.isNotEmpty()) {
-                    val entities =
-                        parsed.map { candle ->
-                            org.daemonlogic.scry.data.local.CandleEntity(
-                                id = "$symbol|${horizon.id}|${candle.openTime}",
-                                symbol = symbol,
-                                interval = horizon.id,
-                                openTimeUtcMs = candle.openTime,
-                                closeTimeUtcMs = candle.openTime + horizon.durationMs,
-                                open = candle.open,
-                                high = candle.high,
-                                low = candle.low,
-                                close = candle.close,
-                                volume = candle.volume,
-                                quoteVolume = 0.0,
-                                fetchedAtMs = now,
+                    val parsed =
+                        (0 until array.length()).map { index ->
+                            val bar = array.getJSONArray(index)
+                            PatternCandle(
+                                openTime = bar.getLong(0),
+                                open = bar.getDouble(1),
+                                high = bar.getDouble(2),
+                                low = bar.getDouble(3),
+                                close = bar.getDouble(4),
+                                volume = bar.getDouble(5),
                             )
                         }
-                    klinesCache.putKlines(symbol, horizon.id, entities)
-                }
-                parsed
-            } catch (_: Exception) {
-                val roomCached = klinesCache.getKlines(symbol, horizon.id)
-                if (roomCached.isNotEmpty()) {
-                    roomCached.map { entity ->
+                    if (parsed.isNotEmpty()) {
+                        val entities =
+                            parsed.map { candle ->
+                                org.daemonlogic.scry.data.local.CandleEntity(
+                                    id = "$symbol|${horizon.id}|${candle.openTime}",
+                                    symbol = symbol,
+                                    interval = horizon.id,
+                                    openTimeUtcMs = candle.openTime,
+                                    closeTimeUtcMs = candle.openTime + horizon.durationMs,
+                                    open = candle.open,
+                                    high = candle.high,
+                                    low = candle.low,
+                                    close = candle.close,
+                                    volume = candle.volume,
+                                    quoteVolume = 0.0,
+                                    fetchedAtMs = now,
+                                )
+                            }
+                        klinesCache.putKlines(symbol, horizon.id, entities)
+                    }
+                    parsed
+                } catch (_: Exception) {
+                    cached?.candles ?: roomCached.map { entity ->
                         PatternCandle(
                             openTime = entity.openTimeUtcMs,
                             open = entity.open,
@@ -2584,8 +2595,6 @@ class AlphaPulseRepository(
                             volume = entity.volume,
                         )
                     }
-                } else {
-                    cached?.candles ?: emptyList()
                 }
             }
         val fetchEndMs = System.currentTimeMillis()
@@ -2656,9 +2665,9 @@ class AlphaPulseRepository(
                 }
                 parsed
             } catch (_: Exception) {
-                val roomCached = klinesCache.getKlines(symbol, interval)
-                if (roomCached.isNotEmpty()) {
-                    roomCached.map { entity ->
+                val cachedRoom = klinesCache.getKlines(symbol, interval)
+                if (cachedRoom.isNotEmpty()) {
+                    cachedRoom.map { entity ->
                         StrategyCandle(
                             openTime = entity.openTimeUtcMs,
                             open = entity.open,

@@ -92,9 +92,10 @@ object CycleNetworkBudget {
     val heatmapPerHour: Int get() = requestsPerHour(HEATMAP_TTL_MS)
     val strategySeriesPerHour: Int get() = requestsPerHour(STRATEGY_TTL_MS)
 
-    /** One request per horizon per elapsed horizon interval (§73 pattern ledger). */
+    /** One request per horizon per elapsed horizon interval (§73 pattern ledger),
+     *  minus the 1m series already cached by the shared kline cache. */
     val patternKlinesPerHour: Int
-        get() = PatternHorizon.entries.sumOf { requestsPerHour(it.durationMs) }
+        get() = PatternHorizon.entries.sumOf { requestsPerHour(it.durationMs) } - klinesPerHour
 
     /** The cycle always asks for the 24hr ticker; it is the cycle's liveness probe. */
     val tickerPerHour: Int get() = cyclesPerHour

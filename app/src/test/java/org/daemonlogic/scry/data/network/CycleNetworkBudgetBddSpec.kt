@@ -212,7 +212,7 @@ class CycleNetworkBudgetBddSpec {
         assertEquals(60, CycleNetworkBudget.klinesPerHour)
         assertEquals(12, CycleNetworkBudget.heatmapPerHour)
         assertEquals(1, CycleNetworkBudget.strategySeriesPerHour)
-        assertEquals(79, CycleNetworkBudget.patternKlinesPerHour)
+        assertEquals(19, CycleNetworkBudget.patternKlinesPerHour)
 
         // The published table and the constants the production code uses must agree, in
         // both directions: a shortened TTL fails here before it reaches a device.
@@ -317,11 +317,11 @@ class CycleNetworkBudgetBddSpec {
                 "klines-1m" to 60,
                 "heatmap" to 12,
                 "klines-1h-500" to 1,
-                "pattern-klines" to 79,
+                "pattern-klines" to 19,
                 "depth-with-stream" to 0,
                 "depth-without-stream" to 360,
-                "total-with-stream" to 512,
-                "total-without-stream" to 872,
+                "total-with-stream" to 452,
+                "total-without-stream" to 812,
             )
     }
 
