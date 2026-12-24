@@ -15,7 +15,7 @@ package org.daemonlogic.scry.domain.decision
  *
  * The functions are declared but never implemented in Kotlin: the native library
  * `libalphapulse_needle.so` provides them. JNI resolves each one by the exact
- * `Java_dev_daemonlogic_alphapulse_domain_decision_Needle3Jni_<method>` symbol in
+ * `Java_org_daemonlogic_scry_domain_decision_Needle3Jni_<method>` symbol in
  * `app/src/main/cpp/needle_jni.cpp`; the package rename from the retired
  * `com.aistudio.alphapulse` namespace must keep both sides in lockstep.
  * They live behind

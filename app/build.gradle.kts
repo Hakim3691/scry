@@ -44,8 +44,17 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+    ndkVersion = "27.0.12077973"
+
     ndk {
       abiFilters += listOf("arm64-v8a")
+    }
+
+    externalNativeBuild {
+      cmake {
+        arguments += listOf("-DANDROID_STL=c++_static")
+        abiFilters += listOf("arm64-v8a")
+      }
     }
   }
 
@@ -83,13 +92,19 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
+  externalNativeBuild {
+    cmake {
+      path = file("src/main/cpp/CMakeLists.txt")
+      version = "3.22.1"
+    }
+  }
   buildFeatures {
     compose = true
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   androidResources {
-    noCompress += listOf("onnx", "bin")
+    noCompress += listOf("cact", "onnx", "bin")
   }
   lint {
     checkReleaseBuilds = false

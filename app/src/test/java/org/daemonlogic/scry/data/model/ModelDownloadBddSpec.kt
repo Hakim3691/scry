@@ -166,6 +166,28 @@ class ModelDownloadBddSpec {
             )
         }
 
+    @Test
+    fun `given a failed download when retried with a good host then it mounts`() =
+        runTest {
+            // Given a first attempt that fails
+            ModelDownloadStore.init(context)
+            server.enqueue(MockResponse().setResponseCode(503))
+            try {
+                ModelDownloadStore.download("chronos")
+            } catch (_: IOException) {
+            }
+            assertEquals(ModelLoadStatus.NOT_DOWNLOADED, ModelDownloadStore.stateOf("chronos").status)
+
+            // When the download is retried against a healthy host
+            server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(chronosBytes)))
+            ModelDownloadStore.download("chronos")
+
+            // Then the model mounts on the second attempt
+            assertEquals(ModelLoadStatus.READY, ModelDownloadStore.stateOf("chronos").status)
+            assertEquals(1f, ModelDownloadStore.stateOf("chronos").progress)
+            assertTrue(ModelDownloadStore.installedFile("chronos")!!.isFile)
+        }
+
     private fun prefs() = context.getSharedPreferences("alphapulse_model_downloads", Context.MODE_PRIVATE)
 
     private fun source(

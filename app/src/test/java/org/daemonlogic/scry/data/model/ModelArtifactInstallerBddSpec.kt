@@ -1,5 +1,6 @@
 package org.daemonlogic.scry.data.model
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -124,6 +125,55 @@ class ModelArtifactInstallerBddSpec {
             }
 
             // Then the partial download is removed
+            assertFalse(target.exists())
+            assertFalse(File(workDir, "$targetName.part").exists())
+        }
+
+    @Test
+    fun `given a cancelled download when installed then the partial file is removed`() =
+        runTest {
+            // Given a host that serves slowly enough to cancel mid-stream
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody(Buffer().write(ByteArray(1_000_000) { (it % 251).toByte() })),
+            )
+            val target = File(workDir, targetName)
+
+            // When the coroutine is cancelled while streaming
+            val job =
+                async {
+                    installer.install(source(sizeBytes = 1_000_000L), target)
+                }
+            kotlinx.coroutines.delay(10)
+            job.cancel()
+            try {
+                job.await()
+            } catch (_: kotlinx.coroutines.CancellationException) {
+            }
+
+            // Then no artifact and no partial file remain
+            assertFalse(target.exists())
+            assertFalse(File(workDir, "$targetName.part").exists())
+        }
+
+    @Test
+    fun `given an unreadable target parent when installed then it fails and leaves no partial`() =
+        runTest {
+            // Given a parent path that cannot be created (a file in the way)
+            val blocker = File(workDir, "blocker")
+            blocker.writeText("not a directory")
+            val target = File(blocker, targetName)
+            server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
+
+            // When the install is attempted
+            try {
+                installer.install(source(), target)
+                fail("Expected an IOException when the parent cannot be created")
+            } catch (expected: IOException) {
+            }
+
+            // Then nothing is mounted
             assertFalse(target.exists())
             assertFalse(File(workDir, "$targetName.part").exists())
         }
