@@ -34,16 +34,17 @@ data class PatternSgdStep(
     /** True when the model's argmax already matched the realized pattern. */
     val reinforced: Boolean,
     /** L1 magnitude of the weight update, for the audit trail. */
-    val weightDelta: Double
+    val weightDelta: Double,
 ) {
     /** e.g. `SGD Step: +w_reinforce (Loss: 0.69)`. */
     val action: String
-        get() = String.format(
-            Locale.US,
-            "SGD Step: %s (Loss: %.2f)",
-            if (reinforced) "+w_reinforce" else "- w_penalty",
-            loss
-        )
+        get() =
+            String.format(
+                Locale.US,
+                "SGD Step: %s (Loss: %.2f)",
+                if (reinforced) "+w_reinforce" else "- w_penalty",
+                loss,
+            )
 }
 
 /**
@@ -56,7 +57,7 @@ data class PatternSgdStep(
 class PatternSgdModel(
     val classes: List<String>,
     val learningRate: Double = DEFAULT_LEARNING_RATE,
-    private val weights: Array<DoubleArray> = Array(classes.size) { DoubleArray(classes.size) }
+    private val weights: Array<DoubleArray> = Array(classes.size) { DoubleArray(classes.size) },
 ) {
     init {
         require(classes.isNotEmpty()) { "A pattern model needs at least one class" }
@@ -76,11 +77,12 @@ class PatternSgdModel(
     /** Softmax probabilities for one evidence vector. */
     fun probabilities(features: DoubleArray): DoubleArray {
         require(features.size == classes.size) { "Features must align with the class list" }
-        val logits = DoubleArray(classes.size) { row ->
-            var total = 0.0
-            for (column in features.indices) total += weights[row][column] * features[column]
-            total
-        }
+        val logits =
+            DoubleArray(classes.size) { row ->
+                var total = 0.0
+                for (column in features.indices) total += weights[row][column] * features[column]
+                total
+            }
         val maxLogit = logits.max()
         val exponents = DoubleArray(logits.size) { exp(logits[it] - maxLogit) }
         val normaliser = exponents.sum()
@@ -88,7 +90,10 @@ class PatternSgdModel(
     }
 
     /** Categorical cross-entropy of [realizedId] under the current weights. */
-    fun loss(features: DoubleArray, realizedId: String): Double {
+    fun loss(
+        features: DoubleArray,
+        realizedId: String,
+    ): Double {
         val position = classes.indexOf(realizedId)
         require(position >= 0) { "Unknown realized pattern '$realizedId'" }
         return -ln(probabilities(features)[position].coerceAtLeast(PROBABILITY_FLOOR))
@@ -100,7 +105,10 @@ class PatternSgdModel(
      * The returned loss is the loss *before* the update — the number the ledger prints for
      * the settled prediction — while the weights carried forward are already updated.
      */
-    fun step(features: DoubleArray, realizedId: String): PatternSgdStep {
+    fun step(
+        features: DoubleArray,
+        realizedId: String,
+    ): PatternSgdStep {
         val realizedIndex = classes.indexOf(realizedId)
         require(realizedIndex >= 0) { "Unknown realized pattern '$realizedId'" }
 
@@ -128,14 +136,15 @@ class PatternSgdModel(
             predictedId = classes[predictedIndex],
             loss = loss,
             reinforced = predictedIndex == realizedIndex,
-            weightDelta = delta
+            weightDelta = delta,
         )
     }
 
     /** Round-trip form for the single-row persistence of this head. */
-    fun toCsv(): String = weights.joinToString(ROW_SEPARATOR) { row ->
-        row.joinToString(VALUE_SEPARATOR) { it.toString() }
-    }
+    fun toCsv(): String =
+        weights.joinToString(ROW_SEPARATOR) { row ->
+            row.joinToString(VALUE_SEPARATOR) { it.toString() }
+        }
 
     companion object {
         const val DEFAULT_LEARNING_RATE = 0.08
@@ -151,13 +160,14 @@ class PatternSgdModel(
         fun fromCsv(
             classes: List<String>,
             learningRate: Double,
-            csv: String
+            csv: String,
         ): PatternSgdModel {
             val neutral = PatternSgdModel(classes, learningRate)
             if (csv.isBlank()) return neutral
-            val rows = csv.split(ROW_SEPARATOR).map { row ->
-                row.split(VALUE_SEPARATOR).mapNotNull { it.toDoubleOrNull() }
-            }
+            val rows =
+                csv.split(ROW_SEPARATOR).map { row ->
+                    row.split(VALUE_SEPARATOR).mapNotNull { it.toDoubleOrNull() }
+                }
             if (rows.size != classes.size || rows.any { it.size != classes.size }) return neutral
             return PatternSgdModel(classes, learningRate, Array(classes.size) { rows[it].toDoubleArray() })
         }

@@ -4,11 +4,10 @@ import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
-import androidx.room.PrimaryKey
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 import org.daemonlogic.scry.domain.strategy.SignalDirection
 import org.daemonlogic.scry.domain.strategy.StrategySignal
-import kotlinx.coroutines.flow.Flow
 
 /**
  * §74 / Contract C-56 — persistence for the §3/§74 quantitative strategy signals.
@@ -31,7 +30,6 @@ import kotlinx.coroutines.flow.Flow
  * Spec Ref: §74 Auxiliary Confluence Screeners & Quantitative Strategy Models, C-56
  */
 object StrategySignalSchema {
-
     const val TABLE = "strategy_signal_ledger"
 
     /** The row key: `asset|strategyId|barOpenTime`. */
@@ -41,46 +39,51 @@ object StrategySignalSchema {
     val OUTCOME_FIELDS: List<String> = listOf("settled", "outcome", "resolvedAt")
 
     /** The column order is the record's contract; exports and the guard spec read it. */
-    val LEDGER_FIELDS: List<String> = listOf(
-        "asset",
-        "strategyId",
-        "strategyName",
-        "direction",
-        "entry",
-        "exit",
-        "invalidation",
-        "distanceAtr",
-        "zoneTouches",
-        "detail",
-        "barOpenTime",
-        "issuedTimestamp",
-        "settled",
-        "outcome",
-        "resolvedAt"
-    )
+    val LEDGER_FIELDS: List<String> =
+        listOf(
+            "asset",
+            "strategyId",
+            "strategyName",
+            "direction",
+            "entry",
+            "exit",
+            "invalidation",
+            "distanceAtr",
+            "zoneTouches",
+            "detail",
+            "barOpenTime",
+            "issuedTimestamp",
+            "settled",
+            "outcome",
+            "resolvedAt",
+        )
 
     /** The bar's own key, so one bar is one row per strategy. */
-    fun rowKey(asset: String, strategyId: String, barOpenTime: Long): String =
-        "$asset|$strategyId|$barOpenTime"
+    fun rowKey(
+        asset: String,
+        strategyId: String,
+        barOpenTime: Long,
+    ): String = "$asset|$strategyId|$barOpenTime"
 
     /** The production 11 -> 12 statement: the table as schema 12 created it. */
-    val DDL_V12: String = buildString {
-        append("CREATE TABLE IF NOT EXISTS `").append(TABLE).append("` (")
-        append("`id` TEXT NOT NULL, ")
-        append("`asset` TEXT NOT NULL, ")
-        append("`strategyId` TEXT NOT NULL, ")
-        append("`strategyName` TEXT NOT NULL, ")
-        append("`direction` TEXT NOT NULL, ")
-        append("`entry` REAL, ")
-        append("`exit` REAL, ")
-        append("`invalidation` REAL, ")
-        append("`distanceAtr` REAL, ")
-        append("`zoneTouches` INTEGER NOT NULL, ")
-        append("`detail` TEXT NOT NULL, ")
-        append("`barOpenTime` INTEGER NOT NULL, ")
-        append("`issuedTimestamp` INTEGER NOT NULL, ")
-        append("PRIMARY KEY(`id`))")
-    }
+    val DDL_V12: String =
+        buildString {
+            append("CREATE TABLE IF NOT EXISTS `").append(TABLE).append("` (")
+            append("`id` TEXT NOT NULL, ")
+            append("`asset` TEXT NOT NULL, ")
+            append("`strategyId` TEXT NOT NULL, ")
+            append("`strategyName` TEXT NOT NULL, ")
+            append("`direction` TEXT NOT NULL, ")
+            append("`entry` REAL, ")
+            append("`exit` REAL, ")
+            append("`invalidation` REAL, ")
+            append("`distanceAtr` REAL, ")
+            append("`zoneTouches` INTEGER NOT NULL, ")
+            append("`detail` TEXT NOT NULL, ")
+            append("`barOpenTime` INTEGER NOT NULL, ")
+            append("`issuedTimestamp` INTEGER NOT NULL, ")
+            append("PRIMARY KEY(`id`))")
+        }
 
     /**
      * The table as schema 13 defines it.
@@ -89,26 +92,27 @@ object StrategySignalSchema {
      * deliberately creates [DDL_V12] instead: running that statement with the grading
      * columns and then the 12 -> 13 ALTERs would add them twice and fail the upgrade.
      */
-    val DDL: String = buildString {
-        append("CREATE TABLE IF NOT EXISTS `").append(TABLE).append("` (")
-        append("`id` TEXT NOT NULL, ")
-        append("`asset` TEXT NOT NULL, ")
-        append("`strategyId` TEXT NOT NULL, ")
-        append("`strategyName` TEXT NOT NULL, ")
-        append("`direction` TEXT NOT NULL, ")
-        append("`entry` REAL, ")
-        append("`exit` REAL, ")
-        append("`invalidation` REAL, ")
-        append("`distanceAtr` REAL, ")
-        append("`zoneTouches` INTEGER NOT NULL, ")
-        append("`detail` TEXT NOT NULL, ")
-        append("`barOpenTime` INTEGER NOT NULL, ")
-        append("`issuedTimestamp` INTEGER NOT NULL, ")
-        append("`settled` INTEGER NOT NULL DEFAULT 0, ")
-        append("`outcome` TEXT, ")
-        append("`resolvedAt` INTEGER, ")
-        append("PRIMARY KEY(`id`))")
-    }
+    val DDL: String =
+        buildString {
+            append("CREATE TABLE IF NOT EXISTS `").append(TABLE).append("` (")
+            append("`id` TEXT NOT NULL, ")
+            append("`asset` TEXT NOT NULL, ")
+            append("`strategyId` TEXT NOT NULL, ")
+            append("`strategyName` TEXT NOT NULL, ")
+            append("`direction` TEXT NOT NULL, ")
+            append("`entry` REAL, ")
+            append("`exit` REAL, ")
+            append("`invalidation` REAL, ")
+            append("`distanceAtr` REAL, ")
+            append("`zoneTouches` INTEGER NOT NULL, ")
+            append("`detail` TEXT NOT NULL, ")
+            append("`barOpenTime` INTEGER NOT NULL, ")
+            append("`issuedTimestamp` INTEGER NOT NULL, ")
+            append("`settled` INTEGER NOT NULL DEFAULT 0, ")
+            append("`outcome` TEXT, ")
+            append("`resolvedAt` INTEGER, ")
+            append("PRIMARY KEY(`id`))")
+        }
 
     /**
      * The production 12 -> 13 statements (C-58).
@@ -117,11 +121,12 @@ object StrategySignalSchema {
      * was, and reads back as an unsettled signal with no outcome rather than being
      * rewritten or discarded.
      */
-    val MIGRATION_12_13_SQL: List<String> = listOf(
-        "ALTER TABLE `$TABLE` ADD COLUMN `settled` INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE `$TABLE` ADD COLUMN `outcome` TEXT",
-        "ALTER TABLE `$TABLE` ADD COLUMN `resolvedAt` INTEGER"
-    )
+    val MIGRATION_12_13_SQL: List<String> =
+        listOf(
+            "ALTER TABLE `$TABLE` ADD COLUMN `settled` INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE `$TABLE` ADD COLUMN `outcome` TEXT",
+            "ALTER TABLE `$TABLE` ADD COLUMN `resolvedAt` INTEGER",
+        )
 }
 
 /** One §74 signal row: the rule, its verdict and the levels it defined, for one bar. */
@@ -146,7 +151,7 @@ data class StrategySignalLedgerEntity(
     /** [StrategyOutcome] name, or null while the signal is ungraded. */
     val outcome: String? = null,
     /** When the grading bar closed, in epoch millis; null while ungraded. */
-    val resolvedAt: Long? = null
+    val resolvedAt: Long? = null,
 )
 
 /**
@@ -158,62 +163,73 @@ data class StrategySignalLedgerEntity(
 fun StrategySignal.toLedgerRow(
     asset: String,
     barOpenTime: Long,
-    issuedTimestamp: Long
-): StrategySignalLedgerEntity = StrategySignalLedgerEntity(
-    id = StrategySignalSchema.rowKey(asset, id, barOpenTime),
-    asset = asset,
-    strategyId = id,
-    strategyName = name,
-    direction = direction.name,
-    entry = entry,
-    exit = exit,
-    invalidation = invalidation,
-    distanceAtr = distanceAtr,
-    zoneTouches = zoneTouches,
-    detail = detail,
-    barOpenTime = barOpenTime,
-    issuedTimestamp = issuedTimestamp,
-    settled = false,
-    outcome = null,
-    resolvedAt = null
-)
+    issuedTimestamp: Long,
+): StrategySignalLedgerEntity =
+    StrategySignalLedgerEntity(
+        id = StrategySignalSchema.rowKey(asset, id, barOpenTime),
+        asset = asset,
+        strategyId = id,
+        strategyName = name,
+        direction = direction.name,
+        entry = entry,
+        exit = exit,
+        invalidation = invalidation,
+        distanceAtr = distanceAtr,
+        zoneTouches = zoneTouches,
+        detail = detail,
+        barOpenTime = barOpenTime,
+        issuedTimestamp = issuedTimestamp,
+        settled = false,
+        outcome = null,
+        resolvedAt = null,
+    )
 
 /** The row back on the domain shape, so a reader and the board cannot drift apart. */
-fun StrategySignalLedgerEntity.toSignal(): StrategySignal = StrategySignal(
-    id = strategyId,
-    name = strategyName,
-    direction = SignalDirection.values().firstOrNull { it.name.equals(direction, ignoreCase = true) }
-        ?: SignalDirection.NEUTRAL,
-    entry = entry,
-    exit = exit,
-    invalidation = invalidation,
-    detail = detail,
-    distanceAtr = distanceAtr,
-    zoneTouches = zoneTouches
-)
+fun StrategySignalLedgerEntity.toSignal(): StrategySignal =
+    StrategySignal(
+        id = strategyId,
+        name = strategyName,
+        direction =
+            SignalDirection.values().firstOrNull { it.name.equals(direction, ignoreCase = true) }
+                ?: SignalDirection.NEUTRAL,
+        entry = entry,
+        exit = exit,
+        invalidation = invalidation,
+        detail = detail,
+        distanceAtr = distanceAtr,
+        zoneTouches = zoneTouches,
+    )
 
 @Dao
 interface StrategySignalLedgerDao {
-
     /** One row per strategy per bar: the same bar replaces, a new bar appends. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(rows: List<StrategySignalLedgerEntity>)
 
     @Query(
         "SELECT * FROM ${StrategySignalSchema.TABLE} WHERE asset = :asset " +
-            "ORDER BY barOpenTime DESC, strategyId ASC LIMIT :limit"
+            "ORDER BY barOpenTime DESC, strategyId ASC LIMIT :limit",
     )
-    suspend fun latest(asset: String, limit: Int): List<StrategySignalLedgerEntity>
+    suspend fun latest(
+        asset: String,
+        limit: Int,
+    ): List<StrategySignalLedgerEntity>
 
     @Query(
         "SELECT * FROM ${StrategySignalSchema.TABLE} WHERE asset = :asset " +
-            "ORDER BY barOpenTime DESC, strategyId ASC LIMIT :limit"
+            "ORDER BY barOpenTime DESC, strategyId ASC LIMIT :limit",
     )
-    fun observeLatest(asset: String, limit: Int): Flow<List<StrategySignalLedgerEntity>>
+    fun observeLatest(
+        asset: String,
+        limit: Int,
+    ): Flow<List<StrategySignalLedgerEntity>>
 
     /** Bounded growth: rows older than [before] are no longer part of the audit window. */
     @Query("DELETE FROM ${StrategySignalSchema.TABLE} WHERE asset = :asset AND barOpenTime < :before")
-    suspend fun prune(asset: String, before: Long)
+    suspend fun prune(
+        asset: String,
+        before: Long,
+    )
 
     /**
      * C-58: rows still waiting for a grading bar, oldest first.
@@ -223,20 +239,27 @@ interface StrategySignalLedgerDao {
      */
     @Query(
         "SELECT * FROM ${StrategySignalSchema.TABLE} WHERE asset = :asset " +
-            "AND settled = 0 AND barOpenTime < :barOpenTime ORDER BY barOpenTime ASC"
+            "AND settled = 0 AND barOpenTime < :barOpenTime ORDER BY barOpenTime ASC",
     )
-    suspend fun pendingBefore(asset: String, barOpenTime: Long): List<StrategySignalLedgerEntity>
+    suspend fun pendingBefore(
+        asset: String,
+        barOpenTime: Long,
+    ): List<StrategySignalLedgerEntity>
 
     /** Writes one grading outcome without touching the row's signal. */
     @Query(
         "UPDATE ${StrategySignalSchema.TABLE} SET settled = 1, outcome = :outcome, " +
-            "resolvedAt = :resolvedAt WHERE id = :id"
+            "resolvedAt = :resolvedAt WHERE id = :id",
     )
-    suspend fun resolve(id: String, outcome: String, resolvedAt: Long)
+    suspend fun resolve(
+        id: String,
+        outcome: String,
+        resolvedAt: Long,
+    )
 
     /** C-58: every graded row for a coin, which is the strategy layer's sample. */
     @Query(
-        "SELECT * FROM ${StrategySignalSchema.TABLE} WHERE asset = :asset AND settled = 1"
+        "SELECT * FROM ${StrategySignalSchema.TABLE} WHERE asset = :asset AND settled = 1",
     )
     suspend fun graded(asset: String): List<StrategySignalLedgerEntity>
 }

@@ -17,7 +17,7 @@ data class ModelDownloadState(
     val modelId: String,
     val status: ModelLoadStatus = ModelLoadStatus.NOT_DOWNLOADED,
     /** 0f..1f transfer progress, meaningful while [status] is DOWNLOADING. */
-    val progress: Float = 0f
+    val progress: Float = 0f,
 )
 
 /**
@@ -30,7 +30,6 @@ data class ModelDownloadState(
  * never leave a model marked as mounted.
  */
 object ModelDownloadStore {
-
     private const val PREFS_NAME = "alphapulse_model_downloads"
     private const val KEY_READY = "ready_models"
 
@@ -59,21 +58,23 @@ object ModelDownloadStore {
         // artifact: right length, and a digest that matches (or was already checked
         // for this exact file state). Anything else is deleted, because a truncated
         // or rewritten checkpoint must be re-downloaded, never mounted.
-        val installed = persisted.filterTo(mutableSetOf()) { modelId ->
-            val source = sources.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) }
-                ?: return@filterTo false
-            val file = installedFile(modelId) ?: return@filterTo false
-            // Re-mounting always re-checks the pinned SHA-256; a length:lastModified
-            // token is never trusted on its own (PRD Feature 1, fail-closed).
-            when {
-                !file.isFile -> false
-                !ModelArtifactsVerifier.matches(source, file) -> {
-                    file.delete()
-                    false
+        val installed =
+            persisted.filterTo(mutableSetOf()) { modelId ->
+                val source =
+                    sources.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) }
+                        ?: return@filterTo false
+                val file = installedFile(modelId) ?: return@filterTo false
+                // Re-mounting always re-checks the pinned SHA-256; a length:lastModified
+                // token is never trusted on its own (PRD Feature 1, fail-closed).
+                when {
+                    !file.isFile -> false
+                    !ModelArtifactsVerifier.matches(source, file) -> {
+                        file.delete()
+                        false
+                    }
+                    else -> true
                 }
-                else -> true
             }
-        }
 
         // A checkpoint shipped inside the APK is mounted from those bytes, once,
         // with no network. The engine needs a path it can memory-map, so the
@@ -81,6 +82,9 @@ object ModelDownloadStore {
         // use; the copy is verified against the pinned size and digest.
         for (source in sources) {
             val target = installedFile(source.modelId) ?: continue
+            // A `.part` file left by a killed download is corrupt by definition
+            // (its bytes were never verified); remove it so it can never mount.
+            File(target.parentFile, "${target.name}.part").delete()
             if (BundledModelInstaller.install(context = ctx, source = source, target = target)) {
                 installed += source.modelId
             }
@@ -92,8 +96,7 @@ object ModelDownloadStore {
         _states.value = initialStates(installed)
     }
 
-    fun stateOf(modelId: String): ModelDownloadState =
-        _states.value[modelId] ?: ModelDownloadState(modelId)
+    fun stateOf(modelId: String): ModelDownloadState = _states.value[modelId] ?: ModelDownloadState(modelId)
 
     fun isReady(modelId: String): Boolean = stateOf(modelId).status == ModelLoadStatus.READY
 
@@ -108,8 +111,9 @@ object ModelDownloadStore {
         val source = sources.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) } ?: return
         if (stateOf(source.modelId).status != ModelLoadStatus.NOT_DOWNLOADED) return
 
-        val target = installedFile(source.modelId)
-            ?: throw IllegalStateException("ModelDownloadStore.init must be called before downloading")
+        val target =
+            installedFile(source.modelId)
+                ?: throw IllegalStateException("ModelDownloadStore.init must be called before downloading")
 
         update(source.modelId, ModelLoadStatus.DOWNLOADING, 0f)
         try {
@@ -135,23 +139,35 @@ object ModelDownloadStore {
     }
 
     /** Records that [file]'s digest matched, so the next launch can skip the hash. */
-    private fun rememberVerified(modelId: String, file: File) {
+    private fun rememberVerified(
+        modelId: String,
+        file: File,
+    ) {
         val tokens = verifiedTokens() + (modelId to ModelArtifactsVerifier.token(file))
-        prefs?.edit()
+        prefs
+            ?.edit()
             ?.putStringSet(KEY_VERIFIED, tokens.map { (id, token) -> "$id=$token" }.toSet())
             ?.apply()
     }
 
     private fun verifiedTokens(): Map<String, String> =
-        prefs?.getStringSet(KEY_VERIFIED, emptySet()).orEmpty()
+        prefs
+            ?.getStringSet(KEY_VERIFIED, emptySet())
+            .orEmpty()
             .mapNotNull { entry ->
                 val separator = entry.indexOf('=')
-                if (separator <= 0) null
-                else entry.substring(0, separator) to entry.substring(separator + 1)
-            }
-            .toMap()
+                if (separator <= 0) {
+                    null
+                } else {
+                    entry.substring(0, separator) to entry.substring(separator + 1)
+                }
+            }.toMap()
 
-    private fun update(modelId: String, status: ModelLoadStatus, progress: Float) {
+    private fun update(
+        modelId: String,
+        status: ModelLoadStatus,
+        progress: Float,
+    ) {
         _states.update { current ->
             current + (modelId to ModelDownloadState(modelId, status, progress.coerceIn(0f, 1f)))
         }
@@ -166,9 +182,10 @@ object ModelDownloadStore {
 
     private fun initialStates(ready: Set<String>): Map<String, ModelDownloadState> =
         sources.associate { source ->
-            source.modelId to ModelDownloadState(
-                modelId = source.modelId,
-                status = if (source.modelId in ready) ModelLoadStatus.READY else ModelLoadStatus.NOT_DOWNLOADED
-            )
+            source.modelId to
+                ModelDownloadState(
+                    modelId = source.modelId,
+                    status = if (source.modelId in ready) ModelLoadStatus.READY else ModelLoadStatus.NOT_DOWNLOADED,
+                )
         }
 }

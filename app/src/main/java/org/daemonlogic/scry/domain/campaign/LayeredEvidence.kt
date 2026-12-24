@@ -34,7 +34,7 @@ package org.daemonlogic.scry.domain.campaign
 enum class EvidenceLayer {
     PRICE,
     PATTERN,
-    STRATEGY
+    STRATEGY,
 }
 
 /**
@@ -55,7 +55,7 @@ data class LayerEvidence(
     val minSettled: Int,
     val measuredAt: Long = 0L,
     val evaluatedAt: Long = 0L,
-    val windowMinutes: Int = 0
+    val windowMinutes: Int = 0,
 ) {
     /** Hits as a percentage of settled rows; 0.0 when nothing settled. */
     val hitRatePct: Double get() = if (settled > 0) hits * 100.0 / settled else 0.0
@@ -72,9 +72,10 @@ data class LayerEvidence(
 
     /** Enough sample, enough correct calls, and measured inside its in-force window. */
     val qualified: Boolean
-        get() = staleReason == null &&
-            settled >= minSettled &&
-            Thresholds.current().isFloorReached(settled, hits)
+        get() =
+            staleReason == null &&
+                settled >= minSettled &&
+                Thresholds.current().isFloorReached(settled, hits)
 
     /**
      * The one-line account printed on the board, e.g. `1h 50.0% of 2 settled`.
@@ -85,11 +86,12 @@ data class LayerEvidence(
     fun describe(): String {
         val rate = Math.round(hitRatePct * 10.0) / 10.0
         val floor = Thresholds.current().describeFloor()
-        val base = when (layer) {
-            EvidenceLayer.STRATEGY ->
-                "strategy $rate% of $settled graded (needs $floor of $minSettled)"
-            else -> "$scope $rate% of $settled settled (needs $floor of $minSettled)"
-        }
+        val base =
+            when (layer) {
+                EvidenceLayer.STRATEGY ->
+                    "strategy $rate% of $settled graded (needs $floor of $minSettled)"
+                else -> "$scope $rate% of $settled settled (needs $floor of $minSettled)"
+            }
         return if (staleReason == null) base else "$base · $staleReason"
     }
 }
@@ -104,7 +106,7 @@ data class LayerEvidence(
 data class LayeredEvidenceVerdict(
     val price: List<LayerEvidence> = emptyList(),
     val pattern: List<LayerEvidence> = emptyList(),
-    val strategy: LayerEvidence? = null
+    val strategy: LayerEvidence? = null,
 ) {
     /** Horizons whose price cone has proven itself at its own 85% floor. */
     val provenPriceHorizons: List<String>
@@ -122,11 +124,12 @@ data class LayeredEvidenceVerdict(
 
     /** Every layer live for this verdict. */
     val activeLayers: Set<EvidenceLayer>
-        get() = buildSet {
-            if (canFeedCampaigns) add(EvidenceLayer.PRICE)
-            if (provenPatternHorizons.isNotEmpty()) add(EvidenceLayer.PATTERN)
-            if (strategy?.qualified == true) add(EvidenceLayer.STRATEGY)
-        }
+        get() =
+            buildSet {
+                if (canFeedCampaigns) add(EvidenceLayer.PRICE)
+                if (provenPatternHorizons.isNotEmpty()) add(EvidenceLayer.PATTERN)
+                if (strategy?.qualified == true) add(EvidenceLayer.STRATEGY)
+            }
 
     /**
      * Why staging is held. Empty when the price layer is proven; otherwise it names the
@@ -134,14 +137,17 @@ data class LayeredEvidenceVerdict(
      * rather than that "the gate" failed.
      */
     val blockingReasons: List<String>
-        get() = if (canStage) emptyList() else {
-            val unproven = price.filterNot { it.qualified }
-            if (unproven.isEmpty()) {
-                listOf("PRICE_LAYER_NOT_PROVEN(no price horizon has settled)")
+        get() =
+            if (canStage) {
+                emptyList()
             } else {
-                unproven.map { "PRICE_LAYER_NOT_PROVEN(${it.describe()})" }
+                val unproven = price.filterNot { it.qualified }
+                if (unproven.isEmpty()) {
+                    listOf("PRICE_LAYER_NOT_PROVEN(no price horizon has settled)")
+                } else {
+                    unproven.map { "PRICE_LAYER_NOT_PROVEN(${it.describe()})" }
+                }
             }
-        }
 
     /** One line for the board's gate note and the audit log. */
     fun summary(): String {
@@ -161,19 +167,36 @@ data class LayeredEvidenceVerdict(
  * without a database, a clock or a network.
  */
 object LayeredEvidenceGate {
-
     /** The PRICE layer for one horizon, at that horizon's own floor. */
-    fun price(horizonId: String, settled: Int, hits: Int, measuredAt: Long = 0L): LayerEvidence =
+    fun price(
+        horizonId: String,
+        settled: Int,
+        hits: Int,
+        measuredAt: Long = 0L,
+    ): LayerEvidence =
         record(
-            EvidenceLayer.PRICE, horizonId, settled, hits,
-            SignalEvidence.minSettledFor(horizonId), measuredAt
+            EvidenceLayer.PRICE,
+            horizonId,
+            settled,
+            hits,
+            SignalEvidence.minSettledFor(horizonId),
+            measuredAt,
         )
 
     /** The PATTERN layer for one horizon; it uses the same tiered floors as price. */
-    fun pattern(horizonId: String, settled: Int, hits: Int, measuredAt: Long = 0L): LayerEvidence =
+    fun pattern(
+        horizonId: String,
+        settled: Int,
+        hits: Int,
+        measuredAt: Long = 0L,
+    ): LayerEvidence =
         record(
-            EvidenceLayer.PATTERN, horizonId, settled, hits,
-            SignalEvidence.minSettledFor(horizonId), measuredAt
+            EvidenceLayer.PATTERN,
+            horizonId,
+            settled,
+            hits,
+            SignalEvidence.minSettledFor(horizonId),
+            measuredAt,
         )
 
     /**
@@ -183,8 +206,12 @@ object LayeredEvidenceGate {
      * sample accumulates quickly, and a coin is not credited for a strategy sample that
      * cannot yet distinguish 85% from a coin flip.
      */
-    fun strategy(symbol: String, settled: Int, hits: Int, measuredAt: Long = 0L): LayerEvidence =
-        record(EvidenceLayer.STRATEGY, symbol, settled, hits, STRATEGY_MIN_GRADED, measuredAt)
+    fun strategy(
+        symbol: String,
+        settled: Int,
+        hits: Int,
+        measuredAt: Long = 0L,
+    ): LayerEvidence = record(EvidenceLayer.STRATEGY, symbol, settled, hits, STRATEGY_MIN_GRADED, measuredAt)
 
     /** The configured sample floor for the pooled strategy layer (C-60). */
     val STRATEGY_MIN_GRADED: Int get() = Thresholds.current().minSettledStrategy
@@ -196,12 +223,13 @@ object LayeredEvidenceGate {
         price: List<LayerEvidence>,
         pattern: List<LayerEvidence> = emptyList(),
         strategy: LayerEvidence? = null,
-        nowMs: Long = 0L
-    ): LayeredEvidenceVerdict = LayeredEvidenceVerdict(
-        price = price.map { it.stampedAt(nowMs) }.sortedBy { it.scope },
-        pattern = pattern.map { it.stampedAt(nowMs) }.sortedBy { it.scope },
-        strategy = strategy?.stampedAt(nowMs)
-    )
+        nowMs: Long = 0L,
+    ): LayeredEvidenceVerdict =
+        LayeredEvidenceVerdict(
+            price = price.map { it.stampedAt(nowMs) }.sortedBy { it.scope },
+            pattern = pattern.map { it.stampedAt(nowMs) }.sortedBy { it.scope },
+            strategy = strategy?.stampedAt(nowMs),
+        )
 
     /**
      * Applies the evaluation instant and the live window to a record.
@@ -210,10 +238,11 @@ object LayeredEvidenceGate {
      * whatever it was when the row was built, so a configured change moves every verdict
      * without rebuilding the persisted ledgers.
      */
-    private fun LayerEvidence.stampedAt(nowMs: Long): LayerEvidence = copy(
-        evaluatedAt = nowMs,
-        windowMinutes = Thresholds.current().inForceWindowMinutes(scope)
-    )
+    private fun LayerEvidence.stampedAt(nowMs: Long): LayerEvidence =
+        copy(
+            evaluatedAt = nowMs,
+            windowMinutes = Thresholds.current().inForceWindowMinutes(scope),
+        )
 
     private fun record(
         layer: EvidenceLayer,
@@ -221,7 +250,7 @@ object LayeredEvidenceGate {
         settled: Int,
         hits: Int,
         minSettled: Int,
-        measuredAt: Long
+        measuredAt: Long,
     ): LayerEvidence {
         val safeSettled = settled.coerceAtLeast(0)
         return LayerEvidence(
@@ -231,7 +260,7 @@ object LayeredEvidenceGate {
             hits = hits.coerceIn(0, safeSettled),
             minSettled = minSettled,
             measuredAt = measuredAt,
-            windowMinutes = Thresholds.current().inForceWindowMinutes(scope)
+            windowMinutes = Thresholds.current().inForceWindowMinutes(scope),
         )
     }
 }

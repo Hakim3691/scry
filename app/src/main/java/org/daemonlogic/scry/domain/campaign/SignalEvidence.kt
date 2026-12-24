@@ -42,7 +42,6 @@ package org.daemonlogic.scry.domain.campaign
  * Spec Ref: Phase 2 C-57, §22, §67
  */
 object SignalEvidence {
-
     /**
      * A horizon must call its cone at least this often, as a percentage.
      *
@@ -74,7 +73,7 @@ object SignalEvidence {
         val settled: Int,
         val hits: Int,
         val measuredAt: Long = 0L,
-        val evaluatedAt: Long = 0L
+        val evaluatedAt: Long = 0L,
     ) {
         /** This horizon's own sample floor. */
         val minSettled: Int get() = minSettledFor(horizonId)
@@ -104,8 +103,9 @@ object SignalEvidence {
          */
         fun describe(): String {
             val rate = Math.round(hitRatePct * 10.0) / 10.0
-            val base = "$horizonId $rate% of $settled settled " +
-                "(needs ${Thresholds.current().describeFloor()} of $minSettled)"
+            val base =
+                "$horizonId $rate% of $settled settled " +
+                    "(needs ${Thresholds.current().describeFloor()} of $minSettled)"
             return if (staleReason == null) base else "$base · $staleReason"
         }
     }
@@ -122,18 +122,19 @@ object SignalEvidence {
         settled: Int,
         hits: Int,
         measuredAt: Long = 0L,
-        nowMs: Long = 0L
+        nowMs: Long = 0L,
     ): Boolean {
         val config = Thresholds.current()
         // C-61: a rate from outside its in-force window is not evidence, however good it
         // looks. Checked before the sample and the floor so a stale horizon is refused for
         // the reason that actually applies to it.
-        val inForce = EvidenceInForce.status(
-            label = "PRICE",
-            measuredAt = measuredAt,
-            nowMs = nowMs,
-            windowMinutes = config.inForceWindowMinutes(horizonId)
-        )
+        val inForce =
+            EvidenceInForce.status(
+                label = "PRICE",
+                measuredAt = measuredAt,
+                nowMs = nowMs,
+                windowMinutes = config.inForceWindowMinutes(horizonId),
+            )
         if (!inForce.inForce) return false
         if (settled < config.minSettledFor(horizonId)) return false
         return config.isFloorReached(settled, hits)
@@ -145,13 +146,13 @@ object SignalEvidence {
         settled: Int,
         hits: Int,
         measuredAt: Long = 0L,
-        nowMs: Long = 0L
+        nowMs: Long = 0L,
     ): HorizonEvidence =
         HorizonEvidence(
             horizonId = horizonId,
             settled = settled.coerceAtLeast(0),
             hits = hits.coerceIn(0, settled.coerceAtLeast(0)),
             measuredAt = measuredAt,
-            evaluatedAt = nowMs
+            evaluatedAt = nowMs,
         )
 }

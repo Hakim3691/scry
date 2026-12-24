@@ -2,8 +2,6 @@ package org.daemonlogic.scry.data.model
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
-import java.security.MessageDigest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,6 +11,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
+import java.security.MessageDigest
 
 /**
  * Where the TSFM weights live and when a mount is still trustworthy.
@@ -31,20 +31,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class ModelPersistenceBddSpec {
-
     private lateinit var context: Context
     private val payload = ByteArray(64_000) { (it % 251).toByte() }
-    private val source = ModelArtifactSource(
-        modelId = "chronos",
-        displayName = "Chronos-3 Tiny",
-        microcopy = "test model",
-        repoId = "test/chronos-onnx",
-        filePath = "onnx/model_quantized.onnx",
-        sizeBytes = payload.size.toLong(),
-        sha256 = MessageDigest.getInstance("SHA-256")
-            .digest(payload)
-            .joinToString("") { "%02x".format(it) }
-    )
+    private val source =
+        ModelArtifactSource(
+            modelId = "chronos",
+            displayName = "Chronos-3 Tiny",
+            microcopy = "test model",
+            repoId = "test/chronos-onnx",
+            filePath = "onnx/model_quantized.onnx",
+            sizeBytes = payload.size.toLong(),
+            sha256 =
+                MessageDigest
+                    .getInstance("SHA-256")
+                    .digest(payload)
+                    .joinToString("") { "%02x".format(it) },
+        )
 
     @Before
     fun setUp() {
@@ -116,28 +118,38 @@ class ModelPersistenceBddSpec {
     }
 
     @Test
-    fun `given no external storage when the model directory is resolved then it falls back to filesDir and never the cache`() {
-        val external = null
-        val files = File(context.filesDir, "app-files")
-        val cache = File(context.cacheDir, "app-cache")
+    fun `given internal storage when the model directory is resolved then it lives under filesDir and never the cache`() {
+        ModelDownloadStore.init(context)
+        val installed = ModelDownloadStore.installedFile("chronos")!!
+        val modelsDir = File(context.filesDir, "models")
+        val cache = context.cacheDir
 
-        val base = ModelFileLocator.baseDirectory(external, files)
-
-        assertEquals(
-            "Weights must survive an update and a cache sweep, so the fallback is the " +
-                "persistent files directory",
-            files,
-            base
+        assertTrue(
+            "Weights must survive an update and a cache sweep, so the mount lives in " +
+                "persistent app storage, never the cache",
+            installed.canonicalPath.startsWith(modelsDir.canonicalPath),
         )
         assertFalse(
             "The OS may delete cacheDir at any time; a model there is redownloaded",
-            base.canonicalPath.startsWith(cache.canonicalPath)
+            installed.canonicalPath.startsWith(cache.canonicalPath),
         )
     }
 
-    private fun modelRoot(): File =
-        File(context.getExternalFilesDir(null) ?: context.filesDir, "models")
+    @Test
+    fun `given a leftover part file when init runs then it is deleted and the model stays not downloaded`() {
+        ModelDownloadStore.init(context)
+        val installed = ModelDownloadStore.installedFile("chronos")!!
+        installed.parentFile!!.mkdirs()
+        val part = File(installed.parentFile, "${installed.name}.part")
+        part.writeBytes(byteArrayOf(1, 2, 3))
 
-    private fun prefs() =
-        context.getSharedPreferences("alphapulse_model_downloads", Context.MODE_PRIVATE)
+        ModelDownloadStore.init(context)
+
+        assertFalse("A leftover .part must be deleted on init", part.exists())
+        assertEquals(ModelLoadStatus.NOT_DOWNLOADED, ModelDownloadStore.stateOf("chronos").status)
+    }
+
+    private fun modelRoot(): File = File(context.filesDir, "models")
+
+    private fun prefs() = context.getSharedPreferences("alphapulse_model_downloads", Context.MODE_PRIVATE)
 }

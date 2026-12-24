@@ -14,19 +14,22 @@ import kotlin.math.max
  * Spec Ref: §24 Persistent Background Engine, C-71, C-77, C-92
  */
 object EvaluationContinuity {
-
     /** A silence shorter than this is a normal scheduling pause, not an interruption. */
     const val GAP_THRESHOLD_MS: Long = 60_000L
 
     /** One line about the last interruption, or null when the loop has been continuous. */
-    fun label(heartbeat: BackgroundEvaluationEngine.Heartbeat, nowMs: Long): String? {
+    fun label(
+        heartbeat: BackgroundEvaluationEngine.Heartbeat,
+        nowMs: Long,
+    ): String? {
         if (!heartbeat.hasRun) return null
         if (heartbeat.lastGapMs < GAP_THRESHOLD_MS) return null
-        val resumedAt = when {
-            heartbeat.lastGapEndedAtMs > 0L -> heartbeat.lastGapEndedAtMs
-            heartbeat.lastCycleAtMs > 0L -> heartbeat.lastCycleAtMs
-            else -> nowMs
-        }
+        val resumedAt =
+            when {
+                heartbeat.lastGapEndedAtMs > 0L -> heartbeat.lastGapEndedAtMs
+                heartbeat.lastCycleAtMs > 0L -> heartbeat.lastCycleAtMs
+                else -> nowMs
+            }
         return "EVAL GAP ${formatDuration(heartbeat.lastGapMs)} · RESUMED ${formatClock(resumedAt)} UTC"
     }
 
@@ -35,8 +38,11 @@ object EvaluationContinuity {
         val totalMinutes = max(0L, durationMs) / 60_000L
         val hours = totalMinutes / 60L
         val minutes = totalMinutes % 60L
-        return if (hours > 0) String.format(Locale.US, "%dh%02dm", hours, minutes)
-        else String.format(Locale.US, "%dm", minutes)
+        return if (hours > 0) {
+            String.format(Locale.US, "%dh%02dm", hours, minutes)
+        } else {
+            String.format(Locale.US, "%dm", minutes)
+        }
     }
 
     private fun formatClock(atMs: Long): String {
@@ -46,7 +52,7 @@ object EvaluationContinuity {
             Locale.US,
             "%02d:%02d",
             calendar.get(java.util.Calendar.HOUR_OF_DAY),
-            calendar.get(java.util.Calendar.MINUTE)
+            calendar.get(java.util.Calendar.MINUTE),
         )
     }
 }

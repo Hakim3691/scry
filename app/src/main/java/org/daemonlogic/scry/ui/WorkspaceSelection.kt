@@ -29,14 +29,16 @@ import kotlinx.coroutines.flow.asStateFlow
  * Spec Ref: §72, C-22, C-58, C-62
  */
 object WorkspaceSelection {
-
     /**
      * @param selected the symbol the operator selected, or null before the first pick
      * @param available the symbols the current universe admits, in rank order
      * @return the symbol to inspect, or null when [selected] names a coin the universe
      *   does not admit (the caller then reloads rather than repointing the desk)
      */
-    fun resolveSymbol(selected: String?, available: List<String>): String? {
+    fun resolveSymbol(
+        selected: String?,
+        available: List<String>,
+    ): String? {
         val wanted = selected?.takeIf { it.isNotBlank() }
         if (wanted != null) return wanted.takeIf { symbol -> available.any { it == symbol } }
         return available.firstOrNull()
@@ -46,21 +48,23 @@ object WorkspaceSelection {
      * Keeps the inspected board across a universe re-plan: by id when it survived, the
      * leading board when it did not, and nothing when there are no boards.
      */
-    fun keepCampaign(currentId: String?, nextIds: List<String>): String? =
-        currentId?.takeIf { id -> nextIds.any { it == id } } ?: nextIds.firstOrNull()
+    fun keepCampaign(
+        currentId: String?,
+        nextIds: List<String>,
+    ): String? = currentId?.takeIf { id -> nextIds.any { it == id } } ?: nextIds.firstOrNull()
 }
 
 /** Where a selection is remembered between processes. Deliberately tiny and fakeable. */
 interface SelectionPersistence {
     fun load(): String?
+
     fun save(symbol: String)
 }
 
 /** The persisted payload. Only a non-blank symbol is ever written or read back. */
 private class PreferencesSelectionPersistence(
-    private val prefs: SharedPreferences
+    private val prefs: SharedPreferences,
 ) : SelectionPersistence {
-
     override fun load(): String? = prefs.getString(KEY_SYMBOL, null)?.takeIf { it.isNotBlank() }
 
     override fun save(symbol: String) {
@@ -80,12 +84,12 @@ private class PreferencesSelectionPersistence(
  *   SharedPreferences by the first view model that owns an `Application`
  */
 class WorkspaceSelectionStore(
-    private var persistence: SelectionPersistence? = null
+    private var persistence: SelectionPersistence? = null,
 ) {
-
-    private val _selectedSymbol = MutableStateFlow(
-        persistence?.load()?.takeIf { it.isNotBlank() }
-    )
+    private val _selectedSymbol =
+        MutableStateFlow(
+            persistence?.load()?.takeIf { it.isNotBlank() },
+        )
     val selectedSymbol: StateFlow<String?> = _selectedSymbol.asStateFlow()
 
     /** Records a selection. A blank value is not a selection and changes nothing. */
@@ -102,12 +106,13 @@ class WorkspaceSelectionStore(
      */
     fun attach(context: Context) {
         if (persistence != null) return
-        val stored = PreferencesSelectionPersistence(
-            context.getSharedPreferences(
-                PreferencesSelectionPersistence.PREFS,
-                Context.MODE_PRIVATE
+        val stored =
+            PreferencesSelectionPersistence(
+                context.getSharedPreferences(
+                    PreferencesSelectionPersistence.PREFS,
+                    Context.MODE_PRIVATE,
+                ),
             )
-        )
         persistence = stored
         if (_selectedSymbol.value == null) {
             _selectedSymbol.value = stored.load()

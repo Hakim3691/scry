@@ -23,20 +23,21 @@ data class MetaFeatures(
     val microPressureScore: Double,
     val newsSentiment: Double,
     val isTrending: Double,
-    val isChop: Double
+    val isChop: Double,
 ) {
-    fun toVector(): DoubleArray = doubleArrayOf(
-        needleActionSign,
-        needleRawConf,
-        ensembleAlignment,
-        coneWidthPct,
-        lobPain,
-        dispersion,
-        microPressureScore,
-        newsSentiment,
-        isTrending,
-        isChop
-    )
+    fun toVector(): DoubleArray =
+        doubleArrayOf(
+            needleActionSign,
+            needleRawConf,
+            ensembleAlignment,
+            coneWidthPct,
+            lobPain,
+            dispersion,
+            microPressureScore,
+            newsSentiment,
+            isTrending,
+            isChop,
+        )
 }
 
 /** Exportable state of [DecisionMetaLabeler], so the warmed model survives a restart. */
@@ -47,7 +48,7 @@ data class MetaLabelerSnapshot(
     val m2: DoubleArray,
     val featureCounts: LongArray,
     val sampleCount: Long,
-    val driftEvents: Int
+    val driftEvents: Int,
 )
 
 /**
@@ -72,9 +73,8 @@ class DecisionMetaLabeler(
     private val driftTolerance: Double = AdaptiveConfig.META_LABELER_DRIFT_TOLERANCE,
     private val driftMinSamples: Int = AdaptiveConfig.META_LABELER_DRIFT_MIN_SAMPLES,
     private val coldStartSamples: Int = AdaptiveConfig.META_LABELER_COLD_START_SAMPLES,
-    private val featureCount: Int = AdaptiveConfig.META_LABELER_FEATURE_COUNT
+    private val featureCount: Int = AdaptiveConfig.META_LABELER_FEATURE_COUNT,
 ) {
-
     private val weights = DoubleArray(featureCount)
     private val means = DoubleArray(featureCount)
     private val m2 = DoubleArray(featureCount)
@@ -119,7 +119,10 @@ class DecisionMetaLabeler(
      * Learn one settled outcome: [success] is true when the proposal's direction
      * was right. Never throws; a non-finite feature contributes nothing.
      */
-    fun learn(features: MetaFeatures, success: Boolean) {
+    fun learn(
+        features: MetaFeatures,
+        success: Boolean,
+    ) {
         val vector = features.toVector()
         val prediction = probability(features)
         val target = if (success) 1.0 else 0.0
@@ -128,15 +131,17 @@ class DecisionMetaLabeler(
         for (index in 0 until minOf(featureCount, vector.size)) {
             val scaled = standardize(index, vector[index])
             val updated = weights[index] * (1.0 - weightDecay) + learningRate * error * scaled
-            weights[index] = updated.coerceIn(
-                -AdaptiveConfig.META_WEIGHT_CLAMP,
-                AdaptiveConfig.META_WEIGHT_CLAMP
-            )
+            weights[index] =
+                updated.coerceIn(
+                    -AdaptiveConfig.META_WEIGHT_CLAMP,
+                    AdaptiveConfig.META_WEIGHT_CLAMP,
+                )
         }
-        bias = (bias + learningRate * error).coerceIn(
-            -AdaptiveConfig.META_WEIGHT_CLAMP,
-            AdaptiveConfig.META_WEIGHT_CLAMP
-        )
+        bias =
+            (bias + learningRate * error).coerceIn(
+                -AdaptiveConfig.META_WEIGHT_CLAMP,
+                AdaptiveConfig.META_WEIGHT_CLAMP,
+            )
 
         updateStats(vector)
         recordOutcome(if (success) 1 else 0)
@@ -145,15 +150,16 @@ class DecisionMetaLabeler(
     }
 
     /** Export every parameter for the compact state file. */
-    fun exportSnapshot(): MetaLabelerSnapshot = MetaLabelerSnapshot(
-        weights = weights.copyOf(),
-        bias = bias,
-        means = means.copyOf(),
-        m2 = m2.copyOf(),
-        featureCounts = featureCounts.copyOf(),
-        sampleCount = sampleCount,
-        driftEvents = driftEvents
-    )
+    fun exportSnapshot(): MetaLabelerSnapshot =
+        MetaLabelerSnapshot(
+            weights = weights.copyOf(),
+            bias = bias,
+            means = means.copyOf(),
+            m2 = m2.copyOf(),
+            featureCounts = featureCounts.copyOf(),
+            sampleCount = sampleCount,
+            driftEvents = driftEvents,
+        )
 
     /** Restore parameters saved by [exportSnapshot]. */
     fun restore(snapshot: MetaLabelerSnapshot) {
@@ -171,14 +177,17 @@ class DecisionMetaLabeler(
         outcomeCursor = 0
     }
 
-    private fun standardize(index: Int, value: Double): Double {
+    private fun standardize(
+        index: Int,
+        value: Double,
+    ): Double {
         if (!value.isFinite()) return 0.0
         if (featureCounts[index] < 2) return value
         val variance = m2[index] / max(1L, featureCounts[index] - 1)
         val deviation = sqrt(max(variance, AdaptiveConfig.META_MIN_VARIANCE))
         return ((value - means[index]) / deviation).coerceIn(
             -AdaptiveConfig.META_STANDARDIZED_CLAMP,
-            AdaptiveConfig.META_STANDARDIZED_CLAMP
+            AdaptiveConfig.META_STANDARDIZED_CLAMP,
         )
     }
 
@@ -222,15 +231,15 @@ class DecisionMetaLabeler(
         }
     }
 
-    private fun sigmoid(value: Double): Double = when {
-        value >= 0.0 -> {
-            val z = exp(-value.coerceAtMost(60.0))
-            1.0 / (1.0 + z)
+    private fun sigmoid(value: Double): Double =
+        when {
+            value >= 0.0 -> {
+                val z = exp(-value.coerceAtMost(60.0))
+                1.0 / (1.0 + z)
+            }
+            else -> {
+                val z = exp(value.coerceAtLeast(-60.0))
+                z / (1.0 + z)
+            }
         }
-        else -> {
-            val z = exp(value.coerceAtLeast(-60.0))
-            z / (1.0 + z)
-        }
-    }
-
 }

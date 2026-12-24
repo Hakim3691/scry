@@ -7,8 +7,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Update
-import org.daemonlogic.scry.domain.pattern.PatternLedgerEntry
 import kotlinx.coroutines.flow.Flow
+import org.daemonlogic.scry.domain.pattern.PatternLedgerEntry
 
 /**
  * §73 / Contract C-23 — persistence for the secondary pattern ledger.
@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.Flow
  * Spec Ref: §73 Pattern Prediction & Learning Ledger, C-23
  */
 object PatternLedgerSchema {
-
     const val TABLE = "pattern_ledger"
 
     /** The row key. Not part of the directive's field list; the table needs one. */
@@ -49,39 +48,41 @@ object PatternLedgerSchema {
      * The directive's `PatternLedgerEntry` fields, with `predictedPattern` flattened.
      * Order is the column order of the exports, so it is part of the contract.
      */
-    val LEDGER_FIELDS: List<String> = listOf(
-        "asset",
-        "horizon",
-        "targetTime",
-        "predictedPatternId",
-        "predictedPatternName",
-        "predictedCategory",
-        "confidence",
-        "realizedPattern",
-        "fitLoss",
-        "status",
-        "sgdAction"
-    )
+    val LEDGER_FIELDS: List<String> =
+        listOf(
+            "asset",
+            "horizon",
+            "targetTime",
+            "predictedPatternId",
+            "predictedPatternName",
+            "predictedCategory",
+            "confidence",
+            "realizedPattern",
+            "fitLoss",
+            "status",
+            "sgdAction",
+        )
 
     /** The production 7 -> 8 statement, shared with the migration and its guard. */
-    val DDL: String = buildString {
-        append("CREATE TABLE IF NOT EXISTS `").append(TABLE).append("` (")
-        append("`").append(KEY_COLUMN).append("` TEXT NOT NULL, ")
-        append("`").append(ISSUED_COLUMN).append("` INTEGER NOT NULL, ")
-        append("`asset` TEXT NOT NULL, ")
-        append("`horizon` TEXT NOT NULL, ")
-        append("`targetTime` INTEGER NOT NULL, ")
-        append("`predictedPatternId` TEXT NOT NULL, ")
-        append("`predictedPatternName` TEXT NOT NULL, ")
-        append("`predictedCategory` TEXT NOT NULL, ")
-        append("`confidence` REAL NOT NULL, ")
-        append("`realizedPattern` TEXT, ")
-        append("`fitLoss` REAL, ")
-        append("`status` TEXT NOT NULL, ")
-        append("`sgdAction` TEXT NOT NULL, ")
-        append("`").append(SETTLED_COLUMN).append("` INTEGER NOT NULL, ")
-        append("PRIMARY KEY(`").append(KEY_COLUMN).append("`))")
-    }
+    val DDL: String =
+        buildString {
+            append("CREATE TABLE IF NOT EXISTS `").append(TABLE).append("` (")
+            append("`").append(KEY_COLUMN).append("` TEXT NOT NULL, ")
+            append("`").append(ISSUED_COLUMN).append("` INTEGER NOT NULL, ")
+            append("`asset` TEXT NOT NULL, ")
+            append("`horizon` TEXT NOT NULL, ")
+            append("`targetTime` INTEGER NOT NULL, ")
+            append("`predictedPatternId` TEXT NOT NULL, ")
+            append("`predictedPatternName` TEXT NOT NULL, ")
+            append("`predictedCategory` TEXT NOT NULL, ")
+            append("`confidence` REAL NOT NULL, ")
+            append("`realizedPattern` TEXT, ")
+            append("`fitLoss` REAL, ")
+            append("`status` TEXT NOT NULL, ")
+            append("`sgdAction` TEXT NOT NULL, ")
+            append("`").append(SETTLED_COLUMN).append("` INTEGER NOT NULL, ")
+            append("PRIMARY KEY(`").append(KEY_COLUMN).append("`))")
+        }
 
     /**
      * The production 8 -> 9 statements.
@@ -90,11 +91,12 @@ object PatternLedgerSchema {
      * before the ensemble was wired in still reads back coherently; `tsfmAligned` is
      * nullable because "the models had no opinion" is a real state, not a false one.
      */
-    val MIGRATION_8_9_SQL: List<String> = listOf(
-        "ALTER TABLE `$TABLE` ADD COLUMN `tsfmProvider` TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE `$TABLE` ADD COLUMN `tsfmDriftPct` REAL NOT NULL DEFAULT 0.0",
-        "ALTER TABLE `$TABLE` ADD COLUMN `tsfmAligned` INTEGER"
-    )
+    val MIGRATION_8_9_SQL: List<String> =
+        listOf(
+            "ALTER TABLE `$TABLE` ADD COLUMN `tsfmProvider` TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE `$TABLE` ADD COLUMN `tsfmDriftPct` REAL NOT NULL DEFAULT 0.0",
+            "ALTER TABLE `$TABLE` ADD COLUMN `tsfmAligned` INTEGER",
+        )
 
     /** Separate table: weights are a model, not an audit row. */
     const val WEIGHTS_TABLE = "pattern_sgd_weights"
@@ -128,7 +130,7 @@ data class PatternLedgerEntity(
     /** `chronos+timesfm`, `chronos`, `timesfm` or empty when no model forecast the horizon. */
     val tsfmProvider: String = "",
     val tsfmDriftPct: Double = 0.0,
-    val tsfmAligned: Boolean? = null
+    val tsfmAligned: Boolean? = null,
 ) {
     /**
      * The screen and the engine both speak the domain record.
@@ -137,47 +139,49 @@ data class PatternLedgerEntity(
      * store (C-72/C-73), so they are left unset here rather than defaulted: a re-read row
      * reports them as unknown instead of claiming a completed `1/1` formation at fit 0.00.
      */
-    fun toEntry(): PatternLedgerEntry = PatternLedgerEntry(
-        id = id,
-        asset = asset,
-        horizon = horizon,
-        targetTime = targetTime,
-        issuedTimestamp = issuedTimestamp,
-        predictedPatternId = predictedPatternId,
-        predictedPatternName = predictedPatternName,
-        predictedCategory = predictedCategory,
-        confidence = confidence,
-        realizedPattern = realizedPattern,
-        fitLoss = fitLoss,
-        status = status,
-        sgdAction = sgdAction,
-        settled = settled,
-        tsfmProvider = tsfmProvider,
-        tsfmDriftPct = tsfmDriftPct,
-        tsfmAligned = tsfmAligned
-    )
+    fun toEntry(): PatternLedgerEntry =
+        PatternLedgerEntry(
+            id = id,
+            asset = asset,
+            horizon = horizon,
+            targetTime = targetTime,
+            issuedTimestamp = issuedTimestamp,
+            predictedPatternId = predictedPatternId,
+            predictedPatternName = predictedPatternName,
+            predictedCategory = predictedCategory,
+            confidence = confidence,
+            realizedPattern = realizedPattern,
+            fitLoss = fitLoss,
+            status = status,
+            sgdAction = sgdAction,
+            settled = settled,
+            tsfmProvider = tsfmProvider,
+            tsfmDriftPct = tsfmDriftPct,
+            tsfmAligned = tsfmAligned,
+        )
 
     companion object {
-        fun from(entry: PatternLedgerEntry): PatternLedgerEntity = PatternLedgerEntity(
-            id = entry.id,
-            issuedTimestamp = entry.issuedTimestamp,
-            asset = entry.asset,
-            horizon = entry.horizon,
-            targetTime = entry.targetTime,
-            predictedPatternId = entry.predictedPatternId,
-            predictedPatternName = entry.predictedPatternName,
-            predictedCategory = entry.predictedCategory,
-            confidence = entry.confidence,
-            realizedPattern = entry.realizedPattern,
-            fitLoss = entry.fitLoss,
-            status = entry.status,
-            sgdAction = entry.sgdAction,
-            settled = entry.settled,
-            tsfmProvider = entry.tsfmProvider,
-            tsfmDriftPct = entry.tsfmDriftPct,
-            tsfmAligned = entry.tsfmAligned
-            // slotLabel / slotFit / ml* are deliberately not persisted until the schema moves.
-        )
+        fun from(entry: PatternLedgerEntry): PatternLedgerEntity =
+            PatternLedgerEntity(
+                id = entry.id,
+                issuedTimestamp = entry.issuedTimestamp,
+                asset = entry.asset,
+                horizon = entry.horizon,
+                targetTime = entry.targetTime,
+                predictedPatternId = entry.predictedPatternId,
+                predictedPatternName = entry.predictedPatternName,
+                predictedCategory = entry.predictedCategory,
+                confidence = entry.confidence,
+                realizedPattern = entry.realizedPattern,
+                fitLoss = entry.fitLoss,
+                status = entry.status,
+                sgdAction = entry.sgdAction,
+                settled = entry.settled,
+                tsfmProvider = entry.tsfmProvider,
+                tsfmDriftPct = entry.tsfmDriftPct,
+                tsfmAligned = entry.tsfmAligned,
+                // slotLabel / slotFit / ml* are deliberately not persisted until the schema moves.
+            )
     }
 }
 
@@ -196,12 +200,11 @@ data class PatternSgdWeightsEntity(
     val learningRate: Double,
     val steps: Int,
     val lastLoss: Double,
-    val updatedAt: Long
+    val updatedAt: Long,
 )
 
 @Dao
 interface PatternLedgerDao {
-
     /** The selected asset's rows, oldest boundary first, so the table reads like a clock. */
     @Query("SELECT * FROM pattern_ledger WHERE asset = :asset ORDER BY targetTime ASC")
     fun flowForAsset(asset: String): Flow<List<PatternLedgerEntity>>
@@ -212,9 +215,12 @@ interface PatternLedgerDao {
     /** Unsettled rows for one horizon, used to decide whether a new one may be issued. */
     @Query(
         "SELECT * FROM pattern_ledger WHERE asset = :asset AND horizon = :horizon " +
-            "AND settled = 0 AND status != 'Superseded' ORDER BY targetTime ASC"
+            "AND settled = 0 AND status != 'Superseded' ORDER BY targetTime ASC",
     )
-    suspend fun openFor(asset: String, horizon: String): List<PatternLedgerEntity>
+    suspend fun openFor(
+        asset: String,
+        horizon: String,
+    ): List<PatternLedgerEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: PatternLedgerEntity)
@@ -228,9 +234,12 @@ interface PatternLedgerDao {
      */
     @Query(
         "DELETE FROM pattern_ledger WHERE asset = :asset AND id NOT IN " +
-            "(SELECT id FROM pattern_ledger WHERE asset = :asset ORDER BY targetTime DESC LIMIT :keep)"
+            "(SELECT id FROM pattern_ledger WHERE asset = :asset ORDER BY targetTime DESC LIMIT :keep)",
     )
-    suspend fun prune(asset: String, keep: Int)
+    suspend fun prune(
+        asset: String,
+        keep: Int,
+    )
 
     @Query("DELETE FROM pattern_ledger")
     suspend fun clearAll()

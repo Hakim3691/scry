@@ -45,6 +45,8 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 onnxruntime = "1.31.0"
 playFeatureDelivery = "2.1.0"
+ktlint = "15.0.1"
+detekt = "2.0.0-alpha.8"
 
 
 [libraries]
@@ -117,3 +119,5 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 google-devtools-ksp = { id = "com.google.devtools.ksp", version.ref = "googleDevtoolsKsp" }
 secrets = { id = "com.google.android.libraries.mapsplatform.secrets-gradle-plugin", version.ref = "secretsGradlePlugin" }
 google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }

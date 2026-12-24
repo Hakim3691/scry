@@ -26,7 +26,6 @@ import org.daemonlogic.scry.data.db.DecisionRecordEntity
  * Spec Ref: §21 Prediction Audit Ledger, §29 Quantitative Decision Router, C-29
  */
 object DecisionCoalescing {
-
     /**
      * True when [next] repeats [previous] and must not become its own ledger row.
      *
@@ -34,7 +33,10 @@ object DecisionCoalescing {
      * hundredths between cycles without the verdict changing, and comparing it would
      * restore the one-row-per-cycle log this removes.
      */
-    fun supersedes(previous: DecisionRecordEntity?, next: DecisionRecordEntity): Boolean {
+    fun supersedes(
+        previous: DecisionRecordEntity?,
+        next: DecisionRecordEntity,
+    ): Boolean {
         if (previous == null) return false
         return previous.symbol == next.symbol &&
             previous.referenceHorizon == next.referenceHorizon &&

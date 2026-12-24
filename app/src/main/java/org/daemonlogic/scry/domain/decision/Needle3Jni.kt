@@ -30,7 +30,6 @@ package org.daemonlogic.scry.domain.decision
  * Spec Ref: §30 Needle / Agent Orchestration, §47 Model Download Architecture
  */
 object Needle3Jni {
-
     /** The ABI this bridge was compiled for, e.g. `arm64-v8a`. */
     external fun abi(): String
 
@@ -41,10 +40,16 @@ object Needle3Jni {
     external fun loadWeights(path: String): Int
 
     /** Tokenizes the system prompt plus tool schemas; returns the prefix token count. */
-    external fun begin(systemPrompt: String, toolsJson: String): Int
+    external fun begin(
+        systemPrompt: String,
+        toolsJson: String,
+    ): Int
 
     /** Runs one completion; returns the engine's UTF-8 JSON answer or null. */
-    external fun complete(input: String, maxNewTokens: Int): ByteArray?
+    external fun complete(
+        input: String,
+        maxNewTokens: Int,
+    ): ByteArray?
 
     /** Why the most recent call failed, in the engine's own words. */
     external fun lastError(): String
@@ -62,7 +67,6 @@ object Needle3Jni {
  * without the NDK, and without ever inventing model output.
  */
 interface Needle3NativeBridge {
-
     /** Human-readable ABI, used in the engine version string and the diagnostics line. */
     val abiDescription: String
 
@@ -73,10 +77,16 @@ interface Needle3NativeBridge {
     fun loadWeights(path: String): Int
 
     /** @return the prefix token count, or a negative failure code */
-    fun beginSession(systemPrompt: String, toolsJson: String): Int
+    fun beginSession(
+        systemPrompt: String,
+        toolsJson: String,
+    ): Int
 
     /** @return the engine's answer, or null when the call failed */
-    fun complete(input: String, maxNewTokens: Int): String?
+    fun complete(
+        input: String,
+        maxNewTokens: Int,
+    ): String?
 
     /** The reason for the most recent failure. */
     fun lastError(): String
@@ -95,11 +105,11 @@ interface Needle3NativeBridge {
  * path reports the state to the user. A crash is not an acceptable answer.
  */
 class JniNeedle3Bridge : Needle3NativeBridge {
-
     /** Loaded in a `runCatching` so a missing ABI is a value, not an exception. */
-    private val libraryLoaded: Boolean = runCatching {
-        System.loadLibrary(NATIVE_LIBRARY_NAME)
-    }.isSuccess
+    private val libraryLoaded: Boolean =
+        runCatching {
+            System.loadLibrary(NATIVE_LIBRARY_NAME)
+        }.isSuccess
 
     override val abiDescription: String
         get() = if (libraryLoaded) runCatching { Needle3Jni.abi() }.getOrDefault("unknown") else "not loaded"
@@ -107,13 +117,17 @@ class JniNeedle3Bridge : Needle3NativeBridge {
     override val engineLinked: Boolean
         get() = libraryLoaded && runCatching { Needle3Jni.engineLinked() }.getOrDefault(false)
 
-    override fun loadWeights(path: String): Int =
-        if (engineLinked) Needle3Jni.loadWeights(path) else FAILED
+    override fun loadWeights(path: String): Int = if (engineLinked) Needle3Jni.loadWeights(path) else FAILED
 
-    override fun beginSession(systemPrompt: String, toolsJson: String): Int =
-        if (engineLinked) Needle3Jni.begin(systemPrompt, toolsJson) else FAILED
+    override fun beginSession(
+        systemPrompt: String,
+        toolsJson: String,
+    ): Int = if (engineLinked) Needle3Jni.begin(systemPrompt, toolsJson) else FAILED
 
-    override fun complete(input: String, maxNewTokens: Int): String? {
+    override fun complete(
+        input: String,
+        maxNewTokens: Int,
+    ): String? {
         if (!engineLinked) return null
         // The C side hands back UTF-8 bytes; decoding happens here, once, with the
         // charset the engine promises.
@@ -122,8 +136,11 @@ class JniNeedle3Bridge : Needle3NativeBridge {
     }
 
     override fun lastError(): String =
-        if (libraryLoaded) runCatching { Needle3Jni.lastError() }.getOrDefault(NO_REASON)
-        else NO_REASON
+        if (libraryLoaded) {
+            runCatching { Needle3Jni.lastError() }.getOrDefault(NO_REASON)
+        } else {
+            NO_REASON
+        }
 
     override fun reset() {
         if (engineLinked) Needle3Jni.reset()
@@ -150,9 +167,8 @@ class FakeNeedle3Bridge(
     private val loadStatus: Int = 0,
     private val beginStatus: Int = 12,
     private val answer: String? = null,
-    private var error: String = "scripted failure"
+    private var error: String = "scripted failure",
 ) : Needle3NativeBridge {
-
     /** Every call this bridge received, in order. */
     val calls = mutableListOf<String>()
 
@@ -161,12 +177,18 @@ class FakeNeedle3Bridge(
         return loadStatus
     }
 
-    override fun beginSession(systemPrompt: String, toolsJson: String): Int {
+    override fun beginSession(
+        systemPrompt: String,
+        toolsJson: String,
+    ): Int {
         calls += "beginSession"
         return beginStatus
     }
 
-    override fun complete(input: String, maxNewTokens: Int): String? {
+    override fun complete(
+        input: String,
+        maxNewTokens: Int,
+    ): String? {
         calls += "complete($maxNewTokens)"
         return answer
     }

@@ -19,7 +19,7 @@ data class AssetEntity(
     val tacticalBias: Int,
     val strategicBias: Int,
     val primaryPainPath: String,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(tableName = "campaign_records")
@@ -38,7 +38,7 @@ data class CampaignEntity(
     val targetsJson: String,
     val topReasonsJson: String,
     val hardStopPrice: Double,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(tableName = "audit_trail")
@@ -49,5 +49,5 @@ data class AuditTrailEntity(
     val campaignId: String,
     val action: String,
     val reasonCode: String,
-    val message: String
+    val message: String,
 )

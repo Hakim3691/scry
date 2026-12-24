@@ -19,56 +19,63 @@ import java.util.concurrent.TimeUnit
  * is caught before a release ships a download that cannot verify on device.
  */
 class ModelArtifactSourceContractTest {
-
-    private val client = OkHttpClient.Builder()
-        .followRedirects(true)
-        .callTimeout(90, TimeUnit.SECONDS)
-        .build()
+    private val client =
+        OkHttpClient
+            .Builder()
+            .followRedirects(true)
+            .callTimeout(90, TimeUnit.SECONDS)
+            .build()
 
     @Test
     fun `given the pinned manifest when checked against the publisher then artifacts resolve with the declared size`() {
         assumeTrue(
             "Set VERIFY_ARTIFACT_NETWORK=true to run the live artifact contract check",
-            System.getProperty("verifyArtifactNetwork") == "true"
+            System.getProperty("verifyArtifactNetwork") == "true",
         )
 
         ModelArtifacts.ALL.forEach { source ->
-            val request = Request.Builder().url(source.downloadUrl).head().build()
+            val request =
+                Request
+                    .Builder()
+                    .url(source.downloadUrl)
+                    .head()
+                    .build()
             client.newCall(request).execute().use { response ->
                 assertEquals(
                     "${source.displayName} (${source.downloadUrl}) must resolve",
                     200,
-                    response.code
+                    response.code,
                 )
                 val publishedSize = response.header("Content-Length")?.toLongOrNull()
                 assertEquals(
                     "${source.displayName} published size drifted from the pinned manifest",
                     source.sizeBytes,
-                    publishedSize
+                    publishedSize,
                 )
                 assertTrue(
                     "${source.displayName} must pin a SHA-256 digest",
-                    source.sha256.matches(Regex("[0-9a-f]{64}"))
+                    source.sha256.matches(Regex("[0-9a-f]{64}")),
                 )
             }
         }
     }
 
     @Test
-    fun `given the published Chronos artifact when installed then the real bytes verify`() = runTest {
-        assumeTrue(
-            "Set VERIFY_ARTIFACT_NETWORK=true to run the live artifact contract check",
-            System.getProperty("verifyArtifactNetwork") == "true"
-        )
+    fun `given the published Chronos artifact when installed then the real bytes verify`() =
+        runTest {
+            assumeTrue(
+                "Set VERIFY_ARTIFACT_NETWORK=true to run the live artifact contract check",
+                System.getProperty("verifyArtifactNetwork") == "true",
+            )
 
-        val workDir = Files.createTempDirectory("alphapulse-contract").toFile()
-        try {
-            val source = ModelArtifacts.CHRONOS
-            val installed = ModelArtifactInstaller().install(source, File(workDir, source.fileName))
+            val workDir = Files.createTempDirectory("alphapulse-contract").toFile()
+            try {
+                val source = ModelArtifacts.CHRONOS
+                val installed = ModelArtifactInstaller().install(source, File(workDir, source.fileName))
 
-            assertEquals(source.sizeBytes, installed.length())
-        } finally {
-            workDir.deleteRecursively()
+                assertEquals(source.sizeBytes, installed.length())
+            } finally {
+                workDir.deleteRecursively()
+            }
         }
-    }
 }

@@ -22,7 +22,6 @@ import org.daemonlogic.scry.data.model.ScreenedCoin
  * Spec Ref: §2 Screening & Universe Discovery, §39 workspace panels, C-99
  */
 object UniverseCatalog {
-
     /**
      * Rows after the two switches, before the selected-coin safety rule and search.
      *
@@ -35,18 +34,11 @@ object UniverseCatalog {
         screenedCoins: List<ScreenedCoin>,
         activeCoins: List<ScreenedCoin>,
         showAllActive: Boolean,
-        under10Only: Boolean
+        under10Only: Boolean,
     ): List<ScreenedCoin> {
-        val base = if (showAllActive) {
-            val source = if (activeCoins.isNotEmpty()) activeCoins else screenedCoins
-            val screenedBySymbol = screenedCoins.associateBy { it.symbol }
-            source
-                .distinctBy { it.symbol }
-                .map { active -> screenedBySymbol[active.symbol] ?: active }
-        } else {
-            screenedCoins.filter { it.calmarRatio > 0.0 && it.sharpeRatio > 0.0 }
-        }
-        return if (under10Only) base.filter { it.lastPrice <= 10.0 } else base
+        // Scry keeps only the active-coin universe: no screening, cap, rank or secondary filters.
+        val source = if (activeCoins.isNotEmpty()) activeCoins else screenedCoins
+        return source.distinctBy { it.symbol }
     }
 
     /**
@@ -62,21 +54,35 @@ object UniverseCatalog {
         selectedSymbol: String,
         under10Only: Boolean,
         showAllActive: Boolean,
-        query: String = ""
+        query: String = "",
     ): List<ScreenedCoin> {
-        val capped = candidates(
-            screenedCoins = screenedCoins,
-            activeCoins = activeCoins,
-            showAllActive = showAllActive,
-            under10Only = under10Only
-        )
-        val withSelected = if (selectedSymbol.isBlank() || capped.any { it.symbol == selectedSymbol }) {
-            capped
-        } else {
-            val selectedRow = screenedCoins.firstOrNull { it.symbol == selectedSymbol }
-                ?: activeCoins.firstOrNull { it.symbol == selectedSymbol }
-            if (selectedRow != null) listOf(selectedRow) + capped else capped
-        }
+        val capped =
+            candidates(
+                screenedCoins = screenedCoins,
+                activeCoins = activeCoins,
+                showAllActive = showAllActive,
+                under10Only = under10Only,
+            )
+        // Scry PRD Feature 2: the start-state combo must offer coins immediately.
+        // Before the venue answers (or offline), fall back to the active universe,
+        // then to the pinned reference list, instead of an empty dropdown.
+        val base =
+            when {
+                capped.isNotEmpty() -> capped
+                activeCoins.isNotEmpty() -> activeCoins
+                screenedCoins.isEmpty() && activeCoins.isEmpty() -> ReferenceCoins.ALL
+                else -> capped
+            }
+        val withSelected =
+            if (selectedSymbol.isBlank() || base.any { it.symbol == selectedSymbol }) {
+                base
+            } else {
+                val selectedRow =
+                    screenedCoins.firstOrNull { it.symbol == selectedSymbol }
+                        ?: activeCoins.firstOrNull { it.symbol == selectedSymbol }
+                        ?: ReferenceCoins.find(selectedSymbol)
+                if (selectedRow != null) listOf(selectedRow) + base else base
+            }
         val term = query.trim()
         return if (term.isEmpty()) {
             withSelected

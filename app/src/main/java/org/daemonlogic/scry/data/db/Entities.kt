@@ -39,7 +39,7 @@ data class PredictionEntity(
     val learningAction: String = "Pending Settlement",
     /** Model provider that generated this forecast (for §19 independent cross-validation). */
     val modelProvider: String = "",
-    val versionTag: String = "" // Links to ModelVersion for §55 reproducibility
+    val versionTag: String = "", // Links to ModelVersion for §55 reproducibility
 )
 
 /*** Remaining entities ***/
@@ -78,7 +78,7 @@ data class ScreenedCoinEntity(
      * the retention rule). A coin keeps its place for ten days from this instant even
      * if a later screen rejects it.
      */
-    val firstAdmittedAtMillis: Long = 0L
+    val firstAdmittedAtMillis: Long = 0L,
 )
 
 @Entity(tableName = "trade_buffer")
@@ -89,7 +89,7 @@ data class TradeBufferEntity(
     val quantity: Double,
     val quoteVolume: Double,
     val buyerMaker: Boolean,
-    val timestamp: Long
+    val timestamp: Long,
 )
 
 @Entity(tableName = "order_book_deltas")
@@ -100,7 +100,7 @@ data class OrderBookDeltaEntity(
     val side: String,
     val price: Double,
     val quantity: Double,
-    val timestamp: Long
+    val timestamp: Long,
 )
 
 @Entity(tableName = "liquidation_heatmap")
@@ -110,7 +110,7 @@ data class LiquidationHeatmapEntity(
     val price: Double,
     val notional: Double,
     val side: String,
-    val timestamp: Long
+    val timestamp: Long,
 )
 
 @Entity(tableName = "volume_profile_snapshots")
@@ -121,7 +121,7 @@ data class VolumeProfileSnapshotEntity(
     val vahPrice: Double,
     val valPrice: Double,
     val vwap: Double,
-    val timestamp: Long
+    val timestamp: Long,
 )
 
 /*** New entities for §47-48, §54, §55 ***/
@@ -141,7 +141,7 @@ data class ModelRegistryEntity(
     val licenseStatus: String = "pending",
     val downloadTimestamp: Long = System.currentTimeMillis(),
     val lastActivated: Long = 0L,
-    val notes: String = ""
+    val notes: String = "",
 )
 
 @Entity(tableName = "session")
@@ -154,14 +154,14 @@ data class SessionEntity(
     val orderBookStateSnapshot: String = "",
     val regimeState: String = "Mean-Reverting",
     val symbol: String = "",
-    val versionTag: String = "1.0"
+    val versionTag: String = "1.0",
 )
 
 /*** Ensemble Weights per symbol/horizon (SPEC §20: persistent per-coin/per-horizon weight tables) ***/
 
 @Entity(tableName = "ensemble_weights")
 data class EnsembleWeightsEntity(
-    @PrimaryKey val compositeKey: String,  // "symbol#horizon"
+    @PrimaryKey val compositeKey: String, // "symbol#horizon"
     val symbol: String,
     val horizonId: String,
     val weightK: Double,
@@ -171,7 +171,7 @@ data class EnsembleWeightsEntity(
     val weight5: Double,
     @ColumnInfo(defaultValue = "0.0") val weight6: Double = 0.0,
     val lastUpdated: Long = System.currentTimeMillis(),
-    val modelVersion: String = ""
+    val modelVersion: String = "",
 )
 
 /*** One routed decision per evaluated snapshot (§21 audit ledger, §29 router) ***/
@@ -216,7 +216,7 @@ data class DecisionRecordEntity(
     val regimeState: String = "",
     /** v1.1.0: Liquidity Execution Engine recommendation for the bar. */
     @ColumnInfo(defaultValue = "''")
-    val executionMode: String = ""
+    val executionMode: String = "",
 )
 
 /*** Remaining entities ***/

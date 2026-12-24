@@ -3,6 +3,9 @@ package org.daemonlogic.scry.data.network
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
 import org.daemonlogic.scry.data.db.AppDatabase
 import org.daemonlogic.scry.data.repository.AlphaPulseRepository
 import org.daemonlogic.scry.domain.ml.TsfmInput
@@ -11,9 +14,6 @@ import org.daemonlogic.scry.domain.ml.onnx.TsfmForecaster
 import org.daemonlogic.scry.domain.quant.DepthSnapshot
 import org.daemonlogic.scry.domain.quant.DepthTier
 import org.daemonlogic.scry.domain.quant.ModelState
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -53,16 +53,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class CycleNetworkBudgetBddSpec {
-
     private lateinit var db: AppDatabase
     private var clockNow = START_MS
 
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
+        db =
+            Room
+                .inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
         clockNow = START_MS
     }
 
@@ -84,38 +85,38 @@ class CycleNetworkBudgetBddSpec {
             assertEquals(
                 "The 24hr ticker is the cycle's only unconditional REST call",
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("ticker24hr"),
-                calls.count { it.startsWith(CycleNetworkBudget.TICKER_PATH) }
+                calls.count { it.startsWith(CycleNetworkBudget.TICKER_PATH) },
             )
             assertEquals(
                 "A streamed book must make the REST depth fetch unnecessary",
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("depth-with-stream"),
-                calls.count { it.startsWith(CycleNetworkBudget.DEPTH_PATH) }
+                calls.count { it.startsWith(CycleNetworkBudget.DEPTH_PATH) },
             )
             assertEquals(
                 "1m klines are reused for a minute, not refetched every cycle",
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m"),
-                calls.count { it == FORECAST_KLINES }
+                calls.count { it == FORECAST_KLINES },
             )
             assertEquals(
                 "The §73 pattern series requests one series per horizon interval",
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("pattern-klines"),
                 calls.count { it.startsWith("klines:") } - calls.count { it == FORECAST_KLINES } -
-                    calls.count { it == STRATEGY_KLINES }
+                    calls.count { it == STRATEGY_KLINES },
             )
             assertEquals(
                 "The aggTrade tape must not be downloaded over REST on top of the stream",
                 0,
-                calls.count { it.startsWith("aggTrades") }
+                calls.count { it.startsWith("aggTrades") },
             )
             assertEquals(
                 "The 240-minute heatmap is fetched once per five minutes",
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap"),
-                calls.count { it == "heatmap" }
+                calls.count { it == "heatmap" },
             )
             assertEquals(
                 "The strategy series is fetched once per hourly bar",
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1h-500"),
-                calls.count { it == STRATEGY_KLINES }
+                calls.count { it == STRATEGY_KLINES },
             )
 
             val expectedTotal = DOCUMENTED_REQUESTS_PER_HOUR.getValue("total-with-stream")
@@ -127,15 +128,15 @@ class CycleNetworkBudgetBddSpec {
             assertTrue(
                 "Estimated REST payload $mibText MiB/hour must stay under " +
                     "${CycleNetworkBudget.MAX_REST_MIB_PER_HOUR_WITH_STREAM} MiB: $calls",
-                mib <= CycleNetworkBudget.MAX_REST_MIB_PER_HOUR_WITH_STREAM
+                mib <= CycleNetworkBudget.MAX_REST_MIB_PER_HOUR_WITH_STREAM,
             )
             assertTrue(
                 "Request count must stay under the published ceiling",
-                calls.size <= CycleNetworkBudget.MAX_REST_REQUESTS_PER_HOUR_WITH_STREAM
+                calls.size <= CycleNetworkBudget.MAX_REST_REQUESTS_PER_HOUR_WITH_STREAM,
             )
             println(
                 "CycleNetworkBudget: ${calls.size} REST requests/hour, " +
-                    "$mibText MiB/hour estimated (streamed book)"
+                    "$mibText MiB/hour estimated (streamed book)",
             )
         }
 
@@ -152,29 +153,31 @@ class CycleNetworkBudgetBddSpec {
             assertEquals(
                 "Without a stream the cycle must fall back to REST depth once per cycle",
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("depth-without-stream"),
-                calls.count { it.startsWith(CycleNetworkBudget.DEPTH_PATH) }
+                calls.count { it.startsWith(CycleNetworkBudget.DEPTH_PATH) },
             )
             assertEquals(
                 "Only the depth fallback may differ from the streamed case",
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("total-without-stream"),
-                calls.size
+                calls.size,
             )
 
-            val mib = CycleNetworkBudget.mebibytes(
-                estimate(
-                    depthRequests = calls.count {
-                        it.startsWith(CycleNetworkBudget.DEPTH_PATH)
-                    }
+            val mib =
+                CycleNetworkBudget.mebibytes(
+                    estimate(
+                        depthRequests =
+                            calls.count {
+                                it.startsWith(CycleNetworkBudget.DEPTH_PATH)
+                            },
+                    ),
                 )
-            )
             val mibText = String.format(java.util.Locale.US, "%.2f", mib)
             assertTrue(
                 "Even the depth fallback must stay under the published ceiling: $mibText MiB",
-                mib <= CycleNetworkBudget.MAX_REST_MIB_PER_HOUR_WITHOUT_STREAM
+                mib <= CycleNetworkBudget.MAX_REST_MIB_PER_HOUR_WITHOUT_STREAM,
             )
             println(
                 "CycleNetworkBudget: ${calls.size} REST requests/hour, " +
-                    "$mibText MiB/hour estimated (REST depth fallback)"
+                    "$mibText MiB/hour estimated (REST depth fallback)",
             )
         }
 
@@ -188,7 +191,11 @@ class CycleNetworkBudgetBddSpec {
 
             repository.executeAssetEvaluation(symbol = "BTCUSDT", modelState = ModelState())
 
-            val duplicates = client.calls.groupingBy { it }.eachCount().filterValues { it > 1 }
+            val duplicates =
+                client.calls
+                    .groupingBy { it }
+                    .eachCount()
+                    .filterValues { it > 1 }
             assertTrue("One cycle must not fetch the same endpoint twice: $duplicates", duplicates.isEmpty())
         }
 
@@ -199,7 +206,7 @@ class CycleNetworkBudgetBddSpec {
         assertEquals(
             "The cycle period is the ten-second §24 loop",
             360,
-            CycleNetworkBudget.cyclesPerHour
+            CycleNetworkBudget.cyclesPerHour,
         )
         assertEquals(360, CycleNetworkBudget.tickerPerHour)
         assertEquals(60, CycleNetworkBudget.klinesPerHour)
@@ -214,11 +221,11 @@ class CycleNetworkBudgetBddSpec {
         assertEquals(DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap"), CycleNetworkBudget.heatmapPerHour)
         assertEquals(
             DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1h-500"),
-            CycleNetworkBudget.strategySeriesPerHour
+            CycleNetworkBudget.strategySeriesPerHour,
         )
         assertEquals(
             DOCUMENTED_REQUESTS_PER_HOUR.getValue("pattern-klines"),
-            CycleNetworkBudget.patternKlinesPerHour
+            CycleNetworkBudget.patternKlinesPerHour,
         )
     }
 
@@ -232,7 +239,7 @@ class CycleNetworkBudgetBddSpec {
             "A per-cycle kline fetch (360/hour) must exceed the published ${
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m")
             }/hour budget",
-            everyCycle > DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m")
+            everyCycle > DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m"),
         )
     }
 
@@ -241,7 +248,7 @@ class CycleNetworkBudgetBddSpec {
     /** Runs the real cycle 360 times, advancing the fake clock by one cycle period. */
     private suspend fun runOneHour(
         repository: AlphaPulseRepository,
-        client: CountingClient
+        client: CountingClient,
     ): List<String> {
         repeat(CycleNetworkBudget.cyclesPerHour) {
             repository.executeAssetEvaluation(symbol = SYMBOL, modelState = ModelState())
@@ -252,31 +259,34 @@ class CycleNetworkBudgetBddSpec {
 
     private fun repository(
         client: CountingClient,
-        wsManager: BinanceWebSocketManager
-    ): AlphaPulseRepository = AlphaPulseRepository(
-        client = client,
-        database = db,
-        wsManager = wsManager,
-        tsfmForecaster = NoTsfmForecaster(),
-        clock = { clockNow }
-    )
+        wsManager: BinanceWebSocketManager,
+    ): AlphaPulseRepository =
+        AlphaPulseRepository(
+            client = client,
+            database = db,
+            wsManager = wsManager,
+            tsfmForecaster = NoTsfmForecaster(),
+            clock = { clockNow },
+        )
 
     private fun estimate(depthRequests: Int): Long {
         // Counts come from the documented table; bytes come from CycleNetworkBudget's
         // documented payload assumptions. Keeping this arithmetic explicit is the point:
         // the MB/hour figure in the docs is this expression.
-        val requests = DOCUMENTED_REQUESTS_PER_HOUR.getValue("ticker24hr") +
-            depthRequests +
-            DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap") +
-            DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m") +
-            DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1h-500") +
-            DOCUMENTED_REQUESTS_PER_HOUR.getValue("pattern-klines")
-        val payload = DOCUMENTED_REQUESTS_PER_HOUR.getValue("ticker24hr") * CycleNetworkBudget.TICKER_BYTES +
-            depthRequests * CycleNetworkBudget.DEPTH_BYTES +
-            DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap") * CycleNetworkBudget.HEATMAP_BYTES +
-            DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m") * CycleNetworkBudget.KLINES_1M_BYTES +
-            DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1h-500") * CycleNetworkBudget.STRATEGY_KLINES_BYTES +
-            DOCUMENTED_REQUESTS_PER_HOUR.getValue("pattern-klines") * CycleNetworkBudget.PATTERN_KLINES_BYTES
+        val requests =
+            DOCUMENTED_REQUESTS_PER_HOUR.getValue("ticker24hr") +
+                depthRequests +
+                DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap") +
+                DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m") +
+                DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1h-500") +
+                DOCUMENTED_REQUESTS_PER_HOUR.getValue("pattern-klines")
+        val payload =
+            DOCUMENTED_REQUESTS_PER_HOUR.getValue("ticker24hr") * CycleNetworkBudget.TICKER_BYTES +
+                depthRequests * CycleNetworkBudget.DEPTH_BYTES +
+                DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap") * CycleNetworkBudget.HEATMAP_BYTES +
+                DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m") * CycleNetworkBudget.KLINES_1M_BYTES +
+                DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1h-500") * CycleNetworkBudget.STRATEGY_KLINES_BYTES +
+                DOCUMENTED_REQUESTS_PER_HOUR.getValue("pattern-klines") * CycleNetworkBudget.PATTERN_KLINES_BYTES
         return payload + requests * CycleNetworkBudget.HTTP_OVERHEAD_BYTES
     }
 
@@ -301,24 +311,24 @@ class CycleNetworkBudgetBddSpec {
         /** 2023-11-14T22:15:00Z, aligned to both a minute and a five-minute boundary. */
         const val START_MS = 1_700_000_100_000L
 
-        val DOCUMENTED_REQUESTS_PER_HOUR: Map<String, Int> = mapOf(
-            "ticker24hr" to 360,
-            "klines-1m" to 60,
-            "heatmap" to 12,
-            "klines-1h-500" to 1,
-            "pattern-klines" to 79,
-            "depth-with-stream" to 0,
-            "depth-without-stream" to 360,
-            "total-with-stream" to 512,
-            "total-without-stream" to 872
-        )
+        val DOCUMENTED_REQUESTS_PER_HOUR: Map<String, Int> =
+            mapOf(
+                "ticker24hr" to 360,
+                "klines-1m" to 60,
+                "heatmap" to 12,
+                "klines-1h-500" to 1,
+                "pattern-klines" to 79,
+                "depth-with-stream" to 0,
+                "depth-without-stream" to 360,
+                "total-with-stream" to 512,
+                "total-without-stream" to 872,
+            )
     }
 
     // ---------------------------------------------------------------- fixtures
 
     /** A client whose exchange is JSON literals, recording the path of every call. */
     private class CountingClient : ResilientBinanceClient() {
-
         val calls: MutableList<String> = mutableListOf()
 
         val depthRequests: Int get() = calls.count { it.startsWith(CycleNetworkBudget.DEPTH_PATH) }
@@ -327,8 +337,10 @@ class CycleNetworkBudgetBddSpec {
             calls += path
             require(path.startsWith(CycleNetworkBudget.TICKER_PATH)) { "Unexpected object path: $path" }
             return JSONObject(
-                """{"lastPrice":"60000.0","priceChangePercent":"0.85",
-                   "highPrice":"60500.0","lowPrice":"59200.0"}""".trimIndent()
+                """
+                {"lastPrice":"60000.0","priceChangePercent":"0.85",
+                "highPrice":"60500.0","lowPrice":"59200.0"}
+                """.trimIndent(),
             )
         }
 
@@ -338,20 +350,29 @@ class CycleNetworkBudgetBddSpec {
             return klines(limit)
         }
 
-        override suspend fun fetchDepth(symbol: String, limit: Int): DepthSnapshot {
+        override suspend fun fetchDepth(
+            symbol: String,
+            limit: Int,
+        ): DepthSnapshot {
             calls += "${CycleNetworkBudget.DEPTH_PATH}?symbol=$symbol&limit=$limit"
             return DepthSnapshot(
                 bids = (0 until 10).map { DepthTier(price = 60_000.0 - it * 5.0, quantity = 2.0) },
-                asks = (0 until 10).map { DepthTier(price = 60_005.0 + it * 5.0, quantity = 2.0) }
+                asks = (0 until 10).map { DepthTier(price = 60_005.0 + it * 5.0, quantity = 2.0) },
             )
         }
 
-        override suspend fun fetchAggTrades(symbol: String, limit: Int): List<Double> {
+        override suspend fun fetchAggTrades(
+            symbol: String,
+            limit: Int,
+        ): List<Double> {
             calls += "aggTrades:$limit"
             return emptyList()
         }
 
-        override suspend fun fetchLiquidityHeatmap(symbol: String, spotPrice: Double): Pair<Double, Double> {
+        override suspend fun fetchLiquidityHeatmap(
+            symbol: String,
+            spotPrice: Double,
+        ): Pair<Double, Double> {
             calls += "heatmap"
             return 1.0 to 1.0
         }
@@ -384,7 +405,7 @@ class CycleNetworkBudgetBddSpec {
                         put(60.0)
                         put(3_600_000.0)
                         put(0.0)
-                    }
+                    },
                 )
             }
             return array
@@ -400,26 +421,28 @@ class CycleNetworkBudgetBddSpec {
     private class BookedStreamManager : BinanceWebSocketManager() {
         override fun startStreaming(symbol: String) = Unit
 
-        override val telemetryFlow: StateFlow<LiveStreamTelemetry?> = MutableStateFlow(
-            LiveStreamTelemetry(
-                symbol = "BTCUSDT",
-                spotPrice = 60_000.0,
-                bids = (0 until 10).map { DepthTier(price = 59_995.0 - it * 5.0, quantity = 2.0) },
-                asks = (0 until 10).map { DepthTier(price = 60_005.0 + it * 5.0, quantity = 2.0) },
-                empiricalShock = 1_000.0,
-                lambdaTurnover = 0.035,
-                lastUpdateTimestamp = START_MS
+        override val telemetryFlow: StateFlow<LiveStreamTelemetry?> =
+            MutableStateFlow(
+                LiveStreamTelemetry(
+                    symbol = "BTCUSDT",
+                    spotPrice = 60_000.0,
+                    bids = (0 until 10).map { DepthTier(price = 59_995.0 - it * 5.0, quantity = 2.0) },
+                    asks = (0 until 10).map { DepthTier(price = 60_005.0 + it * 5.0, quantity = 2.0) },
+                    empiricalShock = 1_000.0,
+                    lambdaTurnover = 0.035,
+                    lastUpdateTimestamp = START_MS,
+                ),
             )
-        )
     }
 
     private class NoTsfmForecaster : TsfmForecaster {
         override suspend fun syncMountedModels(modelIds: List<String>) = Unit
+
         override suspend fun forecast(
             modelId: String,
             tfmInput: TsfmInput,
             closes: DoubleArray,
-            steps: Int
+            steps: Int,
         ): TsfmForecast? = null
     }
 }

@@ -42,11 +42,14 @@ enum class SlotDirection { UP, DOWN, NEUTRAL }
 class SlotSpec(
     val index: Int,
     val direction: SlotDirection,
-    val rule: (List<PatternCandle>) -> Double?
+    val rule: (List<PatternCandle>) -> Double?,
 )
 
 /** The slot layout of one formation. */
-class PatternTemplate(val id: String, val slots: List<SlotSpec>)
+class PatternTemplate(
+    val id: String,
+    val slots: List<SlotSpec>,
+)
 
 /**
  * Where a formation currently stands.
@@ -57,7 +60,7 @@ class PatternTemplate(val id: String, val slots: List<SlotSpec>)
 data class PatternStage(
     val template: PatternTemplate,
     val completedSlots: Int,
-    val fitScore: Double
+    val fitScore: Double,
 ) {
     val patternId: String get() = template.id
     val name: String get() = PatternTaxonomy.byId.getValue(patternId).name
@@ -80,12 +83,13 @@ data class PatternStage(
 }
 
 object PatternSequence {
-
     private const val EPS = 1e-9
 
     /** Strengths are reported, not invented: a slot that does not fit returns null. */
-    private fun ratio(value: Double, full: Double): Double =
-        if (full <= EPS) 1.0 else (value / full).coerceIn(0.0, 1.0)
+    private fun ratio(
+        value: Double,
+        full: Double,
+    ): Double = if (full <= EPS) 1.0 else (value / full).coerceIn(0.0, 1.0)
 
     private fun bodyShare(candle: PatternCandle): Double = candle.body / candle.range
 
@@ -93,7 +97,10 @@ object PatternSequence {
 
     // ------------------------------------------------------------- templates
 
-    private fun engulfing(id: String, bullish: Boolean): PatternTemplate {
+    private fun engulfing(
+        id: String,
+        bullish: Boolean,
+    ): PatternTemplate {
         val firstDirection = if (bullish) SlotDirection.DOWN else SlotDirection.UP
         val secondDirection = if (bullish) SlotDirection.UP else SlotDirection.DOWN
         return PatternTemplate(
@@ -107,19 +114,26 @@ object PatternSequence {
                 SlotSpec(1, secondDirection) { window ->
                     val first = window[0]
                     val second = window[1]
-                    val engulfs = if (bullish) {
-                        isUp(second) && second.open <= first.close && second.close >= first.open
+                    val engulfs =
+                        if (bullish) {
+                            isUp(second) && second.open <= first.close && second.close >= first.open
+                        } else {
+                            !isUp(second) && second.open >= first.close && second.close <= first.open
+                        }
+                    if (!engulfs || second.body < first.body * 0.9) {
+                        null
                     } else {
-                        !isUp(second) && second.open >= first.close && second.close <= first.open
+                        ratio(second.body, first.body * 1.2)
                     }
-                    if (!engulfs || second.body < first.body * 0.9) null
-                    else ratio(second.body, first.body * 1.2)
-                }
-            )
+                },
+            ),
         )
     }
 
-    private fun piercing(id: String, bullish: Boolean): PatternTemplate {
+    private fun piercing(
+        id: String,
+        bullish: Boolean,
+    ): PatternTemplate {
         val firstDirection = if (bullish) SlotDirection.DOWN else SlotDirection.UP
         val secondDirection = if (bullish) SlotDirection.UP else SlotDirection.DOWN
         return PatternTemplate(
@@ -134,24 +148,29 @@ object PatternSequence {
                     val first = window[0]
                     val second = window[1]
                     if (bullish) {
-                        val fits = isUp(second) &&
-                            second.open < first.close &&
-                            second.close > first.midpoint &&
-                            second.close < first.open
+                        val fits =
+                            isUp(second) &&
+                                second.open < first.close &&
+                                second.close > first.midpoint &&
+                                second.close < first.open
                         if (!fits) null else ratio(second.close - first.midpoint, first.body * 0.5)
                     } else {
-                        val fits = !isUp(second) &&
-                            second.open > first.close &&
-                            second.close < first.midpoint &&
-                            second.close > first.open
+                        val fits =
+                            !isUp(second) &&
+                                second.open > first.close &&
+                                second.close < first.midpoint &&
+                                second.close > first.open
                         if (!fits) null else ratio(first.midpoint - second.close, first.body * 0.5)
                     }
-                }
-            )
+                },
+            ),
         )
     }
 
-    private fun star(id: String, bullish: Boolean): PatternTemplate {
+    private fun star(
+        id: String,
+        bullish: Boolean,
+    ): PatternTemplate {
         val firstDirection = if (bullish) SlotDirection.DOWN else SlotDirection.UP
         val lastDirection = if (bullish) SlotDirection.UP else SlotDirection.DOWN
         return PatternTemplate(
@@ -178,31 +197,38 @@ object PatternSequence {
                         val fits = !isUp(third) && third.close < first.midpoint
                         if (!fits) null else ratio(first.midpoint - third.close, first.body * 0.5)
                     }
-                }
-            )
+                },
+            ),
         )
     }
 
-    private fun threeOutside(id: String, bullish: Boolean): PatternTemplate {
+    private fun threeOutside(
+        id: String,
+        bullish: Boolean,
+    ): PatternTemplate {
         val engulf = engulfing(id, bullish)
         val continuation = if (bullish) SlotDirection.UP else SlotDirection.DOWN
         return PatternTemplate(
             id,
-            engulf.slots + SlotSpec(2, continuation) { window ->
-                val second = window[1]
-                val third = window[2]
-                if (bullish) {
-                    val fits = isUp(third) && third.close > second.close
-                    if (!fits) null else ratio(third.close - second.close, second.body * 0.5)
-                } else {
-                    val fits = !isUp(third) && third.close < second.close
-                    if (!fits) null else ratio(second.close - third.close, second.body * 0.5)
-                }
-            }
+            engulf.slots +
+                SlotSpec(2, continuation) { window ->
+                    val second = window[1]
+                    val third = window[2]
+                    if (bullish) {
+                        val fits = isUp(third) && third.close > second.close
+                        if (!fits) null else ratio(third.close - second.close, second.body * 0.5)
+                    } else {
+                        val fits = !isUp(third) && third.close < second.close
+                        if (!fits) null else ratio(second.close - third.close, second.body * 0.5)
+                    }
+                },
         )
     }
 
-    private fun soldiers(id: String, bullish: Boolean): PatternTemplate {
+    private fun soldiers(
+        id: String,
+        bullish: Boolean,
+    ): PatternTemplate {
         val direction = if (bullish) SlotDirection.UP else SlotDirection.DOWN
         return PatternTemplate(
             id,
@@ -214,44 +240,59 @@ object PatternSequence {
                 SlotSpec(1, direction) { window ->
                     val first = window[0]
                     val second = window[1]
-                    val fits = if (bullish) {
-                        isUp(second) && second.close > first.close && second.open >= first.open
-                    } else {
-                        !isUp(second) && second.close < first.close && second.open <= first.open
-                    }
+                    val fits =
+                        if (bullish) {
+                            isUp(second) && second.close > first.close && second.open >= first.open
+                        } else {
+                            !isUp(second) && second.close < first.close && second.open <= first.open
+                        }
                     if (!fits) null else ratio(second.body, first.body)
                 },
                 SlotSpec(2, direction) { window ->
                     val second = window[1]
                     val third = window[2]
-                    val fits = if (bullish) {
-                        isUp(third) && third.close > second.close && third.open >= second.open &&
-                            bodyShare(third) >= 0.50
-                    } else {
-                        !isUp(third) && third.close < second.close && third.open <= second.open &&
-                            bodyShare(third) >= 0.50
-                    }
+                    val fits =
+                        if (bullish) {
+                            isUp(third) &&
+                                third.close > second.close &&
+                                third.open >= second.open &&
+                                bodyShare(third) >= 0.50
+                        } else {
+                            !isUp(third) &&
+                                third.close < second.close &&
+                                third.open <= second.open &&
+                                bodyShare(third) >= 0.50
+                        }
                     if (!fits) null else ratio(bodyShare(third), 0.50)
-                }
-            )
+                },
+            ),
         )
     }
 
-    private fun threeMethods(id: String, bullish: Boolean): PatternTemplate {
+    private fun threeMethods(
+        id: String,
+        bullish: Boolean,
+    ): PatternTemplate {
         val direction = if (bullish) SlotDirection.UP else SlotDirection.DOWN
         val contained = { window: List<PatternCandle>, index: Int ->
             val first = window[0]
             val inner = window[index]
-            if (inner.high > first.high || inner.low < first.low) null
-            else ratio(first.range - (first.high - inner.high) - (inner.low - first.low), first.range)
+            if (inner.high > first.high || inner.low < first.low) {
+                null
+            } else {
+                ratio(first.range - (first.high - inner.high) - (inner.low - first.low), first.range)
+            }
         }
         return PatternTemplate(
             id,
             listOf(
                 SlotSpec(0, direction) { window ->
                     val first = window[0]
-                    if (isUp(first) != bullish || bodyShare(first) < 0.40) null
-                    else ratio(bodyShare(first), 0.40)
+                    if (isUp(first) != bullish || bodyShare(first) < 0.40) {
+                        null
+                    } else {
+                        ratio(bodyShare(first), 0.40)
+                    }
                 },
                 SlotSpec(1, SlotDirection.NEUTRAL) { window -> contained(window, 1) },
                 SlotSpec(2, SlotDirection.NEUTRAL) { window -> contained(window, 2) },
@@ -260,18 +301,27 @@ object PatternSequence {
                     val first = window[0]
                     val last = window[4]
                     if (bullish) {
-                        if (!isUp(last) || last.close <= first.close) null
-                        else ratio(last.close - first.close, first.body * 0.5)
+                        if (!isUp(last) || last.close <= first.close) {
+                            null
+                        } else {
+                            ratio(last.close - first.close, first.body * 0.5)
+                        }
                     } else {
-                        if (isUp(last) || last.close >= first.close) null
-                        else ratio(first.close - last.close, first.body * 0.5)
+                        if (isUp(last) || last.close >= first.close) {
+                            null
+                        } else {
+                            ratio(first.close - last.close, first.body * 0.5)
+                        }
                     }
-                }
-            )
+                },
+            ),
         )
     }
 
-    private fun flag(id: String, bullish: Boolean): PatternTemplate {
+    private fun flag(
+        id: String,
+        bullish: Boolean,
+    ): PatternTemplate {
         val pole = if (bullish) SlotDirection.UP else SlotDirection.DOWN
         val poleStrength = { window: List<PatternCandle> ->
             val start = window[0].open
@@ -304,27 +354,28 @@ object PatternSequence {
                 },
                 SlotSpec(3, SlotDirection.NEUTRAL) { window -> retrace(window, 3) },
                 SlotSpec(4, SlotDirection.NEUTRAL) { window -> retrace(window, 4) },
-                SlotSpec(5, SlotDirection.NEUTRAL) { window -> retrace(window, 5) }
-            )
+                SlotSpec(5, SlotDirection.NEUTRAL) { window -> retrace(window, 5) },
+            ),
         )
     }
 
-    private val TEMPLATES: Map<String, PatternTemplate> = listOf(
-        engulfing("bullish-engulfing", bullish = true),
-        engulfing("bearish-engulfing", bullish = false),
-        piercing("piercing-line", bullish = true),
-        piercing("dark-cloud-cover", bullish = false),
-        star("morning-star", bullish = true),
-        star("evening-star", bullish = false),
-        threeOutside("three-outside-up", bullish = true),
-        threeOutside("three-outside-down", bullish = false),
-        soldiers("three-white-soldiers", bullish = true),
-        soldiers("three-black-crows", bullish = false),
-        threeMethods("rising-three-methods", bullish = true),
-        threeMethods("falling-three-methods", bullish = false),
-        flag("rising-flag", bullish = true),
-        flag("falling-flag", bullish = false)
-    ).associateBy { it.id }
+    private val TEMPLATES: Map<String, PatternTemplate> =
+        listOf(
+            engulfing("bullish-engulfing", bullish = true),
+            engulfing("bearish-engulfing", bullish = false),
+            piercing("piercing-line", bullish = true),
+            piercing("dark-cloud-cover", bullish = false),
+            star("morning-star", bullish = true),
+            star("evening-star", bullish = false),
+            threeOutside("three-outside-up", bullish = true),
+            threeOutside("three-outside-down", bullish = false),
+            soldiers("three-white-soldiers", bullish = true),
+            soldiers("three-black-crows", bullish = false),
+            threeMethods("rising-three-methods", bullish = true),
+            threeMethods("falling-three-methods", bullish = false),
+            flag("rising-flag", bullish = true),
+            flag("falling-flag", bullish = false),
+        ).associateBy { it.id }
 
     /** The slot layout of [id], or null for a completion-only structure. */
     fun template(id: String): PatternTemplate? = TEMPLATES[id]
@@ -339,7 +390,11 @@ object PatternSequence {
      * The most advanced hypothesis wins: the window is the last `k` bars, so a failed
      * confirmation candle falls back to the shorter sequence rather than voiding the coin.
      */
-    fun stage(series: List<PatternCandle>, horizon: PatternHorizon, patternId: String): PatternStage? {
+    fun stage(
+        series: List<PatternCandle>,
+        horizon: PatternHorizon,
+        patternId: String,
+    ): PatternStage? {
         val template = TEMPLATES[patternId] ?: return null
         if (template.id !in horizon.targetClasses) return null
         if (series.size < 2) return null
@@ -347,7 +402,10 @@ object PatternSequence {
     }
 
     /** The most advanced forming sequence on [horizon], or null when none is developing. */
-    fun align(series: List<PatternCandle>, horizon: PatternHorizon): PatternStage? {
+    fun align(
+        series: List<PatternCandle>,
+        horizon: PatternHorizon,
+    ): PatternStage? {
         if (series.size < 2) return null
         var best: PatternStage? = null
         for (template in TEMPLATES.values) {
@@ -356,9 +414,13 @@ object PatternSequence {
             val current = best
             if (current == null ||
                 candidate.completedSlots > current.completedSlots ||
-                (candidate.completedSlots == current.completedSlots &&
-                    (candidate.fitScore > current.fitScore ||
-                        (candidate.fitScore == current.fitScore && candidate.patternId < current.patternId)))
+                (
+                    candidate.completedSlots == current.completedSlots &&
+                        (
+                            candidate.fitScore > current.fitScore ||
+                                (candidate.fitScore == current.fitScore && candidate.patternId < current.patternId)
+                        )
+                )
             ) {
                 best = candidate
             }
@@ -370,15 +432,22 @@ object PatternSequence {
      * A stage for a formation the classifier has already named — including a structure with
      * no slot template, which is one candle. `fit` is the classifier's own confidence.
      */
-    fun completedStage(patternId: String, fit: Double): PatternStage {
-        val template = TEMPLATES[patternId] ?: PatternTemplate(
-            patternId,
-            listOf(SlotSpec(0, SlotDirection.NEUTRAL) { 1.0 })
-        )
+    fun completedStage(
+        patternId: String,
+        fit: Double,
+    ): PatternStage {
+        val template =
+            TEMPLATES[patternId] ?: PatternTemplate(
+                patternId,
+                listOf(SlotSpec(0, SlotDirection.NEUTRAL) { 1.0 }),
+            )
         return PatternStage(template, template.slots.size, fit)
     }
 
-    private fun stageFor(template: PatternTemplate, series: List<PatternCandle>): PatternStage? {
+    private fun stageFor(
+        template: PatternTemplate,
+        series: List<PatternCandle>,
+    ): PatternStage? {
         val maxCompleted = minOf(template.slots.size, series.size)
         for (completed in maxCompleted downTo 1) {
             val window = series.takeLast(completed)

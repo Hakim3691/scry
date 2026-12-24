@@ -44,7 +44,10 @@ interface CampaignDao {
     suspend fun snapshotCampaigns(): List<CampaignEntity>
 
     @Query("UPDATE campaign_records SET status = :status WHERE id = :campaignId")
-    suspend fun updateCampaignStatus(campaignId: String, status: String)
+    suspend fun updateCampaignStatus(
+        campaignId: String,
+        status: String,
+    )
 
     @Query("DELETE FROM campaign_records WHERE id = :campaignId")
     suspend fun deleteCampaign(campaignId: String)

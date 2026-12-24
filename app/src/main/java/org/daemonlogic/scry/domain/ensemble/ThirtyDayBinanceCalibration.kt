@@ -33,19 +33,24 @@ package org.daemonlogic.scry.domain.ensemble
  * The counts are derived from the interval, not measured, so a partially ingested
  * window is detectable: 1m over 30 days is 43,200 candles, and anything less is short.
  */
-enum class Horizon(val label: String, val expectedCandles30d: Int) {
+enum class Horizon(
+    val label: String,
+    val expectedCandles30d: Int,
+) {
     M1("1m", 43_200),
     M5("5m", 8_640),
     M15("15m", 2_880),
     M30("30m", 1_440),
-    H1("1h", 720)
+    H1("1h", 720),
 }
 
 /** Which ensemble tier is mounted on this device. */
-enum class EnsembleTier(val modelCount: Int) {
+enum class EnsembleTier(
+    val modelCount: Int,
+) {
     TRI_FACTOR(3),
     QUAD_FACTOR(4),
-    PENTA_FACTOR(5)
+    PENTA_FACTOR(5),
 }
 
 /** One model's error on the 30-day rolling-context evaluation of a horizon. */
@@ -53,7 +58,7 @@ data class ModelErrorScore(
     val modelId: String,
     val mae: Double,
     val rmse: Double,
-    val directionalAccuracy: Double
+    val directionalAccuracy: Double,
 )
 
 /**
@@ -71,7 +76,7 @@ data class CalibratedHorizonWeights(
     val w3Confluence: Double,
     val w4ChronosBolt: Double,
     val w5TimesFm: Double,
-    val orchestrationSource: String
+    val orchestrationSource: String,
 ) {
     /** The invariant: a mounted tier distributes exactly its full budget. */
     val sumWeights: Double
@@ -87,7 +92,6 @@ data class CalibratedHorizonWeights(
  * are scored as shipped, which is what makes two runs comparable.
  */
 class ThirtyDayBinanceCalibrationPipeline {
-
     /**
      * @param ingestedCandleCount candles actually received for the window
      * @param scores every mounted model's error score, best-first is not required
@@ -100,7 +104,7 @@ class ThirtyDayBinanceCalibrationPipeline {
         ingestedCandleCount: Int,
         tier: EnsembleTier,
         scores: List<ModelErrorScore>,
-        needle3Available: Boolean
+        needle3Available: Boolean,
     ): CalibratedHorizonWeights {
         require(ingestedCandleCount >= horizon.expectedCandles30d) {
             "Insufficient 30-day Binance public history for $symbol ${horizon.label}: " +
@@ -108,11 +112,12 @@ class ThirtyDayBinanceCalibrationPipeline {
         }
 
         val activeScores = scores.take(tier.modelCount)
-        val inverseRmse = activeScores.map { score ->
-            // A zero RMSE is a perfect score, not an infinite one: clamp before dividing.
-            val safeRmse = score.rmse.coerceAtLeast(1e-6)
-            (1.0 / safeRmse) * (0.5 + 0.5 * score.directionalAccuracy)
-        }
+        val inverseRmse =
+            activeScores.map { score ->
+                // A zero RMSE is a perfect score, not an infinite one: clamp before dividing.
+                val safeRmse = score.rmse.coerceAtLeast(1e-6)
+                (1.0 / safeRmse) * (0.5 + 0.5 * score.directionalAccuracy)
+            }
         val totalScore = inverseRmse.sum().coerceAtLeast(1e-9)
         val normalized = inverseRmse.map { it / totalScore }
 
@@ -120,11 +125,12 @@ class ThirtyDayBinanceCalibrationPipeline {
         val w2 = normalized.getOrElse(1) { 0.0 }
         val w3 = normalized.getOrElse(2) { 0.0 }
         val w4 = normalized.getOrElse(3) { 0.0 }
-        val w5 = if (tier.modelCount == 5) {
-            (1.0 - (w1 + w2 + w3 + w4)).coerceAtLeast(0.0)
-        } else {
-            0.0
-        }
+        val w5 =
+            if (tier.modelCount == 5) {
+                (1.0 - (w1 + w2 + w3 + w4)).coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
 
         val source = if (needle3Available) NEEDLE3_SOURCE else DETERMINISTIC_SOURCE
 
@@ -133,18 +139,42 @@ class ThirtyDayBinanceCalibrationPipeline {
             EnsembleTier.TRI_FACTOR -> {
                 val adjustedW3 = 1.0 - (w1 + w2)
                 CalibratedHorizonWeights(
-                    symbol, horizon, tier, w1, w2, adjustedW3, 0.0, 0.0, source
+                    symbol,
+                    horizon,
+                    tier,
+                    w1,
+                    w2,
+                    adjustedW3,
+                    0.0,
+                    0.0,
+                    source,
                 )
             }
             EnsembleTier.QUAD_FACTOR -> {
                 val adjustedW4 = 1.0 - (w1 + w2 + w3)
                 CalibratedHorizonWeights(
-                    symbol, horizon, tier, w1, w2, w3, adjustedW4, 0.0, source
+                    symbol,
+                    horizon,
+                    tier,
+                    w1,
+                    w2,
+                    w3,
+                    adjustedW4,
+                    0.0,
+                    source,
                 )
             }
             EnsembleTier.PENTA_FACTOR -> {
                 CalibratedHorizonWeights(
-                    symbol, horizon, tier, w1, w2, w3, w4, w5, source
+                    symbol,
+                    horizon,
+                    tier,
+                    w1,
+                    w2,
+                    w3,
+                    w4,
+                    w5,
+                    source,
                 )
             }
         }

@@ -15,42 +15,47 @@ import org.junit.Test
  * Spec Ref: §34 Prediction State Machine
  */
 class PredictionStateMachineBddSpec {
-
     // ------------------------------------------------------- the happy path
 
     @Test
     fun `given a freshly issued prediction when its horizon ends then it settles`() {
-        val result = PredictionStateMachine.transition(
-            PredictionStatus.ISSUED, PredictionEvent.SETTLE
-        )
+        val result =
+            PredictionStateMachine.transition(
+                PredictionStatus.ISSUED,
+                PredictionEvent.SETTLE,
+            )
 
         assertEquals(
             TransitionResult.Allowed(PredictionStatus.ISSUED, PredictionStatus.SETTLED),
-            result
+            result,
         )
     }
 
     @Test
     fun `given a settled prediction when the ensemble learns from it then it becomes learned`() {
-        val result = PredictionStateMachine.transition(
-            PredictionStatus.SETTLED, PredictionEvent.LEARN
-        )
+        val result =
+            PredictionStateMachine.transition(
+                PredictionStatus.SETTLED,
+                PredictionEvent.LEARN,
+            )
 
         assertEquals(
             TransitionResult.Allowed(PredictionStatus.SETTLED, PredictionStatus.LEARNED),
-            result
+            result,
         )
     }
 
     @Test
     fun `given a prediction whose horizon passed with no price when it expires then it becomes expired`() {
-        val result = PredictionStateMachine.transition(
-            PredictionStatus.ISSUED, PredictionEvent.EXPIRE
-        )
+        val result =
+            PredictionStateMachine.transition(
+                PredictionStatus.ISSUED,
+                PredictionEvent.EXPIRE,
+            )
 
         assertEquals(
             TransitionResult.Allowed(PredictionStatus.ISSUED, PredictionStatus.EXPIRED),
-            result
+            result,
         )
     }
 
@@ -58,16 +63,18 @@ class PredictionStateMachineBddSpec {
 
     @Test
     fun `given an unsettled prediction when asked to learn then the move is rejected with a reason`() {
-        val result = PredictionStateMachine.transition(
-            PredictionStatus.ISSUED, PredictionEvent.LEARN
-        )
+        val result =
+            PredictionStateMachine.transition(
+                PredictionStatus.ISSUED,
+                PredictionEvent.LEARN,
+            )
 
         assertTrue("Learning before settling would corrupt the ledger", result is TransitionResult.Rejected)
         result as TransitionResult.Rejected
         assertEquals(PredictionStatus.ISSUED, result.from)
         assertTrue(
             "The reason must name what is allowed instead: ${result.reason}",
-            result.reason.contains("settle")
+            result.reason.contains("settle"),
         )
     }
 
@@ -79,28 +86,32 @@ class PredictionStateMachineBddSpec {
             assertTrue("VOID must reject $event", result is TransitionResult.Rejected)
             assertTrue(
                 "The reason must say the row is final",
-                (result as TransitionResult.Rejected).reason.contains("final")
+                (result as TransitionResult.Rejected).reason.contains("final"),
             )
         }
     }
 
     @Test
     fun `given a learned prediction when asked to learn again then the double update is rejected`() {
-        val result = PredictionStateMachine.transition(
-            PredictionStatus.LEARNED, PredictionEvent.LEARN
-        )
+        val result =
+            PredictionStateMachine.transition(
+                PredictionStatus.LEARNED,
+                PredictionEvent.LEARN,
+            )
 
         assertTrue(
             "Learning twice would apply the same outcome to the weights twice",
-            result is TransitionResult.Rejected
+            result is TransitionResult.Rejected,
         )
     }
 
     @Test
     fun `given an expanded prediction when asked to settle then it is rejected because expiry is not settlement`() {
-        val result = PredictionStateMachine.transition(
-            PredictionStatus.EXPIRED, PredictionEvent.SETTLE
-        )
+        val result =
+            PredictionStateMachine.transition(
+                PredictionStatus.EXPIRED,
+                PredictionEvent.SETTLE,
+            )
 
         assertTrue(result is TransitionResult.Rejected)
     }
@@ -135,26 +146,26 @@ class PredictionStateMachineBddSpec {
     fun `given a stored ledger row when read back then its status matches the flags on the row`() {
         assertEquals(
             PredictionStateMachine.statusOf(settled = false, learningAction = "Pending Settlement"),
-            PredictionStatus.ISSUED
+            PredictionStatus.ISSUED,
         )
         assertEquals(
             PredictionStateMachine.statusOf(
                 settled = true,
-                learningAction = PredictionStateMachine.learningActionFor(inCone = true)
+                learningAction = PredictionStateMachine.learningActionFor(inCone = true),
             ),
-            PredictionStatus.SETTLED
+            PredictionStatus.SETTLED,
         )
         assertEquals(
             PredictionStateMachine.statusOf(settled = true, learningAction = "Learned: SGD step 4"),
-            PredictionStatus.LEARNED
+            PredictionStatus.LEARNED,
         )
         assertEquals(
             PredictionStateMachine.statusOf(settled = true, learningAction = PredictionStateMachine.EXPIRED_ACTION),
-            PredictionStatus.EXPIRED
+            PredictionStatus.EXPIRED,
         )
         assertEquals(
             PredictionStateMachine.statusOf(settled = true, learningAction = PredictionStateMachine.VOID_ACTION),
-            PredictionStatus.VOID
+            PredictionStatus.VOID,
         )
     }
 
@@ -167,15 +178,19 @@ class PredictionStateMachineBddSpec {
         assertTrue(breached.startsWith("Breach"))
         assertEquals(
             "The ledger wording must not drift from what the settlement path writes",
-            "Preserved: SGD Refined", preserved
+            "Preserved: SGD Refined",
+            preserved,
         )
         assertEquals("Breach: SGD Tri-Update", breached)
     }
 
-    private fun assertStillFalse(from: PredictionStatus, to: PredictionStatus) {
+    private fun assertStillFalse(
+        from: PredictionStatus,
+        to: PredictionStatus,
+    ) {
         assertFalse(
             "$from must not jump straight to $to",
-            PredictionStateMachine.canTransition(from, to)
+            PredictionStateMachine.canTransition(from, to),
         )
     }
 }

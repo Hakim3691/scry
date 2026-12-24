@@ -34,11 +34,10 @@ enum class StrategyOutcome {
     MISS,
 
     /** A neutral or level-less signal: no claim was made, so no grade is credited. */
-    UNGRADED
+    UNGRADED,
 }
 
 object StrategyOutcomeGrader {
-
     /**
      * Grades one signal against the bar after the one it was issued on.
      *
@@ -58,7 +57,7 @@ object StrategyOutcomeGrader {
         open: Double,
         high: Double,
         low: Double,
-        close: Double
+        close: Double,
     ): StrategyOutcome {
         // A silent rule made no claim. Neither did a rule that named only one of the two
         // levels it needs to be judged by.
@@ -73,9 +72,13 @@ object StrategyOutcomeGrader {
                 if (invalidation >= entry) return StrategyOutcome.UNGRADED
                 val entryTouched = low <= entry
                 val invalidated = low <= invalidation
-                if (invalidated) StrategyOutcome.MISS
-                else if (entryTouched) StrategyOutcome.HIT
-                else StrategyOutcome.MISS
+                if (invalidated) {
+                    StrategyOutcome.MISS
+                } else if (entryTouched) {
+                    StrategyOutcome.HIT
+                } else {
+                    StrategyOutcome.MISS
+                }
             }
 
             SignalDirection.BEARISH -> {
@@ -83,9 +86,13 @@ object StrategyOutcomeGrader {
                 if (invalidation <= entry) return StrategyOutcome.UNGRADED
                 val entryTouched = high >= entry
                 val invalidated = high >= invalidation
-                if (invalidated) StrategyOutcome.MISS
-                else if (entryTouched) StrategyOutcome.HIT
-                else StrategyOutcome.MISS
+                if (invalidated) {
+                    StrategyOutcome.MISS
+                } else if (entryTouched) {
+                    StrategyOutcome.HIT
+                } else {
+                    StrategyOutcome.MISS
+                }
             }
 
             SignalDirection.NEUTRAL -> StrategyOutcome.UNGRADED

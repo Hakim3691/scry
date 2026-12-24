@@ -9,7 +9,6 @@ import org.junit.Test
  * plus the institutional display formatters.
  */
 class FormattersTest {
-
     @Test
     fun `5 decimal formatting covers high mid and microcap prices`() {
         // High-priced asset (Bitcoin)

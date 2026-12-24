@@ -4,7 +4,6 @@ import java.util.Locale
 import kotlin.math.abs
 
 object Formatters {
-
     /**
      * Formats coin prices to display up to 5 decimal places with a dollar sign.
      * Guaranteed precision: "$12.34567", "$0.07731", "$64520.12345".

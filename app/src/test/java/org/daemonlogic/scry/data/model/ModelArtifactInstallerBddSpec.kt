@@ -23,7 +23,6 @@ import java.security.MessageDigest
  * under test takes the same HTTPS streaming path it uses on device.
  */
 class ModelArtifactInstallerBddSpec {
-
     private lateinit var server: MockWebServer
     private lateinit var workDir: File
     private lateinit var installer: ModelArtifactInstaller
@@ -68,67 +67,70 @@ class ModelArtifactInstallerBddSpec {
         }
 
     @Test
-    fun `given an artifact host error when installed then nothing is mounted`() = runTest {
-        // Given the host rejects the request
-        server.enqueue(MockResponse().setResponseCode(503))
-        val target = File(workDir, targetName)
+    fun `given an artifact host error when installed then nothing is mounted`() =
+        runTest {
+            // Given the host rejects the request
+            server.enqueue(MockResponse().setResponseCode(503))
+            val target = File(workDir, targetName)
 
-        // When the download is attempted
-        try {
-            installer.install(source(), target)
-            fail("Expected an IOException for HTTP 503")
-        } catch (expected: IOException) {
-            assertTrue(expected.message!!.contains("503"))
+            // When the download is attempted
+            try {
+                installer.install(source(), target)
+                fail("Expected an IOException for HTTP 503")
+            } catch (expected: IOException) {
+                assertTrue(expected.message!!.contains("503"))
+            }
+
+            // Then no artifact and no partial file remain
+            assertFalse(target.exists())
+            assertFalse(File(workDir, "$targetName.part").exists())
         }
-
-        // Then no artifact and no partial file remain
-        assertFalse(target.exists())
-        assertFalse(File(workDir, "$targetName.part").exists())
-    }
 
     @Test
-    fun `given a corrupted artifact when installed then the checksum rejects it`() = runTest {
-        // Given the host serves bytes that no longer match the pinned digest
-        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
-        val target = File(workDir, targetName)
-        val tampered = source(sha256 = sha256Of("different-artifact".toByteArray()))
+    fun `given a corrupted artifact when installed then the checksum rejects it`() =
+        runTest {
+            // Given the host serves bytes that no longer match the pinned digest
+            server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
+            val target = File(workDir, targetName)
+            val tampered = source(sha256 = sha256Of("different-artifact".toByteArray()))
 
-        // When the download completes
-        try {
-            installer.install(tampered, target)
-            fail("Expected the checksum check to reject the artifact")
-        } catch (expected: IOException) {
-            assertTrue(expected.message!!.contains("checksum"))
+            // When the download completes
+            try {
+                installer.install(tampered, target)
+                fail("Expected the checksum check to reject the artifact")
+            } catch (expected: IOException) {
+                assertTrue(expected.message!!.contains("checksum"))
+            }
+
+            // Then the corrupt artifact is discarded
+            assertFalse(target.exists())
+            assertFalse(File(workDir, "$targetName.part").exists())
         }
-
-        // Then the corrupt artifact is discarded
-        assertFalse(target.exists())
-        assertFalse(File(workDir, "$targetName.part").exists())
-    }
 
     @Test
-    fun `given a truncated artifact when installed then the size check rejects it`() = runTest {
-        // Given the release expects more bytes than the host delivers
-        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
-        val target = File(workDir, targetName)
-        val shortRelease = source(sizeBytes = payload.size + 4_096L, sha256 = sha256Of(payload))
+    fun `given a truncated artifact when installed then the size check rejects it`() =
+        runTest {
+            // Given the release expects more bytes than the host delivers
+            server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
+            val target = File(workDir, targetName)
+            val shortRelease = source(sizeBytes = payload.size + 4_096L, sha256 = sha256Of(payload))
 
-        // When the transfer ends early
-        try {
-            installer.install(shortRelease, target)
-            fail("Expected the size check to reject the artifact")
-        } catch (expected: IOException) {
-            assertTrue(expected.message!!.contains("size mismatch", ignoreCase = true))
+            // When the transfer ends early
+            try {
+                installer.install(shortRelease, target)
+                fail("Expected the size check to reject the artifact")
+            } catch (expected: IOException) {
+                assertTrue(expected.message!!.contains("size mismatch", ignoreCase = true))
+            }
+
+            // Then the partial download is removed
+            assertFalse(target.exists())
+            assertFalse(File(workDir, "$targetName.part").exists())
         }
-
-        // Then the partial download is removed
-        assertFalse(target.exists())
-        assertFalse(File(workDir, "$targetName.part").exists())
-    }
 
     private fun source(
         sizeBytes: Long = payload.size.toLong(),
-        sha256: String = sha256Of(payload)
+        sha256: String = sha256Of(payload),
     ) = ModelArtifactSource(
         modelId = "chronos",
         displayName = "Chronos-3 Tiny",
@@ -137,12 +139,13 @@ class ModelArtifactInstallerBddSpec {
         filePath = "onnx/$targetName",
         sizeBytes = sizeBytes,
         sha256 = sha256,
-        baseUrl = server.url("/").toString().trimEnd('/')
+        baseUrl = server.url("/").toString().trimEnd('/'),
     )
 
-    private fun sha256Of(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    private fun sha256Of(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    private fun assertArrayEquals(expected: ByteArray, actual: ByteArray) =
-        assertTrue("downloaded bytes differ from the published artifact", expected.contentEquals(actual))
+    private fun assertArrayEquals(
+        expected: ByteArray,
+        actual: ByteArray,
+    ) = assertTrue("downloaded bytes differ from the published artifact", expected.contentEquals(actual))
 }

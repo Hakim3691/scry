@@ -1,7 +1,5 @@
 package org.daemonlogic.scry.domain.ml
 
-import org.daemonlogic.scry.data.model.ChartPoint
-
 /** Provider of TSFM predictions. Each provider implements predict() and knows its own priority/ordering. */
 interface TsfmProvider {
     /** Predict the next price move.

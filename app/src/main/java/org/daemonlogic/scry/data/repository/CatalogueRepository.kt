@@ -16,22 +16,20 @@ import org.daemonlogic.scry.domain.catalogue.TradeIdea
  *
  * Spec Ref: Phase 1 §3.1, D7
  */
-class CatalogueRepository(private val dao: TradeIdeaDao) {
-
+class CatalogueRepository(
+    private val dao: TradeIdeaDao,
+) {
     /** Every setup, strongest empirical edge first. */
     suspend fun all(): List<TradeIdea> = dao.all().map { it.toTradeIdea() }
 
     /** The setups allowed in [regime], strongest empirical edge first. */
-    suspend fun candidatesFor(regime: Regime): List<TradeIdea> =
-        dao.forRegime(regime.name).map { it.toTradeIdea() }
+    suspend fun candidatesFor(regime: Regime): List<TradeIdea> = dao.forRegime(regime.name).map { it.toTradeIdea() }
 
-    suspend fun forCategory(category: CatalogueCategory): List<TradeIdea> =
-        dao.forCategory(category.name).map { it.toTradeIdea() }
+    suspend fun forCategory(category: CatalogueCategory): List<TradeIdea> = dao.forCategory(category.name).map { it.toTradeIdea() }
 
     suspend fun size(): Int = dao.count()
 
     companion object {
-
         /**
          * The [Regime] a live Markov label belongs to.
          *

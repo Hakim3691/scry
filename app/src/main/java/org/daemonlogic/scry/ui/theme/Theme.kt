@@ -18,27 +18,28 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val DarkColorScheme = darkColorScheme(
-    primary = BrandAccent,
-    onPrimary = TextPrimary,
-    primaryContainer = BrandCard,
-    onPrimaryContainer = TextPrimary,
-    secondary = BrandNeural,
-    onSecondary = TextPrimary,
-    background = BrandDark,
-    onBackground = TextPrimary,
-    surface = BrandSurface,
-    onSurface = TextPrimary,
-    surfaceVariant = BrandCard,
-    onSurfaceVariant = TextSecondary,
-    outline = BrandBorder
-)
+private val DarkColorScheme =
+    darkColorScheme(
+        primary = BrandAccent,
+        onPrimary = TextPrimary,
+        primaryContainer = BrandCard,
+        onPrimaryContainer = TextPrimary,
+        secondary = BrandNeural,
+        onSecondary = TextPrimary,
+        background = BrandDark,
+        onBackground = TextPrimary,
+        surface = BrandSurface,
+        onSurface = TextPrimary,
+        surfaceVariant = BrandCard,
+        onSurfaceVariant = TextSecondary,
+        outline = BrandBorder,
+    )
 
 @Composable
 fun MyApplicationTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false, // Keep high-contrast institutional dark palette
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
     val colorScheme = DarkColorScheme
     val view = LocalView.current
@@ -55,6 +56,6 @@ fun MyApplicationTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
-        content = content
+        content = content,
     )
 }

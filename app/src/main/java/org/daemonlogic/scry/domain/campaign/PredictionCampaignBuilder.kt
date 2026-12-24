@@ -36,13 +36,15 @@ import kotlin.math.abs
 enum class CampaignDirection { LONG, SHORT }
 
 /** The six campaign families of §14. */
-enum class CampaignFamily(val direction: CampaignDirection) {
+enum class CampaignFamily(
+    val direction: CampaignDirection,
+) {
     SUPPORT_LONG(CampaignDirection.LONG),
     RECLAIM_LONG(CampaignDirection.LONG),
     BREAKOUT_LONG(CampaignDirection.LONG),
     RESISTANCE_SHORT(CampaignDirection.SHORT),
     RECLAIM_FADE_SHORT(CampaignDirection.SHORT),
-    BREAKDOWN_SHORT(CampaignDirection.SHORT)
+    BREAKDOWN_SHORT(CampaignDirection.SHORT),
 }
 
 /** Which asymmetric board template the two biases select (§15.2). */
@@ -51,7 +53,7 @@ enum class BoardTemplate {
     BEAR_DOMINANT,
     TACTICAL_BULL_STRATEGIC_BEAR,
     TACTICAL_BEAR_STRATEGIC_BULL,
-    BALANCED
+    BALANCED,
 }
 
 /**
@@ -66,7 +68,7 @@ data class HorizonForecast(
     val predictedPrice: Double,
     val lowerBound: Double,
     val upperBound: Double,
-    val isBullish: Boolean
+    val isBullish: Boolean,
 )
 
 /**
@@ -80,7 +82,7 @@ data class CampaignAssemblyInput(
     val lastPrice: Double,
     val tacticalBias: Int,
     val strategicBias: Int,
-    val forecasts: List<HorizonForecast>
+    val forecasts: List<HorizonForecast>,
 )
 
 /** A campaign that exists on the board, staged or not. */
@@ -101,7 +103,7 @@ data class PlannedCampaign(
     val strategicBias: Int,
     val painPath: String,
     val lifecycleState: CampaignLifecycleState,
-    val canArmOrders: Boolean
+    val canArmOrders: Boolean,
 )
 
 /**
@@ -111,11 +113,13 @@ data class PlannedCampaign(
  */
 class PredictionCampaignBuilder(
     private val gate: CampaignReadinessGate = CampaignReadinessGate(),
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
-
     /** §15.2: the template the tactical/strategic split selects. */
-    fun templateFor(tacticalBias: Int, strategicBias: Int): BoardTemplate {
+    fun templateFor(
+        tacticalBias: Int,
+        strategicBias: Int,
+    ): BoardTemplate {
         val tacticalBullish = tacticalBias >= BULLISH_THRESHOLD
         val tacticalBearish = tacticalBias <= -BULLISH_THRESHOLD
         val strategicBullish = strategicBias >= BULLISH_THRESHOLD
@@ -138,7 +142,7 @@ class PredictionCampaignBuilder(
     fun build(
         input: CampaignAssemblyInput,
         telemetry: AlphaPulseReadinessTelemetry,
-        governingHorizons: List<String>
+        governingHorizons: List<String>,
     ): List<PlannedCampaign> {
         require(input.lastPrice > 0.0) { "${input.symbol}: a campaign needs a live price" }
         require(input.forecasts.isNotEmpty()) { "${input.symbol}: a campaign needs a forecast" }
@@ -161,44 +165,48 @@ class PredictionCampaignBuilder(
     }
 
     /** Families a template may stage: one-sided templates keep to their side. */
-    private fun familiesFor(template: BoardTemplate): List<CampaignFamily> = when (template) {
-        BoardTemplate.BULL_DOMINANT -> listOf(
-            CampaignFamily.SUPPORT_LONG,
-            CampaignFamily.RECLAIM_LONG,
-            CampaignFamily.BREAKOUT_LONG
-        )
-        BoardTemplate.BEAR_DOMINANT -> listOf(
-            CampaignFamily.RESISTANCE_SHORT,
-            CampaignFamily.RECLAIM_FADE_SHORT,
-            CampaignFamily.BREAKDOWN_SHORT
-        )
-        // A split keeps the tactical board on its own side and the strategic board on
-        // the other, which is what makes the two budgets behave differently.
-        BoardTemplate.TACTICAL_BULL_STRATEGIC_BEAR -> listOf(
-            CampaignFamily.SUPPORT_LONG,
-            CampaignFamily.RECLAIM_FADE_SHORT
-        )
-        BoardTemplate.TACTICAL_BEAR_STRATEGIC_BULL -> listOf(
-            CampaignFamily.RESISTANCE_SHORT,
-            CampaignFamily.RECLAIM_LONG
-        )
-        BoardTemplate.BALANCED -> listOf(
-            CampaignFamily.SUPPORT_LONG,
-            CampaignFamily.RESISTANCE_SHORT
-        )
-    }
+    private fun familiesFor(template: BoardTemplate): List<CampaignFamily> =
+        when (template) {
+            BoardTemplate.BULL_DOMINANT ->
+                listOf(
+                    CampaignFamily.SUPPORT_LONG,
+                    CampaignFamily.RECLAIM_LONG,
+                    CampaignFamily.BREAKOUT_LONG,
+                )
+            BoardTemplate.BEAR_DOMINANT ->
+                listOf(
+                    CampaignFamily.RESISTANCE_SHORT,
+                    CampaignFamily.RECLAIM_FADE_SHORT,
+                    CampaignFamily.BREAKDOWN_SHORT,
+                )
+            // A split keeps the tactical board on its own side and the strategic board on
+            // the other, which is what makes the two budgets behave differently.
+            BoardTemplate.TACTICAL_BULL_STRATEGIC_BEAR ->
+                listOf(
+                    CampaignFamily.SUPPORT_LONG,
+                    CampaignFamily.RECLAIM_FADE_SHORT,
+                )
+            BoardTemplate.TACTICAL_BEAR_STRATEGIC_BULL ->
+                listOf(
+                    CampaignFamily.RESISTANCE_SHORT,
+                    CampaignFamily.RECLAIM_LONG,
+                )
+            BoardTemplate.BALANCED ->
+                listOf(
+                    CampaignFamily.SUPPORT_LONG,
+                    CampaignFamily.RESISTANCE_SHORT,
+                )
+        }
 
-    private fun bullishForecasts(forecasts: List<HorizonForecast>): List<HorizonForecast> =
-        forecasts.filter { it.isBullish }.sortedBy { it.minutes }
+    private fun bullishForecasts(forecasts: List<HorizonForecast>): List<HorizonForecast> = forecasts.filter { it.isBullish }.sortedBy { it.minutes }
 
-    private fun bearishForecasts(forecasts: List<HorizonForecast>): List<HorizonForecast> =
-        forecasts.filterNot { it.isBullish }.sortedBy { it.minutes }
+    private fun bearishForecasts(forecasts: List<HorizonForecast>): List<HorizonForecast> = forecasts.filterNot { it.isBullish }.sortedBy { it.minutes }
 
     private fun assemble(
         input: CampaignAssemblyInput,
         family: CampaignFamily,
         cones: List<HorizonForecast>,
-        verdict: GateEvaluationResult
+        verdict: GateEvaluationResult,
     ): PlannedCampaign {
         val nearest = cones.first()
         val directional = cones.filter { if (family.direction == CampaignDirection.LONG) it.isBullish else !it.isBullish }
@@ -210,17 +218,19 @@ class PredictionCampaignBuilder(
             // Stage into the cone's lower edge, then at the midpoint of the cone. A
             // passive bid never stages above the live price: when a cone edge sits above
             // market, the slice is clamped to price rather than crossing the spread.
-            ladder = listOf(nearest.lowerBound, (nearest.lowerBound + nearest.predictedPrice) / 2.0)
-                .map { minOf(it, input.lastPrice) }
-                .distinct()
-                .sortedDescending()
+            ladder =
+                listOf(nearest.lowerBound, (nearest.lowerBound + nearest.predictedPrice) / 2.0)
+                    .map { minOf(it, input.lastPrice) }
+                    .distinct()
+                    .sortedDescending()
             structuralStop = directional.minOf { it.lowerBound }
             targets = directional.map { it.predictedPrice }.sorted()
         } else {
-            ladder = listOf(nearest.upperBound, (nearest.upperBound + nearest.predictedPrice) / 2.0)
-                .map { maxOf(it, input.lastPrice) }
-                .distinct()
-                .sorted()
+            ladder =
+                listOf(nearest.upperBound, (nearest.upperBound + nearest.predictedPrice) / 2.0)
+                    .map { maxOf(it, input.lastPrice) }
+                    .distinct()
+                    .sorted()
             structuralStop = directional.maxOf { it.upperBound }
             targets = directional.map { it.predictedPrice }.sortedDescending()
         }
@@ -233,11 +243,12 @@ class PredictionCampaignBuilder(
         val proactiveExit = firstSlice + sign * oneR * PROACTIVE_MULTIPLE_R
         val hardStop = firstSlice + sign * oneR * HARD_STOP_MULTIPLE_R
 
-        val painPath = buildString {
-            append(if (family.direction == CampaignDirection.LONG) "Bullish " else "Bearish ")
-            append("${nearest.horizonId} path toward ${format(nearest.predictedPrice)}")
-            append(" (cone ${format(nearest.lowerBound)}..${format(nearest.upperBound)})")
-        }
+        val painPath =
+            buildString {
+                append(if (family.direction == CampaignDirection.LONG) "Bullish " else "Bearish ")
+                append("${nearest.horizonId} path toward ${format(nearest.predictedPrice)}")
+                append(" (cone ${format(nearest.lowerBound)}..${format(nearest.upperBound)})")
+            }
 
         return PlannedCampaign(
             symbol = input.symbol,
@@ -252,12 +263,11 @@ class PredictionCampaignBuilder(
             strategicBias = input.strategicBias,
             painPath = painPath,
             lifecycleState = verdict.nextState,
-            canArmOrders = verdict.canArmOrders
+            canArmOrders = verdict.canArmOrders,
         )
     }
 
-    private fun format(value: Double): String =
-        Math.round(value * 100000.0).div(100000.0).toString()
+    private fun format(value: Double): String = Math.round(value * 100000.0).div(100000.0).toString()
 
     private companion object {
         const val BULLISH_THRESHOLD = 20

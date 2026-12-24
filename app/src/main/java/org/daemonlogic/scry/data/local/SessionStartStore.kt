@@ -18,19 +18,27 @@ import android.content.SharedPreferences
  * Spec Ref: §2, §29, C-71
  */
 object SessionClock {
-
     /** The start instant to resume: the stored one when it is usable, otherwise [nowMs]. */
-    fun startFor(storedStartMs: Long?, nowMs: Long): Long =
-        if (storedStartMs == null || storedStartMs <= 0L || storedStartMs > nowMs) nowMs
-        else storedStartMs
+    fun startFor(
+        storedStartMs: Long?,
+        nowMs: Long,
+    ): Long =
+        if (storedStartMs == null || storedStartMs <= 0L || storedStartMs > nowMs) {
+            nowMs
+        } else {
+            storedStartMs
+        }
 
     /** Whole seconds since [startMs], never negative. */
-    fun elapsedSeconds(startMs: Long, nowMs: Long): Long =
-        ((nowMs - startMs) / 1000L).coerceAtLeast(0L)
+    fun elapsedSeconds(
+        startMs: Long,
+        nowMs: Long,
+    ): Long = ((nowMs - startMs) / 1000L).coerceAtLeast(0L)
 }
 
-class SessionStartStore(private val prefs: SharedPreferences) {
-
+class SessionStartStore(
+    private val prefs: SharedPreferences,
+) {
     /** Records [startMs] as this session's start (used by a fresh start or a resume). */
     fun begin(startMs: Long): Long {
         prefs.edit().putLong(KEY_START_MS, startMs).apply()
@@ -55,7 +63,8 @@ class SessionStartStore(private val prefs: SharedPreferences) {
         val stored = currentStart()
         val resolved = SessionClock.startFor(stored, nowMs)
         if (stored == null || resolved != stored) {
-            prefs.edit()
+            prefs
+                .edit()
                 .putLong(KEY_START_MS, resolved)
                 .putBoolean(KEY_BOOT_LOGGED, true)
                 .apply()
@@ -76,8 +85,9 @@ class SessionStartStore(private val prefs: SharedPreferences) {
         const val KEY_START_MS = "session_start_ms"
         const val KEY_BOOT_LOGGED = "session_boot_logged"
 
-        fun from(context: Context): SessionStartStore = SessionStartStore(
-            context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-        )
+        fun from(context: Context): SessionStartStore =
+            SessionStartStore(
+                context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE),
+            )
     }
 }

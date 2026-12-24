@@ -18,7 +18,6 @@ import org.daemonlogic.scry.data.model.ModelArtifacts
  * running maximum rather than publishing a crossed band.
  */
 object TimesFmAdapter {
-
     /** Context the pinned graph was exported with. */
     const val CONTEXT_LENGTH = 128
 
@@ -37,7 +36,9 @@ object TimesFmAdapter {
     private const val Q90_INDEX = 8
 
     /** The trailing [CONTEXT_LENGTH] closes, ready to hand to the graph as-is. */
-    data class Prepared(val target: FloatArray)
+    data class Prepared(
+        val target: FloatArray,
+    )
 
     /**
      * Take the trailing [CONTEXT_LENGTH] closes, interpolate interior gaps and
@@ -52,11 +53,12 @@ object TimesFmAdapter {
         val target = FloatArray(CONTEXT_LENGTH)
         if (clean.isEmpty()) return Prepared(target)
 
-        val tail = if (clean.size > CONTEXT_LENGTH) {
-            clean.copyOfRange(clean.size - CONTEXT_LENGTH, clean.size)
-        } else {
-            clean
-        }
+        val tail =
+            if (clean.size > CONTEXT_LENGTH) {
+                clean.copyOfRange(clean.size - CONTEXT_LENGTH, clean.size)
+            } else {
+                clean
+            }
         val offset = CONTEXT_LENGTH - tail.size
         for (i in 0 until offset) target[i] = tail[0].toFloat()
         for (i in tail.indices) target[offset + i] = tail[i].toFloat()
@@ -71,7 +73,7 @@ object TimesFmAdapter {
      */
     fun decode(
         quantiles: Array<Array<Array<FloatArray>>>,
-        steps: Int
+        steps: Int,
     ): TsfmForecast {
         require(quantiles.isNotEmpty()) { "TimesFM output has no batch" }
         val variates = quantiles[0]
@@ -107,7 +109,7 @@ object TimesFmAdapter {
             modelId = ModelArtifacts.TIMESFM.modelId,
             median = median,
             lower = lower,
-            upper = upper
+            upper = upper,
         )
     }
 
@@ -130,11 +132,12 @@ object TimesFmAdapter {
                 continue
             }
             val next = (i + 1 until out.size).firstOrNull { out[it].isFinite() }
-            out[i] = if (next != null) {
-                lastValid + (out[next] - lastValid) * (i - lastIndex) / (next - lastIndex)
-            } else {
-                lastValid
-            }
+            out[i] =
+                if (next != null) {
+                    lastValid + (out[next] - lastValid) * (i - lastIndex) / (next - lastIndex)
+                } else {
+                    lastValid
+                }
         }
         return out
     }

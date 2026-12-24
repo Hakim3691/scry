@@ -8,17 +8,15 @@
 
 package org.daemonlogic.scry.domain.data
 
-import org.daemonlogic.scry.data.model.ScreenedCoin
-import org.daemonlogic.scry.domain.quant.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import org.daemonlogic.scry.domain.quant.*
 
 /***
  * Core contract for all exchange data providers.
  * The quantitative engine depends on this interface, not concrete exchange implementations.
  */
 interface ExchangeDataProvider {
-
     /** Current market symbols under observation */
     val watchedSymbols: StateFlow<List<String>>
 
@@ -41,7 +39,10 @@ interface ExchangeDataProvider {
     fun getOpenInterestFlow(symbol: String): Flow<OpenInterestEvent>
 
     /** Kline/candle historical data stream */
-    fun getKlineFlow(symbol: String, interval: String): Flow<List<KlineData>>
+    fun getKlineFlow(
+        symbol: String,
+        interval: String,
+    ): Flow<List<KlineData>>
 
     /** Symbol availability check */
     fun isSymbolActive(symbol: String): Boolean
@@ -60,7 +61,7 @@ data class TickerSnapshot(
     val volume: Double,
     val quoteVolume: Double,
     val openPrice: Double,
-    val timestamp: Long
+    val timestamp: Long,
 )
 
 /** Aggregate trade event from the WS stream */
@@ -71,14 +72,14 @@ data class AggTradeEvent(
     val quoteVolume: Double,
     val buyerMaker: Boolean,
     val timestamp: Long,
-    val symbol: String
+    val symbol: String,
 )
 
 /** Funding rate event */
 data class FundingRateEvent(
     val symbol: String,
     val fundingRate: Double,
-    val timestamp: Long
+    val timestamp: Long,
 )
 
 /** Liquidation event */
@@ -87,12 +88,12 @@ data class LiquidationEvent(
     val notional: Double,
     val side: String, // "long" or "short"
     val timestamp: Long,
-    val symbol: String
+    val symbol: String,
 )
 
 /** Open interest event */
 data class OpenInterestEvent(
     val symbol: String,
     val openInterest: Double,
-    val timestamp: Long
+    val timestamp: Long,
 )

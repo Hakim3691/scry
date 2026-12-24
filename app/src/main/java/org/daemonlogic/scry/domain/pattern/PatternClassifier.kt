@@ -29,7 +29,7 @@ data class PatternCandle(
     val high: Double,
     val low: Double,
     val close: Double,
-    val volume: Double = 0.0
+    val volume: Double = 0.0,
 ) {
     val body: Double get() = abs(close - open)
     val range: Double get() = max(high - low, EPSILON)
@@ -49,11 +49,10 @@ data class PatternMatch(
     val name: String,
     val category: PatternCategory,
     /** Probability in [MIN_CONFIDENCE, 0.99]. */
-    val confidence: Double
+    val confidence: Double,
 )
 
 object PatternClassifier {
-
     /** Below this the geometry is not a formation; the ledger issues nothing rather than guess. */
     const val MIN_CONFIDENCE = 0.50
 
@@ -63,11 +62,18 @@ object PatternClassifier {
      * Empty means "no structure present". Callers must treat that as no prediction, not
      * as a neutral signal.
      */
-    fun classify(series: List<PatternCandle>, horizon: PatternHorizon): List<PatternMatch> {
+    fun classify(
+        series: List<PatternCandle>,
+        horizon: PatternHorizon,
+    ): List<PatternMatch> {
         if (series.size < 2) return emptyList()
 
         val found = LinkedHashMap<String, Double>()
-        fun offer(id: String, confidence: Double) {
+
+        fun offer(
+            id: String,
+            confidence: Double,
+        ) {
             if (id !in horizon.targetClasses) return
             if (confidence < MIN_CONFIDENCE) return
             val clamped = round(min(0.99, max(MIN_CONFIDENCE, confidence)) * 100.0) / 100.0
@@ -84,10 +90,11 @@ object PatternClassifier {
             detectStructure(series.takeLast(14), ::offer)
         }
 
-        return found.map { (id, confidence) ->
-            val definition = PatternTaxonomy.byId.getValue(id)
-            PatternMatch(id, definition.name, definition.category, confidence)
-        }.sortedWith(compareByDescending<PatternMatch> { it.confidence }.thenBy { it.id })
+        return found
+            .map { (id, confidence) ->
+                val definition = PatternTaxonomy.byId.getValue(id)
+                PatternMatch(id, definition.name, definition.category, confidence)
+            }.sortedWith(compareByDescending<PatternMatch> { it.confidence }.thenBy { it.id })
     }
 
     /**
@@ -98,7 +105,10 @@ object PatternClassifier {
      * yields the uniform vector rather than a zero vector (which would make every logit
      * identical by accident).
      */
-    fun evidenceVector(matches: List<PatternMatch>, classes: List<String>): DoubleArray {
+    fun evidenceVector(
+        matches: List<PatternMatch>,
+        classes: List<String>,
+    ): DoubleArray {
         val index = HashMap<String, Int>(classes.size)
         classes.forEachIndexed { position, id -> index[id] = position }
         val vector = DoubleArray(classes.size)
@@ -113,7 +123,10 @@ object PatternClassifier {
 
     // ----------------------------------------------------------- single bar
 
-    private fun detectSingleBar(series: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectSingleBar(
+        series: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         val bar = series.last()
         // A doji has no body to sit on top of a wick, so it is not a wick reversal.
         if (bar.body < bar.range * 0.12) return
@@ -136,18 +149,23 @@ object PatternClassifier {
 
     // ------------------------------------------------------------ two bars
 
-    private fun detectTwoBar(series: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectTwoBar(
+        series: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         if (series.size < 3) return
         val previous = series[series.size - 2]
         val current = series.last()
         if (previous.body < previous.range * 0.10 || current.body < current.range * 0.10) return
 
-        val engulfsUp = current.open <= previous.close &&
-            current.close >= previous.open &&
-            current.body >= previous.body * 0.9
-        val engulfsDown = current.open >= previous.close &&
-            current.close <= previous.open &&
-            current.body >= previous.body * 0.9
+        val engulfsUp =
+            current.open <= previous.close &&
+                current.close >= previous.open &&
+                current.body >= previous.body * 0.9
+        val engulfsDown =
+            current.open >= previous.close &&
+                current.close <= previous.open &&
+                current.body >= previous.body * 0.9
 
         if (!previous.isBullish && current.isBullish && engulfsUp) {
             offer("bullish-engulfing", 0.60 + min(0.30, (current.body / previous.body - 1.0) * 0.15))
@@ -155,14 +173,16 @@ object PatternClassifier {
         if (previous.isBullish && !current.isBullish && engulfsDown) {
             offer("bearish-engulfing", 0.60 + min(0.30, (current.body / previous.body - 1.0) * 0.15))
         }
-        if (!previous.isBullish && current.isBullish &&
+        if (!previous.isBullish &&
+            current.isBullish &&
             current.open < previous.close &&
             current.close > previous.midpoint &&
             current.close < previous.open
         ) {
             offer("piercing-line", 0.55 + min(0.30, (current.close - previous.midpoint) / previous.body))
         }
-        if (previous.isBullish && !current.isBullish &&
+        if (previous.isBullish &&
+            !current.isBullish &&
             current.open > previous.close &&
             current.close < previous.midpoint &&
             current.close > previous.open
@@ -173,28 +193,43 @@ object PatternClassifier {
 
     // ---------------------------------------------------------- three bars
 
-    private fun detectThreeBar(series: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectThreeBar(
+        series: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         if (series.size < 4) return
         val first = series[series.size - 3]
         val second = series[series.size - 2]
         val third = series.last()
 
         val smallSecond = second.body <= first.body * 0.5
-        if (!first.isBullish && first.body >= first.range * 0.30 && smallSecond &&
-            third.isBullish && third.close > first.midpoint
+        if (!first.isBullish &&
+            first.body >= first.range * 0.30 &&
+            smallSecond &&
+            third.isBullish &&
+            third.close > first.midpoint
         ) {
             offer("morning-star", 0.60 + min(0.30, (third.close - first.midpoint) / first.body))
         }
-        if (first.isBullish && first.body >= first.range * 0.30 && smallSecond &&
-            !third.isBullish && third.close < first.midpoint
+        if (first.isBullish &&
+            first.body >= first.range * 0.30 &&
+            smallSecond &&
+            !third.isBullish &&
+            third.close < first.midpoint
         ) {
             offer("evening-star", 0.60 + min(0.30, (first.midpoint - third.close) / first.body))
         }
 
-        val secondEngulfsUp = second.isBullish && second.open <= first.close &&
-            second.close >= first.open && second.body >= first.body * 0.9
-        val secondEngulfsDown = !second.isBullish && second.open >= first.close &&
-            second.close <= first.open && second.body >= first.body * 0.9
+        val secondEngulfsUp =
+            second.isBullish &&
+                second.open <= first.close &&
+                second.close >= first.open &&
+                second.body >= first.body * 0.9
+        val secondEngulfsDown =
+            !second.isBullish &&
+                second.open >= first.close &&
+                second.close <= first.open &&
+                second.body >= first.body * 0.9
         if (!first.isBullish && secondEngulfsUp && third.isBullish && third.close > second.close) {
             offer("three-outside-up", 0.62 + min(0.28, (second.body / first.body - 1.0) * 0.15))
         }
@@ -202,22 +237,35 @@ object PatternClassifier {
             offer("three-outside-down", 0.62 + min(0.28, (second.body / first.body - 1.0) * 0.15))
         }
 
-        val soldiers = first.isBullish && second.isBullish && third.isBullish &&
-            second.close > first.close && third.close > second.close &&
-            second.open >= first.open && third.open >= second.open &&
-            third.body >= third.range * 0.5
+        val soldiers =
+            first.isBullish &&
+                second.isBullish &&
+                third.isBullish &&
+                second.close > first.close &&
+                third.close > second.close &&
+                second.open >= first.open &&
+                third.open >= second.open &&
+                third.body >= third.range * 0.5
         if (soldiers) offer("three-white-soldiers", 0.60 + min(0.30, (third.close - first.open) / first.open * 12.0))
 
-        val crows = !first.isBullish && !second.isBullish && !third.isBullish &&
-            second.close < first.close && third.close < second.close &&
-            second.open <= first.open && third.open <= second.open &&
-            third.body >= third.range * 0.5
+        val crows =
+            !first.isBullish &&
+                !second.isBullish &&
+                !third.isBullish &&
+                second.close < first.close &&
+                third.close < second.close &&
+                second.open <= first.open &&
+                third.open <= second.open &&
+                third.body >= third.range * 0.5
         if (crows) offer("three-black-crows", 0.60 + min(0.30, (first.open - third.close) / first.open * 12.0))
     }
 
     // ------------------------------------------------------- three methods
 
-    private fun detectThreeMethods(series: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectThreeMethods(
+        series: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         if (series.size < 5) return
         val first = series[series.size - 5]
         val last = series.last()
@@ -237,7 +285,10 @@ object PatternClassifier {
 
     // --------------------------------------------------------------- flags
 
-    private fun detectFlag(series: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectFlag(
+        series: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         if (series.size < 6) return
         val poleBars = series.subList(series.size - 6, series.size - 3)
         val flagBars = series.subList(series.size - 3, series.size)
@@ -263,7 +314,10 @@ object PatternClassifier {
 
     // ------------------------------------------------- multi-bar structures
 
-    private fun detectStructure(window: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectStructure(
+        window: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         detectDoubleExtremes(window, offer)
         detectTripleExtremes(window, offer)
         detectHeadAndShoulders(window, offer)
@@ -271,7 +325,10 @@ object PatternClassifier {
         detectTriangles(window, offer)
     }
 
-    private fun detectDoubleExtremes(window: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectDoubleExtremes(
+        window: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         val half = window.size / 2
         if (half < 3) return
 
@@ -298,16 +355,20 @@ object PatternClassifier {
         }
     }
 
-    private fun detectTripleExtremes(window: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectTripleExtremes(
+        window: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         if (window.size < 12) return
         val third = window.size / 3
         if (third < 3) return
 
-        val lows = listOf(
-            (0 until third).minByOrNull { window[it].low } ?: return,
-            (third until third * 2).minByOrNull { window[it].low } ?: return,
-            (third * 2 until window.size).minByOrNull { window[it].low } ?: return
-        )
+        val lows =
+            listOf(
+                (0 until third).minByOrNull { window[it].low } ?: return,
+                (third until third * 2).minByOrNull { window[it].low } ?: return,
+                (third * 2 until window.size).minByOrNull { window[it].low } ?: return,
+            )
         val trough = lows.maxOf { window[it].low }
         if (lows.all { abs(window[it].low - trough) <= trough * 0.008 }) {
             val neckline = window.subList(lows.first(), lows.last() + 1).maxOf { it.high }
@@ -316,11 +377,12 @@ object PatternClassifier {
             }
         }
 
-        val highs = listOf(
-            (0 until third).maxByOrNull { window[it].high } ?: return,
-            (third until third * 2).maxByOrNull { window[it].high } ?: return,
-            (third * 2 until window.size).maxByOrNull { window[it].high } ?: return
-        )
+        val highs =
+            listOf(
+                (0 until third).maxByOrNull { window[it].high } ?: return,
+                (third until third * 2).maxByOrNull { window[it].high } ?: return,
+                (third * 2 until window.size).maxByOrNull { window[it].high } ?: return,
+            )
         val peak = highs.minOf { window[it].high }
         if (highs.all { abs(window[it].high - peak) <= peak * 0.008 }) {
             val neckline = window.subList(highs.first(), highs.last() + 1).minOf { it.low }
@@ -330,7 +392,10 @@ object PatternClassifier {
         }
     }
 
-    private fun detectHeadAndShoulders(window: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectHeadAndShoulders(
+        window: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         if (window.size < 12) return
         val third = window.size / 3
         if (third < 3) return
@@ -363,13 +428,16 @@ object PatternClassifier {
             if (window.last().close >= neckline) {
                 offer(
                     "reverse-head-and-shoulders",
-                    0.68 + min(0.22, (window.last().close / neckline - 1.0) * 10.0)
+                    0.68 + min(0.22, (window.last().close / neckline - 1.0) * 10.0),
                 )
             }
         }
     }
 
-    private fun detectWedges(window: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectWedges(
+        window: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         val highSlope = slopePercent(window.map { it.high })
         val lowSlope = slopePercent(window.map { it.low })
         val narrowing = window.last().range < window.first().range * 0.9
@@ -382,7 +450,10 @@ object PatternClassifier {
         }
     }
 
-    private fun detectTriangles(window: List<PatternCandle>, offer: (String, Double) -> Unit) {
+    private fun detectTriangles(
+        window: List<PatternCandle>,
+        offer: (String, Double) -> Unit,
+    ) {
         val resistance = window.maxOf { it.high }
         val support = window.minOf { it.low }
         val highSlope = slopePercent(window.map { it.high })

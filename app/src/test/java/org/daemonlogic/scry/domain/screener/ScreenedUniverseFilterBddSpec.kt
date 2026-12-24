@@ -15,7 +15,6 @@ import org.junit.Test
  * Spec Ref: §65, C-17, C-37
  */
 class ScreenedUniverseFilterBddSpec {
-
     /** Narrows a snapshot to a single tweaked input, leaving the rest passing. */
     private fun day(
         volume: Double = 120_000_000.0,
@@ -24,7 +23,7 @@ class ScreenedUniverseFilterBddSpec {
         open: Double = 100.0,
         close: Double = 106.0,
         high: Double = 110.0,
-        low: Double = 98.0
+        low: Double = 98.0,
     ) = DailyFilterSnapshot(
         quoteVolume24hUsdt = volume,
         takerBuyRatio = takerBuyRatio,
@@ -32,7 +31,7 @@ class ScreenedUniverseFilterBddSpec {
         openPrice = open,
         closePrice = close,
         highPrice = high,
-        lowPrice = low
+        lowPrice = low,
     )
 
     @Test
@@ -41,7 +40,7 @@ class ScreenedUniverseFilterBddSpec {
 
         assertTrue(
             "The volume floor and the taker ratio are minimums, so exactly-on must pass",
-            ScreenedUniverseFilter.dayPasses(boundary)
+            ScreenedUniverseFilter.dayPasses(boundary),
         )
     }
 
@@ -64,8 +63,8 @@ class ScreenedUniverseFilterBddSpec {
         assertTrue(
             "Just above one turnover is new money and must pass",
             ScreenedUniverseFilter.dayPasses(
-                day(volume = 6_000_000.0, openInterest = 6_000_000.0 / 1.0001)
-            )
+                day(volume = 6_000_000.0, openInterest = 6_000_000.0 / 1.0001),
+            ),
         )
     }
 
@@ -83,10 +82,10 @@ class ScreenedUniverseFilterBddSpec {
     fun `given a close exactly forty percent into the day range when gated then it passes and just under it fails`() {
         assertTrue(
             "40% displacement is the minimum conviction, so exactly-on must pass",
-            ScreenedUniverseFilter.dayPasses(day(open = 100.0, close = 104.0, high = 110.0, low = 100.0))
+            ScreenedUniverseFilter.dayPasses(day(open = 100.0, close = 104.0, high = 110.0, low = 100.0)),
         )
         assertFalse(
-            ScreenedUniverseFilter.dayPasses(day(open = 100.0, close = 103.99, high = 110.0, low = 100.0))
+            ScreenedUniverseFilter.dayPasses(day(open = 100.0, close = 103.99, high = 110.0, low = 100.0)),
         )
     }
 
@@ -151,23 +150,24 @@ class ScreenedUniverseFilterBddSpec {
         // the screen ran.
         val openInterest = 40_000_000.0
         val partialDay = day(volume = 16_000_000.0, openInterest = openInterest)
-        val rollingDay = ScreenedUniverseFilter.todayFromKline(
-            partialDay,
-            rollingQuoteVolume24h = 64_000_000.0
-        )
+        val rollingDay =
+            ScreenedUniverseFilter.todayFromKline(
+                partialDay,
+                rollingQuoteVolume24h = 64_000_000.0,
+            )
 
         assertEquals(
             "A quarter day of volume must not be judged against full open interest",
             0.4,
             partialDay.volumeToOiVelocity,
-            1e-9
+            1e-9,
         )
         assertFalse(ScreenedUniverseFilter.dayPasses(partialDay))
         assertEquals(64_000_000.0, rollingDay.quoteVolume24hUsdt, 0.0)
         assertEquals(1.6, rollingDay.volumeToOiVelocity, 1e-9)
         assertTrue(
             "The same coin, measured over a rolling day, is new money and must pass",
-            ScreenedUniverseFilter.dayPasses(rollingDay)
+            ScreenedUniverseFilter.dayPasses(rollingDay),
         )
     }
 
@@ -177,7 +177,7 @@ class ScreenedUniverseFilterBddSpec {
 
         assertEquals(
             partialDay,
-            ScreenedUniverseFilter.todayFromKline(partialDay, rollingQuoteVolume24h = 0.0)
+            ScreenedUniverseFilter.todayFromKline(partialDay, rollingQuoteVolume24h = 0.0),
         )
     }
 
@@ -197,22 +197,23 @@ class ScreenedUniverseFilterBddSpec {
 
     @Test
     fun `given a run of counters when the funnel is summarised then the line states every leg and the admitted total`() {
-        val funnel = UniverseFunnel(
-            pairsRead = 298,
-            volumeLeg = 44,
-            takerLeg = 21,
-            velocityLeg = 9,
-            displacementLeg = 6,
-            admittedToday = 4,
-            admittedByPersistence = 3,
-            openInterestUnread = 2
-        )
+        val funnel =
+            UniverseFunnel(
+                pairsRead = 298,
+                volumeLeg = 44,
+                takerLeg = 21,
+                velocityLeg = 9,
+                displacementLeg = 6,
+                admittedToday = 4,
+                admittedByPersistence = 3,
+                openInterestUnread = 2,
+            )
 
         assertEquals(7, funnel.admitted)
         assertEquals("298p → 44v → 21t → 9oi → 6d → 7 (2 OI unread)", funnel.summary())
         assertFalse(
             "A run with no unread open interest must not claim any",
-            UniverseFunnel(pairsRead = 10).summary().contains("unread")
+            UniverseFunnel(pairsRead = 10).summary().contains("unread"),
         )
     }
 
@@ -224,7 +225,7 @@ class ScreenedUniverseFilterBddSpec {
         assertTrue(assessment.verified)
         assertFalse(
             "A coin that passed today did not qualify through persistence",
-            assessment.verifiedByPersistence
+            assessment.verifiedByPersistence,
         )
     }
 
@@ -234,15 +235,16 @@ class ScreenedUniverseFilterBddSpec {
         val history = List(1) { day() } + List(9) { failingToday }
 
         assertTrue(
-            ScreenedUniverseFilter.assess(
-                failingToday,
-                history,
-                requireStrict8Of10PersistenceWhenTodayFails = false
-            ).verified
+            ScreenedUniverseFilter
+                .assess(
+                    failingToday,
+                    history,
+                    requireStrict8Of10PersistenceWhenTodayFails = false,
+                ).verified,
         )
         assertFalse(
             "The strict rule is the default and must reject the same coin",
-            ScreenedUniverseFilter.assess(failingToday, history).verified
+            ScreenedUniverseFilter.assess(failingToday, history).verified,
         )
     }
 }

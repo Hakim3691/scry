@@ -9,7 +9,7 @@ import androidx.room.PrimaryKey
  */
 @Entity(tableName = "htf_candles")
 data class CandleEntity(
-    @PrimaryKey val id: String,             // "<SYMBOL>|<interval>|<openTimeUtcMs>"
+    @PrimaryKey val id: String, // "<SYMBOL>|<interval>|<openTimeUtcMs>"
     val symbol: String,
     val interval: String,
     val openTimeUtcMs: Long,
@@ -20,5 +20,5 @@ data class CandleEntity(
     val close: Double,
     val volume: Double,
     val quoteVolume: Double,
-    val fetchedAtMs: Long = System.currentTimeMillis()
+    val fetchedAtMs: Long = System.currentTimeMillis(),
 )

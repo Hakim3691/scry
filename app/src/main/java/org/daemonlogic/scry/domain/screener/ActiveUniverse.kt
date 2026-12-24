@@ -23,12 +23,11 @@ import org.daemonlogic.scry.data.model.ScreenedCoin
  * Spec Ref: §2 Screening & Universe Discovery, §65, C-17, C-37
  */
 object ActiveUniverse {
-
     const val QUOTE_SUFFIX = "USDT"
     const val STATUS_TRADING = "TRADING"
 
-    /** Lower bound the active-pair universe has always used before the four-filter screen. */
-    const val MIN_QUOTE_VOLUME_USD = 1_000_000.0
+    /** Retained for compatibility; active filtering no longer applies a volume floor. */
+    const val MIN_QUOTE_VOLUME_USD = 0.0
 
     data class Ticker(
         val symbol: String,
@@ -37,7 +36,7 @@ object ActiveUniverse {
         val lowPrice: Double,
         val openPrice: Double,
         val quoteVolume: Double,
-        val priceChangePercent: Double
+        val priceChangePercent: Double,
     )
 
     /**
@@ -50,12 +49,12 @@ object ActiveUniverse {
      */
     fun eligible(
         tickers: List<Ticker>,
-        statuses: Map<String, String>? = null
-    ): List<Ticker> = tickers
-        .distinctBy { it.symbol }
-        .filter { it.symbol.endsWith(QUOTE_SUFFIX) }
-        .filter { it.quoteVolume > MIN_QUOTE_VOLUME_USD }
-        .filter { t -> statuses == null || (statuses[t.symbol] ?: STATUS_TRADING) == STATUS_TRADING }
+        statuses: Map<String, String>? = null,
+    ): List<Ticker> =
+        tickers
+            .distinctBy { it.symbol }
+            .filter { it.symbol.endsWith(QUOTE_SUFFIX) }
+            .filter { t -> statuses == null || (statuses[t.symbol] ?: STATUS_TRADING) == STATUS_TRADING }
 
     /**
      * Full active coins as display/selection rows.
@@ -68,31 +67,32 @@ object ActiveUniverse {
      */
     fun fromTickers(
         tickers: List<Ticker>,
-        statuses: Map<String, String>? = null
-    ): List<ScreenedCoin> = eligible(tickers, statuses).map { ticker ->
-        ScreenedCoin(
-            symbol = ticker.symbol,
-            lastPrice = ticker.lastPrice,
-            highPrice = ticker.highPrice,
-            lowPrice = ticker.lowPrice,
-            openPrice = ticker.openPrice,
-            volume = ticker.quoteVolume,
-            realTakerBuyRatio = 0.0,
-            displacement = 0.0,
-            exactOI = 0.0,
-            volToOiRatio = 0.0,
-            priceChangePercent = ticker.priceChangePercent,
-            calmarRatio = 0.0,
-            sharpeRatio = 0.0,
-            annualizedVol = 0.0,
-            maxDrawdown = 0.0,
-            daysPassedAll = 0,
-            passedTodayAll = false,
-            passed10DRule = false,
-            filter1 = FilterBadgeData(false, ""),
-            filter2 = FilterBadgeData(false, ""),
-            filter3 = FilterBadgeData(false, ""),
-            filter4 = FilterBadgeData(false, "")
-        )
-    }
+        statuses: Map<String, String>? = null,
+    ): List<ScreenedCoin> =
+        eligible(tickers, statuses).map { ticker ->
+            ScreenedCoin(
+                symbol = ticker.symbol,
+                lastPrice = ticker.lastPrice,
+                highPrice = ticker.highPrice,
+                lowPrice = ticker.lowPrice,
+                openPrice = ticker.openPrice,
+                volume = ticker.quoteVolume,
+                realTakerBuyRatio = 0.0,
+                displacement = 0.0,
+                exactOI = 0.0,
+                volToOiRatio = 0.0,
+                priceChangePercent = ticker.priceChangePercent,
+                calmarRatio = 0.0,
+                sharpeRatio = 0.0,
+                annualizedVol = 0.0,
+                maxDrawdown = 0.0,
+                daysPassedAll = 0,
+                passedTodayAll = false,
+                passed10DRule = false,
+                filter1 = FilterBadgeData(false, ""),
+                filter2 = FilterBadgeData(false, ""),
+                filter3 = FilterBadgeData(false, ""),
+                filter4 = FilterBadgeData(false, ""),
+            )
+        }
 }

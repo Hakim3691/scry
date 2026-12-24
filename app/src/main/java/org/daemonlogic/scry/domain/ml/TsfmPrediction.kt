@@ -1,7 +1,5 @@
 package org.daemonlogic.scry.domain.ml
 
-import org.daemonlogic.scry.data.model.ChartPoint
-
 /** Probabilistic TSFM forecast output with P10-P90 quantiles. */
 data class TsfmPrediction(
     /** P10 quantile (10th percentile) */
@@ -31,27 +29,31 @@ data class TsfmPrediction(
     /** Inference backend used */
     val backend: TsfmBackend,
     /** Timestamp of prediction */
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
 )
 
 /** TSFM backend types. */
-enum class TsfmBackend(val displayName: String) {
+enum class TsfmBackend(
+    val displayName: String,
+) {
     KRONOS_SMALL("Kronos Small"),
     FINTEXT_CHRONOS("FinText Chronos"),
     CHRONOS_BOLT("Chronos Bolt"),
     TIMESFM_2_0("TimesFM 2.0"),
-    TIMESFM_3_0("TimesFM 3.0");
+    TIMESFM_3_0("TimesFM 3.0"),
+    ;
 
     /** Select backend from a model name string. */
     companion object {
-        fun fromName(name: String): TsfmBackend = when (name.lowercase()) {
-            "kronos-small", "kronos" -> TsfmBackend.KRONOS_SMALL
-            "fintext-chronos", "fintext" -> TsfmBackend.FINTEXT_CHRONOS
-            "chronos-bolt", "chronos" -> TsfmBackend.CHRONOS_BOLT
-            "timesfm-2.0" -> TsfmBackend.TIMESFM_2_0
-            "timesfm-3.0", "timesfm" -> TsfmBackend.TIMESFM_3_0
-            else -> TsfmBackend.TIMESFM_2_0
-        }
+        fun fromName(name: String): TsfmBackend =
+            when (name.lowercase()) {
+                "kronos-small", "kronos" -> TsfmBackend.KRONOS_SMALL
+                "fintext-chronos", "fintext" -> TsfmBackend.FINTEXT_CHRONOS
+                "chronos-bolt", "chronos" -> TsfmBackend.CHRONOS_BOLT
+                "timesfm-2.0" -> TsfmBackend.TIMESFM_2_0
+                "timesfm-3.0", "timesfm" -> TsfmBackend.TIMESFM_3_0
+                else -> TsfmBackend.TIMESFM_2_0
+            }
     }
 }
 
@@ -106,5 +108,5 @@ data class TsfmInput(
     /** Horizon */
     val horizon: String = "",
     /** Additional metadata */
-    val metadata: Map<String, Any> = emptyMap()
+    val metadata: Map<String, Any> = emptyMap(),
 )

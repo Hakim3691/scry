@@ -44,7 +44,7 @@ data class Needle3Request(
     val tsfm: Double,
     val lobConfidence: Double,
     val liquidationBias: String,
-    val coneBreaches: Int
+    val coneBreaches: Int,
 )
 
 /**
@@ -54,38 +54,38 @@ data class Needle3Request(
  * silent failure here would look like a model with nothing to say.
  */
 sealed class Needle3EngineStatus {
-
     /** The engine is linked for this ABI and a checkpoint path was supplied. */
-    data class Ready(val engineVersion: String) : Needle3EngineStatus()
+    data class Ready(
+        val engineVersion: String,
+    ) : Needle3EngineStatus()
 
     /** The engine is linked, but no checkpoint has been downloaded and mounted. */
     data class WeightsNotMounted(
         val reason: String,
-        val remedy: String
+        val remedy: String,
     ) : Needle3EngineStatus()
 
     /** This build carries no Cactus engine for the device's ABI. */
     data class NotBundled(
         val reason: String,
-        val remedy: String
+        val remedy: String,
     ) : Needle3EngineStatus()
 
     /** The engine rejected the checkpoint - a truncated or tampered download. */
     data class LoadFailed(
         val reason: String,
-        val remedy: String
+        val remedy: String,
     ) : Needle3EngineStatus()
 
     /** The session or the completion failed; the engine said why. */
     data class InferenceFailed(
         val reason: String,
-        val remedy: String
+        val remedy: String,
     ) : Needle3EngineStatus()
 }
 
 /** Outcome of asking Needle 3 for an explanation. */
 sealed class Needle3Result {
-
     /**
      * The model produced an explanation.
      *
@@ -99,14 +99,16 @@ sealed class Needle3Result {
         val reasoning: String,
         val confidence: Double?,
         val rawJson: String,
-        val engineVersion: String
+        val engineVersion: String,
     ) : Needle3Result()
 
     /**
      * The model could not run. The caller must fall back to the deterministic
      * narrator and surface this state; it must never invent text.
      */
-    data class Unavailable(val status: Needle3EngineStatus) : Needle3Result()
+    data class Unavailable(
+        val status: Needle3EngineStatus,
+    ) : Needle3Result()
 }
 
 /**
@@ -116,9 +118,8 @@ sealed class Needle3Result {
  * device or the NDK.
  */
 class Needle3Engine(
-    private val bridge: Needle3NativeBridge = JniNeedle3Bridge()
+    private val bridge: Needle3NativeBridge = JniNeedle3Bridge(),
 ) {
-
     /** Guards the native calls: the Cactus engine is process-global and not thread safe. */
     private val lock = Any()
 
@@ -140,15 +141,15 @@ class Needle3Engine(
      *
      * @param weightsPath absolute path to `needle3.cact`, or null when nothing is mounted
      */
-    fun status(weightsPath: String?): Needle3EngineStatus = when {
-        !bridge.engineLinked -> NOT_BUNDLED
-        weightsPath.isNullOrBlank() -> WEIGHTS_NOT_MOUNTED
-        else -> Needle3EngineStatus.Ready(engineVersion)
-    }
+    fun status(weightsPath: String?): Needle3EngineStatus =
+        when {
+            !bridge.engineLinked -> NOT_BUNDLED
+            weightsPath.isNullOrBlank() -> WEIGHTS_NOT_MOUNTED
+            else -> Needle3EngineStatus.Ready(engineVersion)
+        }
 
     /** True only when a brief could actually be attempted. */
-    fun isAvailable(weightsPath: String?): Boolean =
-        status(weightsPath) is Needle3EngineStatus.Ready
+    fun isAvailable(weightsPath: String?): Boolean = status(weightsPath) is Needle3EngineStatus.Ready
 
     /**
      * Ask the model for an institutional brief.
@@ -163,27 +164,33 @@ class Needle3Engine(
     fun generateBrief(
         request: Needle3Request,
         weightsPath: String?,
-        maxNewTokens: Int = DEFAULT_MAX_NEW_TOKENS
+        maxNewTokens: Int = DEFAULT_MAX_NEW_TOKENS,
     ): Needle3Result {
-        val answer = when (val turn = runTurn(
-            systemPrompt = SYSTEM_PROMPT,
-            toolsJson = TOOLS_JSON,
-            prompt = promptFor(request),
-            weightsPath = weightsPath,
-            maxNewTokens = maxNewTokens
-        )) {
-            is TurnRun.Failed -> return Needle3Result.Unavailable(turn.status)
-            is TurnRun.Answered -> turn.answer
-        }
+        val answer =
+            when (
+                val turn =
+                    runTurn(
+                        systemPrompt = SYSTEM_PROMPT,
+                        toolsJson = TOOLS_JSON,
+                        prompt = promptFor(request),
+                        weightsPath = weightsPath,
+                        maxNewTokens = maxNewTokens,
+                    )
+            ) {
+                is TurnRun.Failed -> return Needle3Result.Unavailable(turn.status)
+                is TurnRun.Answered -> turn.answer
+            }
 
-        val parsed = parseAnswer(answer)
-            ?: return Needle3Result.Unavailable(
-                Needle3EngineStatus.InferenceFailed(
-                    reason = "The engine returned text that is not the promised JSON object, so " +
-                        "it cannot be attributed to the market snapshot.",
-                    remedy = "Retry the turn; a malformed answer is never shown to the user (§59)."
+        val parsed =
+            parseAnswer(answer)
+                ?: return Needle3Result.Unavailable(
+                    Needle3EngineStatus.InferenceFailed(
+                        reason =
+                            "The engine returned text that is not the promised JSON object, so " +
+                                "it cannot be attributed to the market snapshot.",
+                        remedy = "Retry the turn; a malformed answer is never shown to the user (§59).",
+                    ),
                 )
-            )
 
         // §59: the entity that displays this text must still pass it through
         // NarratorConstraintValidator, which is what stops the model introducing
@@ -192,7 +199,7 @@ class Needle3Engine(
             reasoning = parsed.reasoning,
             confidence = parsed.confidence,
             rawJson = answer,
-            engineVersion = engineVersion
+            engineVersion = engineVersion,
         )
     }
 
@@ -212,18 +219,22 @@ class Needle3Engine(
         prompt: String,
         toolsJson: String,
         weightsPath: String?,
-        maxNewTokens: Int = DEFAULT_ROUTING_MAX_NEW_TOKENS
+        maxNewTokens: Int = DEFAULT_ROUTING_MAX_NEW_TOKENS,
     ): Needle3Result {
-        val answer = when (val turn = runTurn(
-            systemPrompt = ROUTING_SYSTEM_PROMPT,
-            toolsJson = toolsJson,
-            prompt = prompt,
-            weightsPath = weightsPath,
-            maxNewTokens = maxNewTokens
-        )) {
-            is TurnRun.Failed -> return Needle3Result.Unavailable(turn.status)
-            is TurnRun.Answered -> turn.answer
-        }
+        val answer =
+            when (
+                val turn =
+                    runTurn(
+                        systemPrompt = ROUTING_SYSTEM_PROMPT,
+                        toolsJson = toolsJson,
+                        prompt = prompt,
+                        weightsPath = weightsPath,
+                        maxNewTokens = maxNewTokens,
+                    )
+            ) {
+                is TurnRun.Failed -> return Needle3Result.Unavailable(turn.status)
+                is TurnRun.Answered -> turn.answer
+            }
 
         val map = runCatching { MAP_ADAPTER.fromJson(answer) }.getOrNull()
         if (map == null ||
@@ -231,10 +242,11 @@ class Needle3Engine(
         ) {
             return Needle3Result.Unavailable(
                 Needle3EngineStatus.InferenceFailed(
-                    reason = "The engine returned text that is not the promised routing JSON, " +
-                        "so it cannot be attributed to a decision tool.",
-                    remedy = "Retry the turn; an unparseable route is never executed (§29)."
-                )
+                    reason =
+                        "The engine returned text that is not the promised routing JSON, " +
+                            "so it cannot be attributed to a decision tool.",
+                    remedy = "Retry the turn; an unparseable route is never executed (§29).",
+                ),
             )
         }
 
@@ -242,7 +254,7 @@ class Needle3Engine(
             reasoning = (map["reasoning"] as? String).orEmpty(),
             confidence = (map["confidence"] as? Number)?.toDouble(),
             rawJson = answer,
-            engineVersion = engineVersion
+            engineVersion = engineVersion,
         )
     }
 
@@ -256,63 +268,68 @@ class Needle3Engine(
         toolsJson: String,
         prompt: String,
         weightsPath: String?,
-        maxNewTokens: Int
-    ): TurnRun = synchronized(lock) {
-        // 1. Capability first: no engine or no checkpoint means no answer at all.
-        when (val current = status(weightsPath)) {
-            is Needle3EngineStatus.Ready -> Unit
-            else -> return TurnRun.Failed(current)
-        }
-
-        val path = weightsPath!!
-
-        // 2. Map the checkpoint once per path. `needle_load` reads it in place.
-        if (loadedWeightsPath != path) {
-            val code = bridge.loadWeights(path)
-            if (code < 0) {
-                return TurnRun.Failed(
-                    Needle3EngineStatus.LoadFailed(
-                        reason = bridge.lastError(),
-                        remedy = "Delete the downloaded Needle 3 weights and download them again; " +
-                            "the engine rejects a truncated or altered checkpoint."
-                    )
-                )
+        maxNewTokens: Int,
+    ): TurnRun =
+        synchronized(lock) {
+            // 1. Capability first: no engine or no checkpoint means no answer at all.
+            when (val current = status(weightsPath)) {
+                is Needle3EngineStatus.Ready -> Unit
+                else -> return TurnRun.Failed(current)
             }
-            loadedWeightsPath = path
-            sessionKey = null
-        }
 
-        // 3. Tokenize the static prefix once per (persona, grammar). Switching
-        //    between the narrator and the router restarts the session, because the
-        //    prefix is what constrains the decode.
-        val key = "$systemPrompt\u0000$toolsJson"
-        if (sessionKey != key) {
-            if (sessionKey != null) bridge.reset()
-            val prefixTokens = bridge.beginSession(systemPrompt, toolsJson)
-            if (prefixTokens < 0) {
-                return TurnRun.Failed(
-                    Needle3EngineStatus.InferenceFailed(
-                        reason = bridge.lastError(),
-                        remedy = "Shorten the system prompt or the tool schemas so the prefix " +
-                            "fits the model context."
+            val path = weightsPath!!
+
+            // 2. Map the checkpoint once per path. `needle_load` reads it in place.
+            if (loadedWeightsPath != path) {
+                val code = bridge.loadWeights(path)
+                if (code < 0) {
+                    return TurnRun.Failed(
+                        Needle3EngineStatus.LoadFailed(
+                            reason = bridge.lastError(),
+                            remedy =
+                                "Delete the downloaded Needle 3 weights and download them again; " +
+                                    "the engine rejects a truncated or altered checkpoint.",
+                        ),
                     )
-                )
+                }
+                loadedWeightsPath = path
+                sessionKey = null
             }
-            sessionKey = key
+
+            // 3. Tokenize the static prefix once per (persona, grammar). Switching
+            //    between the narrator and the router restarts the session, because the
+            //    prefix is what constrains the decode.
+            val key = "$systemPrompt\u0000$toolsJson"
+            if (sessionKey != key) {
+                if (sessionKey != null) bridge.reset()
+                val prefixTokens = bridge.beginSession(systemPrompt, toolsJson)
+                if (prefixTokens < 0) {
+                    return TurnRun.Failed(
+                        Needle3EngineStatus.InferenceFailed(
+                            reason = bridge.lastError(),
+                            remedy =
+                                "Shorten the system prompt or the tool schemas so the prefix " +
+                                    "fits the model context.",
+                        ),
+                    )
+                }
+                sessionKey = key
+            }
+
+            // 4. One turn.
+            val answer =
+                bridge.complete(prompt, maxNewTokens)
+                    ?: return TurnRun.Failed(
+                        Needle3EngineStatus.InferenceFailed(
+                            reason = bridge.lastError(),
+                            remedy =
+                                "Retry the turn; if it keeps failing the device is out of memory " +
+                                    "for the orchestration model.",
+                        ),
+                    )
+
+            TurnRun.Answered(answer)
         }
-
-        // 4. One turn.
-        val answer = bridge.complete(prompt, maxNewTokens)
-            ?: return TurnRun.Failed(
-                Needle3EngineStatus.InferenceFailed(
-                    reason = bridge.lastError(),
-                    remedy = "Retry the turn; if it keeps failing the device is out of memory " +
-                        "for the orchestration model."
-                )
-            )
-
-        TurnRun.Answered(answer)
-    }
 
     /**
      * Forgets the conversation, keeping the loaded checkpoint.
@@ -320,10 +337,11 @@ class Needle3Engine(
      * Called when the app leaves research mode so a new session cannot inherit the
      * previous session's context.
      */
-    fun release() = synchronized(lock) {
-        if (sessionKey != null) bridge.reset()
-        sessionKey = null
-    }
+    fun release() =
+        synchronized(lock) {
+            if (sessionKey != null) bridge.reset()
+            sessionKey = null
+        }
 
     /**
      * One line for the model dock and the diagnostics panel.
@@ -331,23 +349,24 @@ class Needle3Engine(
      * It always says whether the engine is present, because "the model has nothing
      * to say" and "the model cannot run" must not look the same to a user.
      */
-    fun describeStatus(weightsPath: String?): String = when (val current = status(weightsPath)) {
-        is Needle3EngineStatus.Ready ->
-            "Needle 3 engine ${current.engineVersion} ready; the mounted checkpoint will run on device."
+    fun describeStatus(weightsPath: String?): String =
+        when (val current = status(weightsPath)) {
+            is Needle3EngineStatus.Ready ->
+                "Needle 3 engine ${current.engineVersion} ready; the mounted checkpoint will run on device."
 
-        is Needle3EngineStatus.WeightsNotMounted ->
-            "Needle 3 engine is bundled for ${bridge.abiDescription}, but no checkpoint is " +
-                "downloaded: ${current.reason}"
+            is Needle3EngineStatus.WeightsNotMounted ->
+                "Needle 3 engine is bundled for ${bridge.abiDescription}, but no checkpoint is " +
+                    "downloaded: ${current.reason}"
 
-        is Needle3EngineStatus.NotBundled ->
-            "Needle 3 cannot run on this build: ${current.reason}"
+            is Needle3EngineStatus.NotBundled ->
+                "Needle 3 cannot run on this build: ${current.reason}"
 
-        is Needle3EngineStatus.LoadFailed ->
-            "Needle 3 rejected the downloaded checkpoint: ${current.reason}"
+            is Needle3EngineStatus.LoadFailed ->
+                "Needle 3 rejected the downloaded checkpoint: ${current.reason}"
 
-        is Needle3EngineStatus.InferenceFailed ->
-            "Needle 3 could not finish a turn: ${current.reason}"
-    }
+            is Needle3EngineStatus.InferenceFailed ->
+                "Needle 3 could not finish a turn: ${current.reason}"
+        }
 
     /** The engine's answer, or null when it is not the JSON object §30 promises. */
     private fun parseAnswer(answer: String): ParsedAnswer? {
@@ -359,38 +378,46 @@ class Needle3Engine(
     }
 
     /** Builds the single user turn from the market snapshot. */
-    private fun promptFor(request: Needle3Request): String = buildString {
-        append("Snapshot for ")
-        append(request.symbol)
-        append(". Regime: ")
-        append(request.regime)
-        append(". Kinematic score: ")
-        append(request.kinematic)
-        append(". Pain-path score: ")
-        append(request.painPath)
-        append(". Alpha: ")
-        append(request.alpha)
-        append(". TSFM drift: ")
-        append(request.tsfm)
-        append(". LOB confidence: ")
-        append(request.lobConfidence)
-        append(". Liquidation bias: ")
-        append(request.liquidationBias)
-        append(". Cone breaches: ")
-        append(request.coneBreaches)
-        append(". Explain what the ensemble is testing and what would invalidate it.")
-    }
+    private fun promptFor(request: Needle3Request): String =
+        buildString {
+            append("Snapshot for ")
+            append(request.symbol)
+            append(". Regime: ")
+            append(request.regime)
+            append(". Kinematic score: ")
+            append(request.kinematic)
+            append(". Pain-path score: ")
+            append(request.painPath)
+            append(". Alpha: ")
+            append(request.alpha)
+            append(". TSFM drift: ")
+            append(request.tsfm)
+            append(". LOB confidence: ")
+            append(request.lobConfidence)
+            append(". Liquidation bias: ")
+            append(request.liquidationBias)
+            append(". Cone breaches: ")
+            append(request.coneBreaches)
+            append(". Explain what the ensemble is testing and what would invalidate it.")
+        }
 
-    private data class ParsedAnswer(val reasoning: String, val confidence: Double?)
+    private data class ParsedAnswer(
+        val reasoning: String,
+        val confidence: Double?,
+    )
 
     /** One turn's outcome: either the engine's own answer or a typed refusal. */
     private sealed class TurnRun {
-        data class Answered(val answer: String) : TurnRun()
-        data class Failed(val status: Needle3EngineStatus) : TurnRun()
+        data class Answered(
+            val answer: String,
+        ) : TurnRun()
+
+        data class Failed(
+            val status: Needle3EngineStatus,
+        ) : TurnRun()
     }
 
     companion object {
-
         /** Generation cap per turn. Kept small: a brief is a paragraph, not an essay. */
         const val DEFAULT_MAX_NEW_TOKENS = 160
 
@@ -435,22 +462,28 @@ class Needle3Engine(
         val shared: Needle3Engine by lazy { Needle3Engine() }
 
         /** Shared JSON reader: the engine's answer is a plain object, not a typed schema. */
-        private val MAP_ADAPTER = Moshi.Builder().build().adapter<Map<String, Any?>>(
-            Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
-        )
+        private val MAP_ADAPTER =
+            Moshi.Builder().build().adapter<Map<String, Any?>>(
+                Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java),
+            )
 
-        private val NOT_BUNDLED = Needle3EngineStatus.NotBundled(
-            reason = "This build has no Cactus engine for the device ABI. Cactus publishes " +
-                "engines for arm64-v8a and armeabi-v7a only, so the 34 MB weights cannot be " +
-                "executed here.",
-            remedy = "Install the arm64-v8a APK on a physical device; narrative output keeps " +
-                "using the deterministic narrator (§59) until then."
-        )
+        private val NOT_BUNDLED =
+            Needle3EngineStatus.NotBundled(
+                reason =
+                    "This build has no Cactus engine for the device ABI. Cactus publishes " +
+                        "engines for arm64-v8a and armeabi-v7a only, so the 34 MB weights cannot be " +
+                        "executed here.",
+                remedy =
+                    "Install the arm64-v8a APK on a physical device; narrative output keeps " +
+                        "using the deterministic narrator (§59) until then.",
+            )
 
-        private val WEIGHTS_NOT_MOUNTED = Needle3EngineStatus.WeightsNotMounted(
-            reason = "the needle3.cact checkpoint has not been downloaded and verified yet.",
-            remedy = "Download Cactus Needle 3 from the model dock on a mid-tier device " +
-                "(3.5 GB RAM and 4 cores or more)."
-        )
+        private val WEIGHTS_NOT_MOUNTED =
+            Needle3EngineStatus.WeightsNotMounted(
+                reason = "the needle3.cact checkpoint has not been downloaded and verified yet.",
+                remedy =
+                    "Download Cactus Needle 3 from the model dock on a mid-tier device " +
+                        "(3.5 GB RAM and 4 cores or more).",
+            )
     }
 }

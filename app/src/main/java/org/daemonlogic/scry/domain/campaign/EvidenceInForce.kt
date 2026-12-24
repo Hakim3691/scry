@@ -32,11 +32,10 @@ data class InForceStatus(
     val inForce: Boolean,
     val ageMinutes: Long,
     val windowMinutes: Int,
-    val reason: String?
+    val reason: String?,
 )
 
 object EvidenceInForce {
-
     /** Reported age for a record that carries no measurement time. */
     const val UNSTAMPED_AGE_MINUTES: Long = -1L
 
@@ -47,7 +46,12 @@ object EvidenceInForce {
      * @param nowMs epoch millis the gate is evaluating at; a non-positive value cannot
      *   establish an age, so it fails closed
      */
-    fun status(label: String, measuredAt: Long, nowMs: Long, windowMinutes: Int): InForceStatus {
+    fun status(
+        label: String,
+        measuredAt: Long,
+        nowMs: Long,
+        windowMinutes: Int,
+    ): InForceStatus {
         // No reading time, or no evaluation time, cannot establish an age. Both fail closed:
         // silence must never be read as "measured a moment ago".
         if (measuredAt <= 0L || nowMs <= 0L) {
@@ -55,8 +59,9 @@ object EvidenceInForce {
                 inForce = false,
                 ageMinutes = UNSTAMPED_AGE_MINUTES,
                 windowMinutes = windowMinutes,
-                reason = "${label}_EVIDENCE_STALE(no measurement timestamp, " +
-                    "in-force window ${windowMinutes}min)"
+                reason =
+                    "${label}_EVIDENCE_STALE(no measurement timestamp, " +
+                        "in-force window ${windowMinutes}min)",
             )
         }
         // Whole minutes, floored, and never negative: a timestamp slightly ahead of the
@@ -67,15 +72,16 @@ object EvidenceInForce {
                 inForce = false,
                 ageMinutes = ageMinutes,
                 windowMinutes = windowMinutes,
-                reason = "${label}_EVIDENCE_STALE(age ${ageMinutes}min, " +
-                    "in-force window ${windowMinutes}min)"
+                reason =
+                    "${label}_EVIDENCE_STALE(age ${ageMinutes}min, " +
+                        "in-force window ${windowMinutes}min)",
             )
         }
         return InForceStatus(
             inForce = true,
             ageMinutes = ageMinutes,
             windowMinutes = windowMinutes,
-            reason = null
+            reason = null,
         )
     }
 

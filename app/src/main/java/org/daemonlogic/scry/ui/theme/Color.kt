@@ -23,10 +23,10 @@ val BrandBorder = Color(0xFF2C463A)
 val BrandBorderLight = Color(0xFF3B5D4D)
 
 val BrandAccent = Color(0xFF4EC287) // Institutional Green
-val BrandNeural = BrandAccent       // Neural UI alias now resolves to the brand green
+val BrandNeural = BrandAccent // Neural UI alias now resolves to the brand green
 val BrandBullish = Color(0xFF4EC287) // Green
 val BrandBearish = Color(0xFFE06B65) // Red
-val BrandAmber = Color(0xFFDFB04B)   // Amber
+val BrandAmber = Color(0xFFDFB04B) // Amber
 val BrandActiveNav = Color(0xFF68C4A8) // Active bottom-nav tone (muted aqua)
 
 // ---------------------------------------------------------------------------

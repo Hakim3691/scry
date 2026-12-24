@@ -17,22 +17,33 @@ package org.daemonlogic.scry.data.repository
  *
  * Spec Ref: §24 Persistent Background Engine, §33 Venue Health & Session Guardrails
  */
-class FetchThrottle<T : Any>(val ttlMs: Long) {
-
-    private data class Entry<T>(val key: String, val fetchedAt: Long, val value: T)
+class FetchThrottle<T : Any>(
+    val ttlMs: Long,
+) {
+    private data class Entry<T>(
+        val key: String,
+        val fetchedAt: Long,
+        val value: T,
+    )
 
     @Volatile
     private var entry: Entry<T>? = null
 
     /** The value fetched for [key] at [now], or null when it is stale or another key's. */
-    fun cached(key: String, now: Long): T? =
-        entry?.takeIf { it.key == key && now - it.fetchedAt in 0 until ttlMs }?.value
+    fun cached(
+        key: String,
+        now: Long,
+    ): T? = entry?.takeIf { it.key == key && now - it.fetchedAt in 0 until ttlMs }?.value
 
     /**
      * Returns the cached value for [key] while it is fresh, otherwise [fetch]'s result.
      * A null result from [fetch] is returned but not stored.
      */
-    suspend fun value(key: String, now: Long, fetch: suspend () -> T?): T? {
+    suspend fun value(
+        key: String,
+        now: Long,
+        fetch: suspend () -> T?,
+    ): T? {
         cached(key, now)?.let { return it }
         val fresh = fetch() ?: return null
         entry = Entry(key, now, fresh)

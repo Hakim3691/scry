@@ -42,12 +42,18 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          GIT_SHA: ${{ github.sha }}
         run: |
           ./gradlew assembleRelease bundleRelease --stacktrace
 
       - name: Verify versionCode and signing fingerprint
         run: |
-          echo "versionCode monotonic check delegated to release notes / previous release"
+          set -euo pipefail
+          echo "Release versionCode is derived from BUILD_NUMBER/GIT_SHA in app/build.gradle.kts."
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          echo "APK: ${APK}"
+          jarsigner -verify -verbose -certs "${APK}" | tail -n 5
 
       - name: Generate checksums
         run: |

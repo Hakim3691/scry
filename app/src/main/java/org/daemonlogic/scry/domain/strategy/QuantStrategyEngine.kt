@@ -1,6 +1,5 @@
 package org.daemonlogic.scry.domain.strategy
 
-import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -22,7 +21,6 @@ import kotlin.math.max
  * Spec Ref: Directive §3 Quantitative Strategy Execution
  */
 object QuantStrategyEngine {
-
     /** §3: "Turtle Breakout (20D High / 10D Low Exit)". */
     const val TURTLE_ENTRY_LOOKBACK = 20
     const val TURTLE_EXIT_LOOKBACK = 10
@@ -65,17 +63,18 @@ object QuantStrategyEngine {
     const val TRIPLE_OSCILLATOR = 14
 
     /** Every model §3 names, in the directive's order. */
-    fun evaluateAll(series: List<StrategyCandle>): List<StrategySignal> = listOf(
-        turtle(series),
-        dualThrust(series),
-        openingRangeBreakout(series),
-        superTrend(series),
-        donchian(series),
-        connorsRsi(series),
-        vwapReversion(series),
-        chaikinMoneyFlow(series),
-        tripleScreen(series)
-    )
+    fun evaluateAll(series: List<StrategyCandle>): List<StrategySignal> =
+        listOf(
+            turtle(series),
+            dualThrust(series),
+            openingRangeBreakout(series),
+            superTrend(series),
+            donchian(series),
+            connorsRsi(series),
+            vwapReversion(series),
+            chaikinMoneyFlow(series),
+            tripleScreen(series),
+        )
 
     /** §3 Turtle Breakout: enter on the 20-bar extreme, leave on the 10-bar opposite extreme. */
     fun turtle(series: List<StrategyCandle>): StrategySignal {
@@ -90,21 +89,36 @@ object QuantStrategyEngine {
         val close = series.last().close
 
         return when {
-            close > entryHigh -> StrategySignal(
-                id, name, SignalDirection.BULLISH,
-                entry = entryHigh, exit = exitLow, invalidation = exitLow,
-                detail = "20-bar high ${SignalMath.text(entryHigh)} taken; exit on the 10-bar low ${SignalMath.text(exitLow)}"
-            )
-            close < entryLow -> StrategySignal(
-                id, name, SignalDirection.BEARISH,
-                entry = entryLow, exit = exitHigh, invalidation = exitHigh,
-                detail = "20-bar low ${SignalMath.text(entryLow)} taken; exit on the 10-bar high ${SignalMath.text(exitHigh)}"
-            )
-            else -> StrategySignal(
-                id, name, SignalDirection.NEUTRAL,
-                entry = null, exit = null, invalidation = null,
-                detail = "Inside the 20-bar range ${SignalMath.text(entryLow)} – ${SignalMath.text(entryHigh)}"
-            )
+            close > entryHigh ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    entry = entryHigh,
+                    exit = exitLow,
+                    invalidation = exitLow,
+                    detail = "20-bar high ${SignalMath.text(entryHigh)} taken; exit on the 10-bar low ${SignalMath.text(exitLow)}",
+                )
+            close < entryLow ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    entry = entryLow,
+                    exit = exitHigh,
+                    invalidation = exitHigh,
+                    detail = "20-bar low ${SignalMath.text(entryLow)} taken; exit on the 10-bar high ${SignalMath.text(exitHigh)}",
+                )
+            else ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.NEUTRAL,
+                    entry = null,
+                    exit = null,
+                    invalidation = null,
+                    detail = "Inside the 20-bar range ${SignalMath.text(entryLow)} – ${SignalMath.text(entryHigh)}",
+                )
         }
     }
 
@@ -126,20 +140,36 @@ object QuantStrategyEngine {
         val sellLine = current.open - DUAL_THRUST_K * range
 
         return when {
-            current.close > buyLine -> StrategySignal(
-                id, name, SignalDirection.BULLISH,
-                entry = buyLine, exit = sellLine, invalidation = sellLine,
-                detail = "Close ${SignalMath.text(current.close)} above buy line ${SignalMath.text(buyLine)} (range ${SignalMath.text(range)})"
-            )
-            current.close < sellLine -> StrategySignal(
-                id, name, SignalDirection.BEARISH,
-                entry = sellLine, exit = buyLine, invalidation = buyLine,
-                detail = "Close ${SignalMath.text(current.close)} below sell line ${SignalMath.text(sellLine)} (range ${SignalMath.text(range)})"
-            )
-            else -> StrategySignal(
-                id, name, SignalDirection.NEUTRAL, null, null, null,
-                "Between the buy ${SignalMath.text(buyLine)} and sell ${SignalMath.text(sellLine)} lines"
-            )
+            current.close > buyLine ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    entry = buyLine,
+                    exit = sellLine,
+                    invalidation = sellLine,
+                    detail = "Close ${SignalMath.text(current.close)} above buy line ${SignalMath.text(buyLine)} (range ${SignalMath.text(range)})",
+                )
+            current.close < sellLine ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    entry = sellLine,
+                    exit = buyLine,
+                    invalidation = buyLine,
+                    detail = "Close ${SignalMath.text(current.close)} below sell line ${SignalMath.text(sellLine)} (range ${SignalMath.text(range)})",
+                )
+            else ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.NEUTRAL,
+                    null,
+                    null,
+                    null,
+                    "Between the buy ${SignalMath.text(buyLine)} and sell ${SignalMath.text(sellLine)} lines",
+                )
         }
     }
 
@@ -169,20 +199,36 @@ object QuantStrategyEngine {
         val close = lastBar.close
 
         return when {
-            close > high -> StrategySignal(
-                id, name, SignalDirection.BULLISH,
-                entry = high, exit = high + height, invalidation = low,
-                detail = "Broke the opening range high ${SignalMath.text(high)}; measured move target ${SignalMath.text(high + height)}"
-            )
-            close < low -> StrategySignal(
-                id, name, SignalDirection.BEARISH,
-                entry = low, exit = low - height, invalidation = high,
-                detail = "Broke the opening range low ${SignalMath.text(low)}; measured move target ${SignalMath.text(low - height)}"
-            )
-            else -> StrategySignal(
-                id, name, SignalDirection.NEUTRAL, null, null, null,
-                "Inside the opening range ${SignalMath.text(low)} – ${SignalMath.text(high)}"
-            )
+            close > high ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    entry = high,
+                    exit = high + height,
+                    invalidation = low,
+                    detail = "Broke the opening range high ${SignalMath.text(high)}; measured move target ${SignalMath.text(high + height)}",
+                )
+            close < low ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    entry = low,
+                    exit = low - height,
+                    invalidation = high,
+                    detail = "Broke the opening range low ${SignalMath.text(low)}; measured move target ${SignalMath.text(low - height)}",
+                )
+            else ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.NEUTRAL,
+                    null,
+                    null,
+                    null,
+                    "Inside the opening range ${SignalMath.text(low)} – ${SignalMath.text(high)}",
+                )
         }
     }
 
@@ -220,15 +266,23 @@ object QuantStrategyEngine {
         val close = series.last().close
         return if (trendUp) {
             StrategySignal(
-                id, name, SignalDirection.BULLISH,
-                entry = close, exit = finalLower, invalidation = finalLower,
-                detail = "Uptrend holds above the SuperTrend line ${SignalMath.text(finalLower)}"
+                id,
+                name,
+                SignalDirection.BULLISH,
+                entry = close,
+                exit = finalLower,
+                invalidation = finalLower,
+                detail = "Uptrend holds above the SuperTrend line ${SignalMath.text(finalLower)}",
             )
         } else {
             StrategySignal(
-                id, name, SignalDirection.BEARISH,
-                entry = close, exit = finalUpper, invalidation = finalUpper,
-                detail = "Downtrend holds below the SuperTrend line ${SignalMath.text(finalUpper)}"
+                id,
+                name,
+                SignalDirection.BEARISH,
+                entry = close,
+                exit = finalUpper,
+                invalidation = finalUpper,
+                detail = "Downtrend holds below the SuperTrend line ${SignalMath.text(finalUpper)}",
             )
         }
     }
@@ -245,20 +299,36 @@ object QuantStrategyEngine {
         val close = series.last().close
 
         return when {
-            close > upper -> StrategySignal(
-                id, name, SignalDirection.BULLISH,
-                entry = upper, exit = middle, invalidation = lower,
-                detail = "Closed ${SignalMath.text(close)} above the 20-bar channel ${SignalMath.text(upper)}"
-            )
-            close < lower -> StrategySignal(
-                id, name, SignalDirection.BEARISH,
-                entry = lower, exit = middle, invalidation = upper,
-                detail = "Closed ${SignalMath.text(close)} below the 20-bar channel ${SignalMath.text(lower)}"
-            )
-            else -> StrategySignal(
-                id, name, SignalDirection.NEUTRAL, null, null, null,
-                "Inside the channel ${SignalMath.text(lower)} – ${SignalMath.text(upper)}"
-            )
+            close > upper ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    entry = upper,
+                    exit = middle,
+                    invalidation = lower,
+                    detail = "Closed ${SignalMath.text(close)} above the 20-bar channel ${SignalMath.text(upper)}",
+                )
+            close < lower ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    entry = lower,
+                    exit = middle,
+                    invalidation = upper,
+                    detail = "Closed ${SignalMath.text(close)} below the 20-bar channel ${SignalMath.text(lower)}",
+                )
+            else ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.NEUTRAL,
+                    null,
+                    null,
+                    null,
+                    "Inside the channel ${SignalMath.text(lower)} – ${SignalMath.text(upper)}",
+                )
         }
     }
 
@@ -276,16 +346,26 @@ object QuantStrategyEngine {
         val value = (priceRsi + streakRsi + percentRank) / 3.0
 
         return when {
-            value < CRSI_OVERSOLD -> StrategySignal(
-                id, name, SignalDirection.BULLISH,
-                entry = closes.last(), exit = null, invalidation = null,
-                detail = "CRSI ${SignalMath.text(value)} < 10; exit when CRSI returns to 50"
-            )
-            value > CRSI_OVERBOUGHT -> StrategySignal(
-                id, name, SignalDirection.BEARISH,
-                entry = closes.last(), exit = null, invalidation = null,
-                detail = "CRSI ${SignalMath.text(value)} > 90; exit when CRSI returns to 50"
-            )
+            value < CRSI_OVERSOLD ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    entry = closes.last(),
+                    exit = null,
+                    invalidation = null,
+                    detail = "CRSI ${SignalMath.text(value)} < 10; exit when CRSI returns to 50",
+                )
+            value > CRSI_OVERBOUGHT ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    entry = closes.last(),
+                    exit = null,
+                    invalidation = null,
+                    detail = "CRSI ${SignalMath.text(value)} > 90; exit when CRSI returns to 50",
+                )
             else -> StrategySignal(id, name, SignalDirection.NEUTRAL, null, null, null, "CRSI ${SignalMath.text(value)}")
         }
     }
@@ -315,20 +395,36 @@ object QuantStrategyEngine {
         val lowerBand = vwap - VWAP_DEVIATIONS * sigma
 
         return when {
-            sigma > 0.0 && close < lowerBand -> StrategySignal(
-                id, name, SignalDirection.BULLISH,
-                entry = close, exit = vwap, invalidation = close - sigma,
-                detail = "Close ${SignalMath.text(close)} below the lower VWAP band ${SignalMath.text(lowerBand)}; revert to ${SignalMath.text(vwap)}"
-            )
-            sigma > 0.0 && close > upperBand -> StrategySignal(
-                id, name, SignalDirection.BEARISH,
-                entry = close, exit = vwap, invalidation = close + sigma,
-                detail = "Close ${SignalMath.text(close)} above the upper VWAP band ${SignalMath.text(upperBand)}; revert to ${SignalMath.text(vwap)}"
-            )
-            else -> StrategySignal(
-                id, name, SignalDirection.NEUTRAL, null, null, null,
-                "Within the VWAP bands ${SignalMath.text(lowerBand)} – ${SignalMath.text(upperBand)}"
-            )
+            sigma > 0.0 && close < lowerBand ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    entry = close,
+                    exit = vwap,
+                    invalidation = close - sigma,
+                    detail = "Close ${SignalMath.text(close)} below the lower VWAP band ${SignalMath.text(lowerBand)}; revert to ${SignalMath.text(vwap)}",
+                )
+            sigma > 0.0 && close > upperBand ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    entry = close,
+                    exit = vwap,
+                    invalidation = close + sigma,
+                    detail = "Close ${SignalMath.text(close)} above the upper VWAP band ${SignalMath.text(upperBand)}; revert to ${SignalMath.text(vwap)}",
+                )
+            else ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.NEUTRAL,
+                    null,
+                    null,
+                    null,
+                    "Within the VWAP bands ${SignalMath.text(lowerBand)} – ${SignalMath.text(upperBand)}",
+                )
         }
     }
 
@@ -353,16 +449,26 @@ object QuantStrategyEngine {
         val close = series.last().close
 
         return when {
-            value > CMF_THRESHOLD -> StrategySignal(
-                id, name, SignalDirection.BULLISH,
-                entry = close, exit = null, invalidation = null,
-                detail = "CMF ${SignalMath.text(value)} > +0.05; exit on a cross below zero"
-            )
-            value < -CMF_THRESHOLD -> StrategySignal(
-                id, name, SignalDirection.BEARISH,
-                entry = close, exit = null, invalidation = null,
-                detail = "CMF ${SignalMath.text(value)} < -0.05; exit on a cross above zero"
-            )
+            value > CMF_THRESHOLD ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    entry = close,
+                    exit = null,
+                    invalidation = null,
+                    detail = "CMF ${SignalMath.text(value)} > +0.05; exit on a cross below zero",
+                )
+            value < -CMF_THRESHOLD ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    entry = close,
+                    exit = null,
+                    invalidation = null,
+                    detail = "CMF ${SignalMath.text(value)} < -0.05; exit on a cross above zero",
+                )
             else -> StrategySignal(id, name, SignalDirection.NEUTRAL, null, null, null, "CMF ${SignalMath.text(value)}")
         }
     }
@@ -388,20 +494,36 @@ object QuantStrategyEngine {
         val downtrend = fast < slow
 
         return when {
-            uptrend && oscillator < 50.0 && current.close > previous.high -> StrategySignal(
-                id, name, SignalDirection.BULLISH,
-                entry = previous.high, exit = previous.low, invalidation = previous.low,
-                detail = "Screen 1 up (EMA20 ${SignalMath.text(fast)} > EMA50 ${SignalMath.text(slow)}), screen 2 RSI ${SignalMath.text(oscillator)} < 50, screen 3 broke ${SignalMath.text(previous.high)}"
-            )
-            downtrend && oscillator > 50.0 && current.close < previous.low -> StrategySignal(
-                id, name, SignalDirection.BEARISH,
-                entry = previous.low, exit = previous.high, invalidation = previous.high,
-                detail = "Screen 1 down (EMA20 ${SignalMath.text(fast)} < EMA50 ${SignalMath.text(slow)}), screen 2 RSI ${SignalMath.text(oscillator)} > 50, screen 3 broke ${SignalMath.text(previous.low)}"
-            )
-            else -> StrategySignal(
-                id, name, SignalDirection.NEUTRAL, null, null, null,
-                "Screens disagree: EMA20 ${SignalMath.text(fast)} vs EMA50 ${SignalMath.text(slow)}, RSI ${SignalMath.text(oscillator)}"
-            )
+            uptrend && oscillator < 50.0 && current.close > previous.high ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    entry = previous.high,
+                    exit = previous.low,
+                    invalidation = previous.low,
+                    detail = "Screen 1 up (EMA20 ${SignalMath.text(fast)} > EMA50 ${SignalMath.text(slow)}), screen 2 RSI ${SignalMath.text(oscillator)} < 50, screen 3 broke ${SignalMath.text(previous.high)}",
+                )
+            downtrend && oscillator > 50.0 && current.close < previous.low ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    entry = previous.low,
+                    exit = previous.high,
+                    invalidation = previous.high,
+                    detail = "Screen 1 down (EMA20 ${SignalMath.text(fast)} < EMA50 ${SignalMath.text(slow)}), screen 2 RSI ${SignalMath.text(oscillator)} > 50, screen 3 broke ${SignalMath.text(previous.low)}",
+                )
+            else ->
+                StrategySignal(
+                    id,
+                    name,
+                    SignalDirection.NEUTRAL,
+                    null,
+                    null,
+                    null,
+                    "Screens disagree: EMA20 ${SignalMath.text(fast)} vs EMA50 ${SignalMath.text(slow)}, RSI ${SignalMath.text(oscillator)}",
+                )
         }
     }
 
@@ -412,16 +534,20 @@ object QuantStrategyEngine {
         out.add(0.0)
         var streak = 0.0
         for (index in 1 until closes.size) {
-            streak = when {
-                closes[index] > closes[index - 1] -> if (streak > 0) streak + 1 else 1.0
-                closes[index] < closes[index - 1] -> if (streak < 0) streak - 1 else -1.0
-                else -> 0.0
-            }
+            streak =
+                when {
+                    closes[index] > closes[index - 1] -> if (streak > 0) streak + 1 else 1.0
+                    closes[index] < closes[index - 1] -> if (streak < 0) streak - 1 else -1.0
+                    else -> 0.0
+                }
             out.add(streak)
         }
         return out
     }
 
-    private fun neutral(id: String, name: String, detail: String) =
-        StrategySignal(id, name, SignalDirection.NEUTRAL, null, null, null, detail)
+    private fun neutral(
+        id: String,
+        name: String,
+        detail: String,
+    ) = StrategySignal(id, name, SignalDirection.NEUTRAL, null, null, null, detail)
 }

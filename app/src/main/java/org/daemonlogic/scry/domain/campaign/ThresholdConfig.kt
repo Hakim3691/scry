@@ -34,28 +34,29 @@ data class ThresholdConfig(
     val minSettledFast: Int = DEFAULT_FAST_SAMPLES,
     val minSettledSlow: Int = DEFAULT_SLOW_SAMPLES,
     val minSettledStrategy: Int = DEFAULT_STRATEGY_SAMPLES,
-    val evidenceTtlMinutes: Int = DEFAULT_EVIDENCE_TTL_MINUTES
+    val evidenceTtlMinutes: Int = DEFAULT_EVIDENCE_TTL_MINUTES,
 ) {
-
     /** This config's minimum settled rows for [horizonId]; unknown horizons get the slow tier. */
-    fun minSettledFor(horizonId: String): Int = when (horizonId.trim().lowercase()) {
-        "1m", "5m" -> minSettledFast
-        "15m", "30m", "1h" -> minSettledSlow
-        else -> minSettledSlow
-    }
+    fun minSettledFor(horizonId: String): Int =
+        when (horizonId.trim().lowercase()) {
+            "1m", "5m" -> minSettledFast
+            "15m", "30m", "1h" -> minSettledSlow
+            else -> minSettledSlow
+        }
 
     /**
      * How many minutes a horizon id spans; a scope that is not a horizon (a coin symbol,
      * which is how the pooled STRATEGY layer is scoped) has no horizon length.
      */
-    fun horizonMinutes(scope: String): Int = when (scope.trim().lowercase()) {
-        "1m" -> 1
-        "5m" -> 5
-        "15m" -> 15
-        "30m" -> 30
-        "1h" -> 60
-        else -> 0
-    }
+    fun horizonMinutes(scope: String): Int =
+        when (scope.trim().lowercase()) {
+            "1m" -> 1
+            "5m" -> 5
+            "15m" -> 15
+            "30m" -> 30
+            "1h" -> 60
+            else -> 0
+        }
 
     /**
      * How long evidence measured at [scope] stays in force, in minutes.
@@ -66,8 +67,7 @@ data class ThresholdConfig(
      * configured window and twice its own span; scopes that are not horizons (the pooled
      * STRATEGY layer, scoped by coin) get the configured window unchanged.
      */
-    fun inForceWindowMinutes(scope: String): Int =
-        maxOf(evidenceTtlMinutes, horizonMinutes(scope) * 2)
+    fun inForceWindowMinutes(scope: String): Int = maxOf(evidenceTtlMinutes, horizonMinutes(scope) * 2)
 
     /** The in-force window as the operator reads it, e.g. `60 min`. */
     fun describeInForce(): String = "$evidenceTtlMinutes min"
@@ -76,29 +76,34 @@ data class ThresholdConfig(
     fun describeFloor(): String = String.format(Locale.US, "%.1f%%", floorPct)
 
     /** The configured sample floor(s) for [layer], as the Thresholds tab prints them. */
-    fun describeSamplesFor(layer: EvidenceLayer): String = when (layer) {
-        EvidenceLayer.PRICE, EvidenceLayer.PATTERN -> "$minSettledFast fast / $minSettledSlow slow"
-        EvidenceLayer.STRATEGY -> "$minSettledStrategy graded"
-    }
+    fun describeSamplesFor(layer: EvidenceLayer): String =
+        when (layer) {
+            EvidenceLayer.PRICE, EvidenceLayer.PATTERN -> "$minSettledFast fast / $minSettledSlow slow"
+            EvidenceLayer.STRATEGY -> "$minSettledStrategy graded"
+        }
 
     /** The configured value a [field] change moves, as recorded in the audit reason. */
-    fun describeField(field: ThresholdField): String = when (field) {
-        ThresholdField.FLOOR -> describeFloor()
-        ThresholdField.FAST_SAMPLES -> minSettledFast.toString()
-        ThresholdField.SLOW_SAMPLES -> minSettledSlow.toString()
-        ThresholdField.STRATEGY_SAMPLES -> minSettledStrategy.toString()
-        ThresholdField.IN_FORCE_MINUTES -> describeInForce()
-        ThresholdField.RESET ->
-            "${describeFloor()} · $minSettledFast fast · $minSettledSlow slow · " +
-                "$minSettledStrategy graded · ${describeInForce()} in force"
-    }
+    fun describeField(field: ThresholdField): String =
+        when (field) {
+            ThresholdField.FLOOR -> describeFloor()
+            ThresholdField.FAST_SAMPLES -> minSettledFast.toString()
+            ThresholdField.SLOW_SAMPLES -> minSettledSlow.toString()
+            ThresholdField.STRATEGY_SAMPLES -> minSettledStrategy.toString()
+            ThresholdField.IN_FORCE_MINUTES -> describeInForce()
+            ThresholdField.RESET ->
+                "${describeFloor()} · $minSettledFast fast · $minSettledSlow slow · " +
+                    "$minSettledStrategy graded · ${describeInForce()} in force"
+        }
 
     /**
      * The inclusive floor comparison, at basis-point precision: 17 of 20 settled is exactly
      * 85.0% and qualifies, 84.99% does not, and a fractional configured floor is honoured
      * rather than truncated.
      */
-    fun isFloorReached(settled: Int, hits: Int): Boolean {
+    fun isFloorReached(
+        settled: Int,
+        hits: Int,
+    ): Boolean {
         if (settled <= 0 || hits < 0 || hits > settled) return false
         return hits.toLong() * 10_000L >= floorBasisPoints.toLong() * settled.toLong()
     }
@@ -116,7 +121,7 @@ data class ThresholdConfig(
         if (!floorPct.isFinite() || floorPct < MIN_FLOOR_PCT || floorPct > MAX_FLOOR_PCT) {
             return ThresholdVerdict(
                 accepted = false,
-                rejection = "FLOOR_OUT_OF_RANGE_50_TO_95_PCT(got ${describeFloor()})"
+                rejection = "FLOOR_OUT_OF_RANGE_50_TO_95_PCT(got ${describeFloor()})",
             )
         }
         if (minSettledFast < 1 || minSettledSlow < 1) {
@@ -124,15 +129,16 @@ data class ThresholdConfig(
             // unproven price horizon read as proven and unblock staging.
             return ThresholdVerdict(
                 accepted = false,
-                rejection = "PRICE_UNPROVEN_BUT_UNBLOCKING(min settled " +
-                    "${minOf(minSettledFast, minSettledSlow)}: a price horizon would " +
-                    "qualify with no evidence)"
+                rejection =
+                    "PRICE_UNPROVEN_BUT_UNBLOCKING(min settled " +
+                        "${minOf(minSettledFast, minSettledSlow)}: a price horizon would " +
+                        "qualify with no evidence)",
             )
         }
         if (minSettledStrategy < 1) {
             return ThresholdVerdict(
                 accepted = false,
-                rejection = "STRATEGY_SAMPLE_FLOOR_BELOW_1(got $minSettledStrategy)"
+                rejection = "STRATEGY_SAMPLE_FLOOR_BELOW_1(got $minSettledStrategy)",
             )
         }
         if (evidenceTtlMinutes < MIN_EVIDENCE_TTL_MINUTES ||
@@ -142,7 +148,7 @@ data class ThresholdConfig(
             // and one over a day is indistinguishable from trusting it forever.
             return ThresholdVerdict(
                 accepted = false,
-                rejection = "IN_FORCE_WINDOW_OUT_OF_RANGE_5_TO_1440_MIN(got ${evidenceTtlMinutes}min)"
+                rejection = "IN_FORCE_WINDOW_OUT_OF_RANGE_5_TO_1440_MIN(got ${evidenceTtlMinutes}min)",
             )
         }
         return ThresholdVerdict(accepted = true)
@@ -163,17 +169,18 @@ data class ThresholdConfig(
         val DEFAULT = ThresholdConfig()
 
         /** Keeps an operator's step inside the range; a non-finite input falls back. */
-        fun clampFloor(pct: Double): Double =
-            if (!pct.isFinite()) DEFAULT_FLOOR_PCT else pct.coerceIn(MIN_FLOOR_PCT, MAX_FLOOR_PCT)
+        fun clampFloor(pct: Double): Double = if (!pct.isFinite()) DEFAULT_FLOOR_PCT else pct.coerceIn(MIN_FLOOR_PCT, MAX_FLOOR_PCT)
 
         /** Keeps an in-force step inside the 5–1440 minute range. */
-        fun clampInForceMinutes(minutes: Int): Int =
-            minutes.coerceIn(MIN_EVIDENCE_TTL_MINUTES, MAX_EVIDENCE_TTL_MINUTES)
+        fun clampInForceMinutes(minutes: Int): Int = minutes.coerceIn(MIN_EVIDENCE_TTL_MINUTES, MAX_EVIDENCE_TTL_MINUTES)
     }
 }
 
 /** Whether a candidate configuration may be applied, and why not when it may not. */
-data class ThresholdVerdict(val accepted: Boolean, val rejection: String? = null)
+data class ThresholdVerdict(
+    val accepted: Boolean,
+    val rejection: String? = null,
+)
 
 /** Which threshold a change touches; a reset touches all of them. */
 enum class ThresholdField {
@@ -182,7 +189,7 @@ enum class ThresholdField {
     SLOW_SAMPLES,
     STRATEGY_SAMPLES,
     IN_FORCE_MINUTES,
-    RESET
+    RESET,
 }
 
 /**
@@ -194,7 +201,6 @@ enum class ThresholdField {
  * keeps the three consumers from growing optional copies again.
  */
 object Thresholds {
-
     @Volatile
     private var current: ThresholdConfig = ThresholdConfig.DEFAULT
 

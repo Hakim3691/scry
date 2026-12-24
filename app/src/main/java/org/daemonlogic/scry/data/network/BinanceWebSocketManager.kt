@@ -10,14 +10,6 @@ package org.daemonlogic.scry.data.network
  */
 
 import android.util.Log
-import org.daemonlogic.scry.data.db.AppDatabase
-import org.daemonlogic.scry.data.db.TradeBufferDao
-import org.daemonlogic.scry.data.db.TradeBufferEntity
-import org.daemonlogic.scry.data.db.OrderBookDeltaEntity
-import org.daemonlogic.scry.data.db.LiquidationHeatmapEntity
-import org.daemonlogic.scry.domain.data.AggTradeEvent
-import org.daemonlogic.scry.domain.data.LiquidationEvent as DomainLiquidationEvent
-import org.daemonlogic.scry.domain.quant.DepthTier
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -25,11 +17,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.*
+import org.daemonlogic.scry.data.db.AppDatabase
+import org.daemonlogic.scry.data.db.LiquidationHeatmapEntity
+import org.daemonlogic.scry.data.db.OrderBookDeltaEntity
+import org.daemonlogic.scry.data.db.TradeBufferEntity
+import org.daemonlogic.scry.domain.data.AggTradeEvent
+import org.daemonlogic.scry.domain.quant.DepthTier
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import org.daemonlogic.scry.domain.data.LiquidationEvent as DomainLiquidationEvent
 
 data class LiveStreamTelemetry(
     val symbol: String,
@@ -40,7 +39,7 @@ data class LiveStreamTelemetry(
     // MicrostructureGuard is the single place that reads a balance out of them (C-39).
     val empiricalShock: Double,
     val lambdaTurnover: Double,
-    val lastUpdateTimestamp: Long
+    val lastUpdateTimestamp: Long,
 )
 
 /**
@@ -57,7 +56,7 @@ data class LocalLiquidationTelemetry(
     val lowerClusterPrice: Double?,
     val lowerClusterNotional: Double,
     val eventCount: Int,
-    val lastUpdateTimestamp: Long
+    val lastUpdateTimestamp: Long,
 )
 
 /**
@@ -65,18 +64,19 @@ data class LocalLiquidationTelemetry(
  * Only [startStreaming] is open; no behaviour changed.
  */
 open class BinanceWebSocketManager(
-    private val database: org.daemonlogic.scry.data.db.AppDatabase? = null
+    private val database: org.daemonlogic.scry.data.db.AppDatabase? = null,
 ) {
-
     companion object {
         private const val TAG = "BinanceWS"
     }
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS) // Infinite read timeout for WebSocket
-        .retryOnConnectionFailure(true)
-        .build()
+    private val client =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS) // Infinite read timeout for WebSocket
+            .retryOnConnectionFailure(true)
+            .build()
 
     private var currentWebSocket: WebSocket? = null
     private var activeSymbol: String = ""
@@ -92,7 +92,12 @@ open class BinanceWebSocketManager(
     open val telemetryFlow: StateFlow<LiveStreamTelemetry?> = _telemetryFlow.asStateFlow()
 
     // Rolling 30-minute window of forced-closure events for the local liquidation heat
-    private data class LiquidationEvent(val price: Double, val notional: Double, val timestamp: Long)
+    private data class LiquidationEvent(
+        val price: Double,
+        val notional: Double,
+        val timestamp: Long,
+    )
+
     private val liquidationBuffer = ArrayList<LiquidationEvent>()
     private val _liquidationTelemetry = MutableStateFlow<LocalLiquidationTelemetry?>(null)
     val liquidationTelemetryFlow: StateFlow<LocalLiquidationTelemetry?> = _liquidationTelemetry.asStateFlow()
@@ -128,235 +133,277 @@ open class BinanceWebSocketManager(
 
         val cleanSym = symbol.lowercase()
         // Binance Futures combined stream endpoint (depth + trades + forced liquidations + open interest):
-        val streamUrl = "wss://fstream.binance.com/stream?streams=${cleanSym}@depth20@250ms/${cleanSym}@aggTrade/${cleanSym}@forceOrder/${cleanSym}@openInterest"
+        val streamUrl = "wss://fstream.binance.com/stream?streams=$cleanSym@depth20@250ms/$cleanSym@aggTrade/$cleanSym@forceOrder/$cleanSym@openInterest"
 
-        val request = Request.Builder()
-            .url(streamUrl)
-            .build()
+        val request =
+            Request
+                .Builder()
+                .url(streamUrl)
+                .build()
 
-        currentWebSocket = client.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                Log.d(TAG, "Connected to stream for $symbol")
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                try {
-                    val root = JSONObject(text)
-                    val data = root.optJSONObject("data") ?: root
-                    val stream = root.optString("stream")
-
-                    if (stream.contains("@aggTrade") || data.has("p")) {
-                        val p = data.optDouble("p", 0.0)
-                        val q = data.optDouble("q", 0.0)
-                if (p > 0.0) {
-                    latestSpotPrice = p
-                    val notional = p * q
-                    val quoteVolume = p * q
-                    val tradeId = data.optLong("a", System.currentTimeMillis())
-                    val isBuyerMaker = data.optBoolean("m", false)
-                    val timestamp = data.optLong("T", System.currentTimeMillis())
-                    
-                    // Emit aggTrade event to flow
-                    coroutineScope.launch { _aggTradeChannel.send(AggTradeEvent(
-                        tradeId = tradeId,
-                        price = p,
-                        quantity = q,
-                        quoteVolume = quoteVolume,
-                        buyerMaker = isBuyerMaker,
-                        timestamp = timestamp,
-                        symbol = activeSymbol
-                    )) }
-
-                    synchronized(aggTradeBuffer) {
-                        if (aggTradeBuffer.size >= 500) {
-                            aggTradeBuffer.removeAt(0)
-                        }
-                        aggTradeBuffer.add(notional)
+        currentWebSocket =
+            client.newWebSocket(
+                request,
+                object : WebSocketListener() {
+                    override fun onOpen(
+                        webSocket: WebSocket,
+                        response: Response,
+                    ) {
+                        Log.d(TAG, "Connected to stream for $symbol")
                     }
-                    // Persist trade to Room (500-trade rolling buffer)
-                    database?.let { db ->
-                        coroutineScope.launch {
-                            db.tradeBufferDao().insertTrade(
-                                TradeBufferEntity(
-                                    tradeId = timestamp,
-                                    symbol = activeSymbol,
-                                    price = p,
-                                    quantity = q,
-                                    quoteVolume = quoteVolume,
-                                    buyerMaker = isBuyerMaker,
-                                    timestamp = timestamp
-                                )
-                            )
-                        }
-                    }
-                }
-                    } else if (stream.contains("@forceOrder") || data.has("forceOrder") || data.optString("e") == "forceOrder") {
-                        // Liquidation event: o.S = side of the FORCED order (SELL = long wiped), o.q/p = qty/price
-                        val order = data.optJSONObject("o") ?: data.optJSONObject("forceOrder")?.optJSONObject("o")
-                        if (order != null) {
-                            val px = order.optDouble("ap", 0.0).takeIf { it > 0.0 }
-                                ?: order.optDouble("p", 0.0).takeIf { it > 0.0 }
-                                ?: order.optDouble("avgPrice", 0.0).takeIf { it > 0.0 }
-                            val qty = order.optDouble("q", 0.0).takeIf { it > 0.0 }
-                                ?: order.optDouble("origQty", 0.0).takeIf { it > 0.0 }
-                            if (px != null && qty != null && px > 0.0 && qty > 0.0) {
-                                val nowMs = order.optLong("T", System.currentTimeMillis())
-                                val side = order.optString("S", "")
-                                val liquidationSide = when (side) {
-                                    "SELL" -> "long"  // SELL order = long position liquidated
-                                    "BUY" -> "short"  // BUY order = short position liquidated
-                                    else -> "unknown"
-                                }
-                                
-                                // Emit liquidation event to flow
-                                coroutineScope.launch { _liquidationChannel.send(DomainLiquidationEvent(
-                                    price = px,
-                                    notional = px * qty,
-                                    side = liquidationSide,
-                                    timestamp = nowMs,
-                                    symbol = activeSymbol
-                                )) }
 
-                                synchronized(liquidationBuffer) {
-                                    liquidationBuffer.add(LiquidationEvent(px, px * qty, nowMs))
-                                    while (liquidationBuffer.isNotEmpty() && nowMs - liquidationBuffer.first().timestamp > liquidationWindowMs) {
-                                        liquidationBuffer.removeAt(0)
-                                    }
-                                    rebuildLocalLiquidationTelemetryLocked(nowMs)
-                                }
-                                // Persist liquidation event
-                                database?.let { db ->
+                    override fun onMessage(
+                        webSocket: WebSocket,
+                        text: String,
+                    ) {
+                        try {
+                            val root = JSONObject(text)
+                            val data = root.optJSONObject("data") ?: root
+                            val stream = root.optString("stream")
+
+                            if (stream.contains("@aggTrade") || data.has("p")) {
+                                val p = data.optDouble("p", 0.0)
+                                val q = data.optDouble("q", 0.0)
+                                if (p > 0.0) {
+                                    latestSpotPrice = p
+                                    val notional = p * q
+                                    val quoteVolume = p * q
+                                    val tradeId = data.optLong("a", System.currentTimeMillis())
+                                    val isBuyerMaker = data.optBoolean("m", false)
+                                    val timestamp = data.optLong("T", System.currentTimeMillis())
+
+                                    // Emit aggTrade event to flow
                                     coroutineScope.launch {
-                                        db.liquidationHeatmapDao().insertLiquidationHeat(
-                                            LiquidationHeatmapEntity(
-                                                id = "LQ_${activeSymbol}_${nowMs}_${px}",
+                                        _aggTradeChannel.send(
+                                            AggTradeEvent(
+                                                tradeId = tradeId,
+                                                price = p,
+                                                quantity = q,
+                                                quoteVolume = quoteVolume,
+                                                buyerMaker = isBuyerMaker,
+                                                timestamp = timestamp,
                                                 symbol = activeSymbol,
-                                                price = px,
-                                                notional = px * qty,
-                                                side = if (side == "SELL") "LONG_WIPED" else if (side == "BUY") "SHORT_WIPED" else "UNKNOWN",
-                                                timestamp = nowMs
-                                            )
+                                            ),
                                         )
                                     }
-                                }
-                            }
-                        }
-                    } else if (stream.contains("@openInterest") || data.has("oi")) {
-                        val oi = data.optDouble("oi", 0.0)
-                        if (oi > 0.0) {
-                            coroutineScope.launch { _openInterestChannel.send(oi) }
-                        }
-                    } else if (stream.contains("@depth20") || data.has("bids")) {
-                        val bidsArr = data.optJSONArray("bids")
-                        val asksArr = data.optJSONArray("asks")
 
-                        if (bidsArr != null && asksArr != null) {
-                            val bids = ArrayList<DepthTier>(bidsArr.length())
-                            for (i in 0 until bidsArr.length()) {
-                                val item = bidsArr.getJSONArray(i)
-                                bids.add(DepthTier(item.getDouble(0), item.getDouble(1)))
-                            }
-
-                            val asks = ArrayList<DepthTier>(asksArr.length())
-                            for (i in 0 until asksArr.length()) {
-                                val item = asksArr.getJSONArray(i)
-                                asks.add(DepthTier(item.getDouble(0), item.getDouble(1)))
-                            }
-                            // Persist order book deltas (top levels)
-                            database?.let { db ->
-                                val nowTs = System.currentTimeMillis()
-                                coroutineScope.launch {
-                                    bids.take(5).forEach { b ->
-                                        db.orderBookDeltaDao().insertOrderBookDelta(
-                                            OrderBookDeltaEntity(
-                                                id = "B_${activeSymbol}_${nowTs}_${b.price}",
-                                                symbol = activeSymbol,
-                                                updateId = nowTs,
-                                                side = "BUY",
-                                                price = b.price,
-                                                quantity = b.quantity,
-                                                timestamp = nowTs
-                                            )
-                                        )
+                                    synchronized(aggTradeBuffer) {
+                                        if (aggTradeBuffer.size >= 500) {
+                                            aggTradeBuffer.removeAt(0)
+                                        }
+                                        aggTradeBuffer.add(notional)
                                     }
-                                    asks.take(5).forEach { a ->
-                                        db.orderBookDeltaDao().insertOrderBookDelta(
-                                            OrderBookDeltaEntity(
-                                                id = "A_${activeSymbol}_${nowTs}_${a.price}",
-                                                symbol = activeSymbol,
-                                                updateId = nowTs,
-                                                side = "SELL",
-                                                price = a.price,
-                                                quantity = a.quantity,
-                                                timestamp = nowTs
+                                    // Persist trade to Room (500-trade rolling buffer)
+                                    database?.let { db ->
+                                        coroutineScope.launch {
+                                            db.tradeBufferDao().insertTrade(
+                                                TradeBufferEntity(
+                                                    tradeId = timestamp,
+                                                    symbol = activeSymbol,
+                                                    price = p,
+                                                    quantity = q,
+                                                    quoteVolume = quoteVolume,
+                                                    buyerMaker = isBuyerMaker,
+                                                    timestamp = timestamp,
+                                                ),
                                             )
-                                        )
+                                        }
                                     }
                                 }
-                            }
+                            } else if (stream.contains("@forceOrder") || data.has("forceOrder") || data.optString("e") == "forceOrder") {
+                                // Liquidation event: o.S = side of the FORCED order (SELL = long wiped), o.q/p = qty/price
+                                val order = data.optJSONObject("o") ?: data.optJSONObject("forceOrder")?.optJSONObject("o")
+                                if (order != null) {
+                                    val px =
+                                        order.optDouble("ap", 0.0).takeIf { it > 0.0 }
+                                            ?: order.optDouble("p", 0.0).takeIf { it > 0.0 }
+                                            ?: order.optDouble("avgPrice", 0.0).takeIf { it > 0.0 }
+                                    val qty =
+                                        order.optDouble("q", 0.0).takeIf { it > 0.0 }
+                                            ?: order.optDouble("origQty", 0.0).takeIf { it > 0.0 }
+                                    if (px != null && qty != null && px > 0.0 && qty > 0.0) {
+                                        val nowMs = order.optLong("T", System.currentTimeMillis())
+                                        val side = order.optString("S", "")
+                                        val liquidationSide =
+                                            when (side) {
+                                                "SELL" -> "long" // SELL order = long position liquidated
+                                                "BUY" -> "short" // BUY order = short position liquidated
+                                                else -> "unknown"
+                                            }
 
-                            // Lambda turnover over the quoted notional
-                            val tiers = min(20, min(bids.size, asks.size))
-                            var totalDepth = 0.0
-                            for (i in 0 until tiers) {
-                                totalDepth += bids[i].price * bids[i].quantity
-                                totalDepth += asks[i].price * asks[i].quantity
-                            }
-                            val now = System.currentTimeMillis()
-                            if (prevDepthTotal > 0 && now > prevDepthTime) {
-                                val dtMinutes = max(0.004, (now - prevDepthTime) / 60000.0) // 250ms is ~0.00416 min
-                                val turnover = abs(totalDepth - prevDepthTotal) / prevDepthTotal
-                                val estLambda = (turnover / dtMinutes).coerceIn(0.01, 0.15)
-                                currentLambda = (currentLambda * 0.9) + (estLambda * 0.1)
-                            }
-                            prevDepthTotal = totalDepth
-                            prevDepthTime = now
+                                        // Emit liquidation event to flow
+                                        coroutineScope.launch {
+                                            _liquidationChannel.send(
+                                                DomainLiquidationEvent(
+                                                    price = px,
+                                                    notional = px * qty,
+                                                    side = liquidationSide,
+                                                    timestamp = nowMs,
+                                                    symbol = activeSymbol,
+                                                ),
+                                            )
+                                        }
 
-                            // Compute 95th percentile shock
-                            var shock = 0.0
-                            synchronized(aggTradeBuffer) {
-                                if (aggTradeBuffer.isNotEmpty()) {
-                                    val sorted = aggTradeBuffer.sorted()
-                                    val idx95 = (sorted.size * 0.95).toInt().coerceIn(0, sorted.size - 1)
-                                    shock = sorted[idx95]
+                                        synchronized(liquidationBuffer) {
+                                            liquidationBuffer.add(LiquidationEvent(px, px * qty, nowMs))
+                                            while (liquidationBuffer.isNotEmpty() && nowMs - liquidationBuffer.first().timestamp > liquidationWindowMs) {
+                                                liquidationBuffer.removeAt(0)
+                                            }
+                                            rebuildLocalLiquidationTelemetryLocked(nowMs)
+                                        }
+                                        // Persist liquidation event
+                                        database?.let { db ->
+                                            coroutineScope.launch {
+                                                db.liquidationHeatmapDao().insertLiquidationHeat(
+                                                    LiquidationHeatmapEntity(
+                                                        id = "LQ_${activeSymbol}_${nowMs}_$px",
+                                                        symbol = activeSymbol,
+                                                        price = px,
+                                                        notional = px * qty,
+                                                        side =
+                                                            if (side == "SELL") {
+                                                                "LONG_WIPED"
+                                                            } else if (side == "BUY") {
+                                                                "SHORT_WIPED"
+                                                            } else {
+                                                                "UNKNOWN"
+                                                            },
+                                                        timestamp = nowMs,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (stream.contains("@openInterest") || data.has("oi")) {
+                                val oi = data.optDouble("oi", 0.0)
+                                if (oi > 0.0) {
+                                    coroutineScope.launch { _openInterestChannel.send(oi) }
+                                }
+                            } else if (stream.contains("@depth20") || data.has("bids")) {
+                                val bidsArr = data.optJSONArray("bids")
+                                val asksArr = data.optJSONArray("asks")
+
+                                if (bidsArr != null && asksArr != null) {
+                                    val bids = ArrayList<DepthTier>(bidsArr.length())
+                                    for (i in 0 until bidsArr.length()) {
+                                        val item = bidsArr.getJSONArray(i)
+                                        bids.add(DepthTier(item.getDouble(0), item.getDouble(1)))
+                                    }
+
+                                    val asks = ArrayList<DepthTier>(asksArr.length())
+                                    for (i in 0 until asksArr.length()) {
+                                        val item = asksArr.getJSONArray(i)
+                                        asks.add(DepthTier(item.getDouble(0), item.getDouble(1)))
+                                    }
+                                    // Persist order book deltas (top levels)
+                                    database?.let { db ->
+                                        val nowTs = System.currentTimeMillis()
+                                        coroutineScope.launch {
+                                            bids.take(5).forEach { b ->
+                                                db.orderBookDeltaDao().insertOrderBookDelta(
+                                                    OrderBookDeltaEntity(
+                                                        id = "B_${activeSymbol}_${nowTs}_${b.price}",
+                                                        symbol = activeSymbol,
+                                                        updateId = nowTs,
+                                                        side = "BUY",
+                                                        price = b.price,
+                                                        quantity = b.quantity,
+                                                        timestamp = nowTs,
+                                                    ),
+                                                )
+                                            }
+                                            asks.take(5).forEach { a ->
+                                                db.orderBookDeltaDao().insertOrderBookDelta(
+                                                    OrderBookDeltaEntity(
+                                                        id = "A_${activeSymbol}_${nowTs}_${a.price}",
+                                                        symbol = activeSymbol,
+                                                        updateId = nowTs,
+                                                        side = "SELL",
+                                                        price = a.price,
+                                                        quantity = a.quantity,
+                                                        timestamp = nowTs,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Lambda turnover over the quoted notional
+                                    val tiers = min(20, min(bids.size, asks.size))
+                                    var totalDepth = 0.0
+                                    for (i in 0 until tiers) {
+                                        totalDepth += bids[i].price * bids[i].quantity
+                                        totalDepth += asks[i].price * asks[i].quantity
+                                    }
+                                    val now = System.currentTimeMillis()
+                                    if (prevDepthTotal > 0 && now > prevDepthTime) {
+                                        val dtMinutes = max(0.004, (now - prevDepthTime) / 60000.0) // 250ms is ~0.00416 min
+                                        val turnover = abs(totalDepth - prevDepthTotal) / prevDepthTotal
+                                        val estLambda = (turnover / dtMinutes).coerceIn(0.01, 0.15)
+                                        currentLambda = (currentLambda * 0.9) + (estLambda * 0.1)
+                                    }
+                                    prevDepthTotal = totalDepth
+                                    prevDepthTime = now
+
+                                    // Compute 95th percentile shock
+                                    var shock = 0.0
+                                    synchronized(aggTradeBuffer) {
+                                        if (aggTradeBuffer.isNotEmpty()) {
+                                            val sorted = aggTradeBuffer.sorted()
+                                            val idx95 = (sorted.size * 0.95).toInt().coerceIn(0, sorted.size - 1)
+                                            shock = sorted[idx95]
+                                        }
+                                    }
+                                    if (shock <= 0.0) {
+                                        shock = totalDepth * 0.10
+                                    }
+
+                                    val spot =
+                                        if (latestSpotPrice > 0.0) {
+                                            latestSpotPrice
+                                        } else if (bids.isNotEmpty() && asks.isNotEmpty()) {
+                                            (bids[0].price + asks[0].price) / 2.0
+                                        } else {
+                                            0.0
+                                        }
+
+                                    _telemetryFlow.value =
+                                        LiveStreamTelemetry(
+                                            symbol = activeSymbol,
+                                            spotPrice = spot,
+                                            bids = bids,
+                                            asks = asks,
+                                            empiricalShock = shock,
+                                            lambdaTurnover = currentLambda,
+                                            lastUpdateTimestamp = now,
+                                        )
                                 }
                             }
-                            if (shock <= 0.0) {
-                                shock = totalDepth * 0.10
-                            }
-
-                            val spot = if (latestSpotPrice > 0.0) {
-                                latestSpotPrice
-                            } else if (bids.isNotEmpty() && asks.isNotEmpty()) {
-                                (bids[0].price + asks[0].price) / 2.0
-                            } else 0.0
-
-                            _telemetryFlow.value = LiveStreamTelemetry(
-                                symbol = activeSymbol,
-                                spotPrice = spot,
-                                bids = bids,
-                                asks = asks,
-                                empiricalShock = shock,
-                                lambdaTurnover = currentLambda,
-                                lastUpdateTimestamp = now
-                            )
+                        } catch (e: Exception) {
+                            Log.d(TAG, "Error parsing stream frame: ${e.message}")
                         }
                     }
-                } catch (e: Exception) {
-                    Log.d(TAG, "Error parsing stream frame: ${e.message}")
-                }
-            }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                Log.d(TAG, "WebSocket failure: ${t.message}, scheduling reconnect...")
-                scheduleReconnect()
-            }
+                    override fun onFailure(
+                        webSocket: WebSocket,
+                        t: Throwable,
+                        response: Response?,
+                    ) {
+                        Log.d(TAG, "WebSocket failure: ${t.message}, scheduling reconnect...")
+                        scheduleReconnect()
+                    }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                Log.d(TAG, "WebSocket closed: $reason ($code)")
-                if (!isClosed) scheduleReconnect()
-            }
-        })
+                    override fun onClosed(
+                        webSocket: WebSocket,
+                        code: Int,
+                        reason: String,
+                    ) {
+                        Log.d(TAG, "WebSocket closed: $reason ($code)")
+                        if (!isClosed) scheduleReconnect()
+                    }
+                },
+            )
     }
 
     /** Caller must hold the lock on liquidationBuffer. */
@@ -387,17 +434,18 @@ open class BinanceWebSocketManager(
         val muPath = (distDown - distUp) * 0.5
         val spreadSkew = if (muPath >= 0) 1.15 else 0.85
 
-        _liquidationTelemetry.value = LocalLiquidationTelemetry(
-            symbol = activeSymbol,
-            muPath = muPath,
-            spreadSkew = spreadSkew,
-            upperClusterPrice = maxUpperPrice,
-            upperClusterNotional = maxUpperVol,
-            lowerClusterPrice = maxLowerPrice,
-            lowerClusterNotional = maxLowerVol,
-            eventCount = liquidationBuffer.size,
-            lastUpdateTimestamp = nowMs
-        )
+        _liquidationTelemetry.value =
+            LocalLiquidationTelemetry(
+                symbol = activeSymbol,
+                muPath = muPath,
+                spreadSkew = spreadSkew,
+                upperClusterPrice = maxUpperPrice,
+                upperClusterNotional = maxUpperVol,
+                lowerClusterPrice = maxLowerPrice,
+                lowerClusterNotional = maxLowerVol,
+                eventCount = liquidationBuffer.size,
+                lastUpdateTimestamp = nowMs,
+            )
     }
 
     private fun scheduleReconnect() {
@@ -414,10 +462,12 @@ open class BinanceWebSocketManager(
         try {
             currentWebSocket?.cancel()
             currentWebSocket = null
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }
 
     fun connect(symbol: String) = startStreaming(symbol)
+
     fun disconnect() = stopStreaming()
 
     fun stopStreaming() {

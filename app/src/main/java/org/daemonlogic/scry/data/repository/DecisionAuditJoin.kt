@@ -28,7 +28,6 @@ import java.util.Locale
  * Spec Ref: §21 Prediction Audit Ledger, §29 Quantitative Decision Router, §38 Export System
  */
 internal object DecisionAuditJoin {
-
     /** Written instead of a confidence when the router had no calibrated number. */
     const val UNSCORED: String = "UNSCORED"
 
@@ -36,20 +35,25 @@ internal object DecisionAuditJoin {
     private const val EMPTY_CELLS: String = "\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\""
 
     /** Stable id for one symbol's verdict at one instant, so a re-evaluation replaces it. */
-    fun idOf(symbol: String, issuedTimestamp: Long): String = "decision-$symbol-$issuedTimestamp"
+    fun idOf(
+        symbol: String,
+        issuedTimestamp: Long,
+    ): String = "decision-$symbol-$issuedTimestamp"
 
     /** Join key: two symbols evaluated in the same millisecond must not collide. */
-    fun keyOf(symbol: String, issuedTimestamp: Long): String = "$symbol@$issuedTimestamp"
+    fun keyOf(
+        symbol: String,
+        issuedTimestamp: Long,
+    ): String = "$symbol@$issuedTimestamp"
 
     /** Index recorded verdicts by [keyOf] so an export is a lookup, not a scan per row. */
-    fun indexOf(records: List<DecisionRecordEntity>): Map<String, DecisionRecordEntity> =
-        records.associateBy { keyOf(it.symbol, it.issuedTimestamp) }
+    fun indexOf(records: List<DecisionRecordEntity>): Map<String, DecisionRecordEntity> = records.associateBy { keyOf(it.symbol, it.issuedTimestamp) }
 
     /** The verdict recorded for this row, or null when that cycle recorded none. */
     fun lookup(
         index: Map<String, DecisionRecordEntity>,
         symbol: String,
-        issuedTimestamp: Long
+        issuedTimestamp: Long,
     ): DecisionRecordEntity? = index[keyOf(symbol, issuedTimestamp)]
 
     /** A calibrated confidence, or [UNSCORED] - never a flattering `0.00`. */
@@ -81,7 +85,7 @@ internal object DecisionAuditJoin {
             newsVetoCell(record),
             newsSentimentCell(record),
             record.regimeState,
-            record.executionMode
+            record.executionMode,
         ).joinToString(",") { cell(it) }
     }
 
@@ -96,13 +100,14 @@ internal object DecisionAuditJoin {
             newsVetoCell(record),
             newsSentimentCell(record),
             record.regimeState,
-            record.executionMode
+            record.executionMode,
         ).joinToString(",") { cell(it) }
     }
 
     /** The reason on one line, for the line-per-record pseudo-Parquet export. */
     fun singleLineReason(record: DecisionRecordEntity?): String =
-        record?.reason
+        record
+            ?.reason
             ?.replace(',', ';')
             ?.replace('\n', ' ')
             ?: ""

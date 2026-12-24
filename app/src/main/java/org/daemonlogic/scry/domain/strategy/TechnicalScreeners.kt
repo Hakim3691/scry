@@ -19,7 +19,6 @@ package org.daemonlogic.scry.domain.strategy
  * Spec Ref: Directive §3 Technical Screeners
  */
 object TechnicalScreeners {
-
     const val SMA_FAST = 5
     const val SMA_SLOW = 20
     const val MA_FAST = 5
@@ -41,15 +40,16 @@ object TechnicalScreeners {
     const val VOLUME_SURGE_MULTIPLE = 1.5
 
     /** Every screener of §3, in the directive's order. */
-    fun evaluateAll(series: List<StrategyCandle>): List<ScreenerSignal> = listOf(
-        smaCross(series),
-        maAlignment(series),
-        macd(series),
-        rsi(series),
-        kdj(series),
-        bollinger(series),
-        volumeBreakout(series)
-    )
+    fun evaluateAll(series: List<StrategyCandle>): List<ScreenerSignal> =
+        listOf(
+            smaCross(series),
+            maAlignment(series),
+            macd(series),
+            rsi(series),
+            kdj(series),
+            bollinger(series),
+            volumeBreakout(series),
+        )
 
     /** SMA 5/20 Golden Cross / Death Cross. */
     fun smaCross(series: List<StrategyCandle>): ScreenerSignal {
@@ -63,18 +63,27 @@ object TechnicalScreeners {
         val slowBefore = SignalMath.sma(closes.dropLast(1), SMA_SLOW)
 
         return when {
-            fastBefore <= slowBefore && fastNow > slowNow -> ScreenerSignal(
-                id, name, SignalDirection.BULLISH,
-                "Golden cross: SMA5 ${SignalMath.text(fastNow)} > SMA20 ${SignalMath.text(slowNow)}"
-            )
-            fastBefore >= slowBefore && fastNow < slowNow -> ScreenerSignal(
-                id, name, SignalDirection.BEARISH,
-                "Death cross: SMA5 ${SignalMath.text(fastNow)} < SMA20 ${SignalMath.text(slowNow)}"
-            )
-            else -> ScreenerSignal(
-                id, name, SignalDirection.NEUTRAL,
-                "SMA5 ${SignalMath.text(fastNow)} vs SMA20 ${SignalMath.text(slowNow)}"
-            )
+            fastBefore <= slowBefore && fastNow > slowNow ->
+                ScreenerSignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    "Golden cross: SMA5 ${SignalMath.text(fastNow)} > SMA20 ${SignalMath.text(slowNow)}",
+                )
+            fastBefore >= slowBefore && fastNow < slowNow ->
+                ScreenerSignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    "Death cross: SMA5 ${SignalMath.text(fastNow)} < SMA20 ${SignalMath.text(slowNow)}",
+                )
+            else ->
+                ScreenerSignal(
+                    id,
+                    name,
+                    SignalDirection.NEUTRAL,
+                    "SMA5 ${SignalMath.text(fastNow)} vs SMA20 ${SignalMath.text(slowNow)}",
+                )
         }
     }
 
@@ -89,14 +98,20 @@ object TechnicalScreeners {
         val slow = SignalMath.sma(closes, MA_SLOW)
 
         return when {
-            fast > mid && mid > slow -> ScreenerSignal(
-                id, name, SignalDirection.BULLISH,
-                "Bullish alignment: 5 ${SignalMath.text(fast)} > 10 ${SignalMath.text(mid)} > 20 ${SignalMath.text(slow)}"
-            )
-            fast < mid && mid < slow -> ScreenerSignal(
-                id, name, SignalDirection.BEARISH,
-                "Bearish alignment: 5 ${SignalMath.text(fast)} < 10 ${SignalMath.text(mid)} < 20 ${SignalMath.text(slow)}"
-            )
+            fast > mid && mid > slow ->
+                ScreenerSignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    "Bullish alignment: 5 ${SignalMath.text(fast)} > 10 ${SignalMath.text(mid)} > 20 ${SignalMath.text(slow)}",
+                )
+            fast < mid && mid < slow ->
+                ScreenerSignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    "Bearish alignment: 5 ${SignalMath.text(fast)} < 10 ${SignalMath.text(mid)} < 20 ${SignalMath.text(slow)}",
+                )
             else -> ScreenerSignal(id, name, SignalDirection.NEUTRAL, "Averages are not aligned")
         }
     }
@@ -223,14 +238,20 @@ object TechnicalScreeners {
         val current = series.last()
 
         return when {
-            previous.low <= lower && current.close > lower -> ScreenerSignal(
-                id, name, SignalDirection.BULLISH,
-                "Lower band bounce: low ${SignalMath.text(previous.low)} <= ${SignalMath.text(lower)}"
-            )
-            previous.high >= upper && current.close < upper -> ScreenerSignal(
-                id, name, SignalDirection.BEARISH,
-                "Upper band rejection: high ${SignalMath.text(previous.high)} >= ${SignalMath.text(upper)}"
-            )
+            previous.low <= lower && current.close > lower ->
+                ScreenerSignal(
+                    id,
+                    name,
+                    SignalDirection.BULLISH,
+                    "Lower band bounce: low ${SignalMath.text(previous.low)} <= ${SignalMath.text(lower)}",
+                )
+            previous.high >= upper && current.close < upper ->
+                ScreenerSignal(
+                    id,
+                    name,
+                    SignalDirection.BEARISH,
+                    "Upper band rejection: high ${SignalMath.text(previous.high)} >= ${SignalMath.text(upper)}",
+                )
             else -> ScreenerSignal(id, name, SignalDirection.NEUTRAL, "Bands ${SignalMath.text(lower)} – ${SignalMath.text(upper)}")
         }
     }
@@ -265,5 +286,8 @@ object TechnicalScreeners {
         }
     }
 
-    private fun neutral(id: String, name: String) = ScreenerSignal(id, name, SignalDirection.NEUTRAL, "Insufficient history")
+    private fun neutral(
+        id: String,
+        name: String,
+    ) = ScreenerSignal(id, name, SignalDirection.NEUTRAL, "Insufficient history")
 }

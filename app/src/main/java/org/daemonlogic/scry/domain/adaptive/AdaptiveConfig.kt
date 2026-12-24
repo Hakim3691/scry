@@ -12,7 +12,6 @@ package org.daemonlogic.scry.domain.adaptive
  * Spec Ref: v1.1.0 adaptive architecture
  */
 object AdaptiveConfig {
-
     // ---- AI Decision Engine / two-stage meta-labeling -----------------------
     /** Base probability that a proposed direction must clear to act. */
     const val ACT_THRESHOLD: Double = 0.70
@@ -70,8 +69,10 @@ object AdaptiveConfig {
     // ---- Active-coin news ticker (v1.1.3) -----------------------------------
     /** Notional in USD above which one aggTrade prints as a whale. */
     const val WHALE_TRADE_USD_THRESHOLD: Double = 250_000.0
+
     /** Number of headlines shown on the header ticker. */
     const val NEWS_TICKER_MAX_ITEMS: Int = 5
+
     /** How often the ticker refreshes while the screen is visible. */
     const val NEWS_TICKER_REFRESH_MS: Long = 60_000L
 

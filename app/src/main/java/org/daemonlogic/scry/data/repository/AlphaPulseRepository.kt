@@ -1,6 +1,14 @@
 package org.daemonlogic.scry.data.repository
 
 import android.util.Log
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.AppDatabase
 import org.daemonlogic.scry.data.db.DecisionRecordEntity
 import org.daemonlogic.scry.data.db.EnsembleWeightsEntity
@@ -11,22 +19,11 @@ import org.daemonlogic.scry.data.db.ScreenedCoinEntity
 import org.daemonlogic.scry.data.db.ScreenedUniverseStateEntity
 import org.daemonlogic.scry.data.db.toLedgerRow
 import org.daemonlogic.scry.data.db.toSignal
+import org.daemonlogic.scry.data.local.CandleEntity
 import org.daemonlogic.scry.data.model.*
-import org.daemonlogic.scry.domain.quality.MicrostructureGuard
-import org.daemonlogic.scry.domain.ml.KronosProvider
-import org.daemonlogic.scry.domain.decision.Needle3Engine
-import org.daemonlogic.scry.domain.decision.Needle3EngineStatus
-import org.daemonlogic.scry.domain.quant.DepthSnapshot
-import org.daemonlogic.scry.domain.quant.DepthTier
-import org.daemonlogic.scry.domain.quant.LiquidityPainPathResult
-import org.daemonlogic.scry.domain.quant.MarkovRegimeResult
-import org.daemonlogic.scry.domain.quant.ConfluenceAlphaResult
-import org.daemonlogic.scry.domain.quant.ModelState
-import org.daemonlogic.scry.domain.agent.MarketStateAgent
-import org.daemonlogic.scry.domain.agent.MarketStateInput
-import org.daemonlogic.scry.domain.catalogue.TradeIdea
-import org.daemonlogic.scry.domain.presentation.ForecastAvailabilityPolicy
-import org.daemonlogic.scry.domain.presentation.PainPathPrior
+import org.daemonlogic.scry.data.network.BinanceWebSocketManager
+import org.daemonlogic.scry.data.network.CycleNetworkBudget
+import org.daemonlogic.scry.data.network.ResilientBinanceClient
 import org.daemonlogic.scry.domain.adaptive.AdaptiveConfig
 import org.daemonlogic.scry.domain.adaptive.AdaptiveDecisionEngine
 import org.daemonlogic.scry.domain.adaptive.AdaptiveRuntime
@@ -37,10 +34,12 @@ import org.daemonlogic.scry.domain.adaptive.LiquidityExecutionEngine
 import org.daemonlogic.scry.domain.adaptive.MarketRegimeEngine
 import org.daemonlogic.scry.domain.adaptive.MarketRegimeState
 import org.daemonlogic.scry.domain.adaptive.MetaFeatures
-import org.daemonlogic.scry.domain.adaptive.ModelHealth
 import org.daemonlogic.scry.domain.adaptive.ModelHealthTelemetry
 import org.daemonlogic.scry.domain.adaptive.NewsCatalystEngine
 import org.daemonlogic.scry.domain.adaptive.SourceType
+import org.daemonlogic.scry.domain.agent.MarketStateAgent
+import org.daemonlogic.scry.domain.agent.MarketStateInput
+import org.daemonlogic.scry.domain.catalogue.TradeIdea
 import org.daemonlogic.scry.domain.decision.CoinCalibrationOrchestrator
 import org.daemonlogic.scry.domain.decision.DecisionReport
 import org.daemonlogic.scry.domain.decision.DecisionRouter
@@ -48,64 +47,65 @@ import org.daemonlogic.scry.domain.decision.DecisionSource
 import org.daemonlogic.scry.domain.decision.DecisionState
 import org.daemonlogic.scry.domain.decision.DeterministicDecisionRouter
 import org.daemonlogic.scry.domain.decision.Needle3DecisionRouter
+import org.daemonlogic.scry.domain.decision.Needle3Engine
+import org.daemonlogic.scry.domain.decision.Needle3EngineStatus
 import org.daemonlogic.scry.domain.decision.decisionInputsFor
 import org.daemonlogic.scry.domain.ensemble.CoinCalibrationPipeline
 import org.daemonlogic.scry.domain.ensemble.CoinCalibrationReport
 import org.daemonlogic.scry.domain.ensemble.EnsembleCalibration
 import org.daemonlogic.scry.domain.ensemble.EnsembleWeighting
 import org.daemonlogic.scry.domain.ensemble.HorizonForecaster
+import org.daemonlogic.scry.domain.ml.CandlestickPatternEngine
+import org.daemonlogic.scry.domain.ml.KronosProvider
+import org.daemonlogic.scry.domain.ml.TsfmInput
+import org.daemonlogic.scry.domain.ml.onnx.OnnxChronosEngine
 import org.daemonlogic.scry.domain.ml.onnx.OnnxTsfmForecaster
 import org.daemonlogic.scry.domain.ml.onnx.TsfmForecast
 import org.daemonlogic.scry.domain.ml.onnx.TsfmForecaster
-import org.daemonlogic.scry.data.network.BinanceWebSocketManager
-import org.daemonlogic.scry.data.network.CycleNetworkBudget
-import org.daemonlogic.scry.data.network.ResilientBinanceClient
-import org.daemonlogic.scry.domain.quant.KlineData
-import org.daemonlogic.scry.domain.screener.ActiveUniverse
-import org.daemonlogic.scry.domain.screener.DailyFilterSnapshot
-import org.daemonlogic.scry.domain.screener.ScreeningLegs
-import org.daemonlogic.scry.domain.screener.ScreenedUniverseFilter
-import org.daemonlogic.scry.domain.screener.ScreenedUniverseRefresh
-import org.daemonlogic.scry.domain.screener.ScreenedUniverseRevalidation
-import org.daemonlogic.scry.domain.screener.ScreenedUniverseSnapshot
-import org.daemonlogic.scry.domain.screener.UniverseFunnel
-import org.daemonlogic.scry.domain.screener.ScreenedUniverseRetention
-import org.daemonlogic.scry.domain.screener.UniverseRefreshOutcome
-import org.daemonlogic.scry.domain.quant.PredictionStateMachine
-import org.daemonlogic.scry.domain.quant.TapeMetrics
-import org.daemonlogic.scry.domain.quant.TapePrint
-import org.daemonlogic.scry.domain.quant.TradeTapeAnalyzer
-import org.daemonlogic.scry.domain.quant.QuantMath
-import org.daemonlogic.scry.domain.ml.CandlestickPatternEngine
-import org.daemonlogic.scry.domain.ml.TsfmInput
-import org.daemonlogic.scry.domain.quant.QuantNarrativeAgent
 import org.daemonlogic.scry.domain.pattern.PatternCandle
 import org.daemonlogic.scry.domain.pattern.PatternForecastEvidence
-import org.daemonlogic.scry.domain.pattern.PatternSkipAudit
 import org.daemonlogic.scry.domain.pattern.PatternHorizon
 import org.daemonlogic.scry.domain.pattern.PatternLedgerEngine
 import org.daemonlogic.scry.domain.pattern.PatternLedgerEntry
-import org.daemonlogic.scry.domain.pattern.PatternSgdModel
 import org.daemonlogic.scry.domain.pattern.PatternSequence
+import org.daemonlogic.scry.domain.pattern.PatternSgdModel
+import org.daemonlogic.scry.domain.pattern.PatternSkipAudit
 import org.daemonlogic.scry.domain.pattern.PatternStage
+import org.daemonlogic.scry.domain.pattern.PatternTaxonomy
 import org.daemonlogic.scry.domain.pattern.PatternTrajectory
+import org.daemonlogic.scry.domain.presentation.ForecastAvailabilityPolicy
+import org.daemonlogic.scry.domain.presentation.PainPathPrior
+import org.daemonlogic.scry.domain.quality.MicrostructureGuard
+import org.daemonlogic.scry.domain.quant.ConfluenceAlphaResult
+import org.daemonlogic.scry.domain.quant.DepthSnapshot
+import org.daemonlogic.scry.domain.quant.KlineData
+import org.daemonlogic.scry.domain.quant.LiquidityPainPathResult
+import org.daemonlogic.scry.domain.quant.MarkovRegimeResult
+import org.daemonlogic.scry.domain.quant.ModelState
+import org.daemonlogic.scry.domain.quant.PredictionStateMachine
+import org.daemonlogic.scry.domain.quant.QuantMath
+import org.daemonlogic.scry.domain.quant.QuantNarrativeAgent
+import org.daemonlogic.scry.domain.quant.TapeMetrics
+import org.daemonlogic.scry.domain.quant.TapePrint
+import org.daemonlogic.scry.domain.quant.TradeTapeAnalyzer
+import org.daemonlogic.scry.domain.screener.ActiveUniverse
+import org.daemonlogic.scry.domain.screener.DailyFilterSnapshot
+import org.daemonlogic.scry.domain.screener.ScreenedUniverseFilter
+import org.daemonlogic.scry.domain.screener.ScreenedUniverseRefresh
+import org.daemonlogic.scry.domain.screener.ScreenedUniverseRetention
+import org.daemonlogic.scry.domain.screener.ScreenedUniverseRevalidation
+import org.daemonlogic.scry.domain.screener.ScreenedUniverseSnapshot
+import org.daemonlogic.scry.domain.screener.ScreeningLegs
+import org.daemonlogic.scry.domain.screener.UniverseFunnel
+import org.daemonlogic.scry.domain.screener.UniverseRefreshOutcome
 import org.daemonlogic.scry.domain.strategy.QuantStrategyEngine
 import org.daemonlogic.scry.domain.strategy.ScreenerSignal
 import org.daemonlogic.scry.domain.strategy.SignalDirection
+import org.daemonlogic.scry.domain.strategy.StrategyCandle
 import org.daemonlogic.scry.domain.strategy.StrategyOutcome
 import org.daemonlogic.scry.domain.strategy.StrategyOutcomeGrader
-import org.daemonlogic.scry.domain.strategy.StrategyCandle
 import org.daemonlogic.scry.domain.strategy.StrategySignal
 import org.daemonlogic.scry.domain.strategy.TechnicalScreeners
-import org.daemonlogic.scry.domain.pattern.PatternTaxonomy
-import org.daemonlogic.scry.core.Formatters
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
-import androidx.room.withTransaction
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -208,13 +208,18 @@ class AlphaPulseRepository(
     private val newsModelReadyProvider: () -> Boolean = {
         runCatching {
             ModelDownloadStore.isReady(NewsCatalystEngine.MODEL_ID) &&
-                ModelDownloadStore.installedFile(NewsCatalystEngine.MODEL_ID)
+                ModelDownloadStore
+                    .installedFile(NewsCatalystEngine.MODEL_ID)
                     ?.let { it.isFile && it.length() > 0 } == true
         }.getOrDefault(false)
-    }
+    },
 ) {
     /** One horizon's cached bars, refreshed at most once per bar (§73). */
-    private data class CachedPatternSeries(val fetchedAt: Long, val candles: List<PatternCandle>, val fetchLatencyMs: Long)
+    private data class CachedPatternSeries(
+        val fetchedAt: Long,
+        val candles: List<PatternCandle>,
+        val fetchLatencyMs: Long,
+    )
 
     private val patternSeriesCache = HashMap<String, CachedPatternSeries>()
 
@@ -229,7 +234,7 @@ class AlphaPulseRepository(
     private data class CachedStrategySeries(
         val symbol: String,
         val fetchedAt: Long,
-        val candles: List<StrategyCandle>
+        val candles: List<StrategyCandle>,
     )
 
     @Volatile
@@ -246,9 +251,15 @@ class AlphaPulseRepository(
     private val heatmapThrottle =
         FetchThrottle<Pair<Double, Double>>(CycleNetworkBudget.HEATMAP_TTL_MS)
 
+    /** Room-backed cache for per-horizon Binance klines (Scry PRD - Room klines cache). */
+    private val klinesCache: KlinesCache = KlinesCache(database.candleDao())
+
+    /** Fail-closed on-device Chronos-3 engine (Scry PRD - OnnxChronosEngine). */
+    private val chronosEngine: OnnxChronosEngine = OnnxChronosEngine()
+
     val allPredictionsFlow: Flow<List<PredictionEntity>> = database.predictionDao().getAllPredictionsFlow()
-    fun getPredictionsBySymbolFlow(symbol: String): Flow<List<PredictionEntity>> =
-        database.predictionDao().getPredictionsBySymbolFlow(symbol)
+
+    fun getPredictionsBySymbolFlow(symbol: String): Flow<List<PredictionEntity>> = database.predictionDao().getPredictionsBySymbolFlow(symbol)
 
     /**
      * The newest recorded §29 verdicts for one symbol, newest first.
@@ -258,13 +269,11 @@ class AlphaPulseRepository(
      */
     fun getDecisionHistoryFlow(
         symbol: String,
-        limit: Int = DECISION_HISTORY_LIMIT
-    ): Flow<List<DecisionRecordEntity>> =
-        database.decisionRecordDao().getDecisionHistoryFlow(symbol, limit)
+        limit: Int = DECISION_HISTORY_LIMIT,
+    ): Flow<List<DecisionRecordEntity>> = database.decisionRecordDao().getDecisionHistoryFlow(symbol, limit)
 
     /** Open/close ONNX sessions to match the models currently mounted in the dock. */
-    suspend fun syncMountedTsfmModels(modelIds: List<String>) =
-        tsfmForecaster.syncMountedModels(EnsembleWeighting.mountedExtraIds(modelIds))
+    suspend fun syncMountedTsfmModels(modelIds: List<String>) = tsfmForecaster.syncMountedModels(EnsembleWeighting.mountedExtraIds(modelIds))
 
     /**
      * Calibrate the ensemble for one asset over the last 30 days (§20).
@@ -286,36 +295,38 @@ class AlphaPulseRepository(
     suspend fun calibrateCoin(
         symbol: String,
         extraModels: Collection<String> = ModelDownloadStore.readyModelIds(),
-        windowDays: Int = EnsembleCalibration.WINDOW_DAYS
-    ): CoinCalibrationReport? = withContext(Dispatchers.IO) {
-        val normalised = symbol.trim().uppercase(Locale.US)
-        if (normalised.isBlank()) return@withContext null
+        windowDays: Int = EnsembleCalibration.WINDOW_DAYS,
+    ): CoinCalibrationReport? =
+        withContext(Dispatchers.IO) {
+            val normalised = symbol.trim().uppercase(Locale.US)
+            if (normalised.isBlank()) return@withContext null
 
-        val plan = calibrationOrchestrator.plan(normalised, extraModels, windowDays)
-        if (plan.modelIds.isEmpty() || plan.horizons.isEmpty()) return@withContext null
+            val plan = calibrationOrchestrator.plan(normalised, extraModels, windowDays)
+            if (plan.modelIds.isEmpty() || plan.horizons.isEmpty()) return@withContext null
 
-        val candles = plan.horizons.associate { horizon ->
-            horizon.id to fetchCalibrationCandles(normalised, horizon.interval, windowDays)
+            val candles =
+                plan.horizons.associate { horizon ->
+                    horizon.id to fetchCalibrationCandles(normalised, horizon.interval, windowDays)
+                }
+            if (candles.values.all { it.isEmpty() }) return@withContext null
+
+            val report =
+                CoinCalibrationPipeline(
+                    forecaster =
+                        HorizonForecaster { modelId, closes, steps ->
+                            forecastCloseAhead(modelId, closes, steps)
+                        },
+                ).run(plan, candles)
+
+            persistCalibration(report)
+            report
         }
-        if (candles.values.all { it.isEmpty() }) return@withContext null
-
-        val report = CoinCalibrationPipeline(
-            forecaster = HorizonForecaster { modelId, closes, steps ->
-                forecastCloseAhead(modelId, closes, steps)
-            }
-        ).run(plan, candles)
-
-        persistCalibration(report)
-        report
-    }
 
     /** The saved 30-day weights for one asset, one row per horizon. */
-    suspend fun persistedCalibration(symbol: String): List<EnsembleWeightsEntity> =
-        database.ensembleWeightsDao().getForSymbol(symbol.trim().uppercase(Locale.US))
+    suspend fun persistedCalibration(symbol: String): List<EnsembleWeightsEntity> = database.ensembleWeightsDao().getForSymbol(symbol.trim().uppercase(Locale.US))
 
     /** Live view of the saved calibration, so a recalibration reaches the screen. */
-    fun calibrationFlow(symbol: String): Flow<List<EnsembleWeightsEntity>> =
-        database.ensembleWeightsDao().getForSymbolFlow(symbol.trim().uppercase(Locale.US))
+    fun calibrationFlow(symbol: String): Flow<List<EnsembleWeightsEntity>> = database.ensembleWeightsDao().getForSymbolFlow(symbol.trim().uppercase(Locale.US))
 
     /**
      * One next-close prediction from a mounted TSFM, for the calibration loop.
@@ -327,23 +338,26 @@ class AlphaPulseRepository(
     private suspend fun forecastCloseAhead(
         modelId: String,
         closes: DoubleArray,
-        steps: Int
+        steps: Int,
     ): Double? {
         if (closes.size < MIN_TSFM_HISTORY) return null
         val last = closes.last()
         val previous = closes[closes.size - 2]
-        val input = TsfmInput(
-            timestamp = System.currentTimeMillis(),
-            open = previous,
-            high = max(previous, last),
-            low = min(previous, last),
-            close = last,
-            logReturn = if (previous > 0.0) ln(last / previous) else 0.0,
-            regime = "Calibration",
-            horizon = "Calibration"
-        )
-        return tsfmForecaster.forecast(modelId, input, closes, steps)
-            ?.median?.lastOrNull()
+        val input =
+            TsfmInput(
+                timestamp = System.currentTimeMillis(),
+                open = previous,
+                high = max(previous, last),
+                low = min(previous, last),
+                close = last,
+                logReturn = if (previous > 0.0) ln(last / previous) else 0.0,
+                regime = "Calibration",
+                horizon = "Calibration",
+            )
+        return tsfmForecaster
+            .forecast(modelId, input, closes, steps)
+            ?.median
+            ?.lastOrNull()
             ?.takeIf { it.isFinite() && it > 0.0 }
     }
 
@@ -356,23 +370,25 @@ class AlphaPulseRepository(
     private suspend fun fetchCalibrationCandles(
         symbol: String,
         interval: String,
-        windowDays: Int
+        windowDays: Int,
     ): List<KlineData> {
         val windowStart = System.currentTimeMillis() - windowDays * DAY_MS
         val collected = sortedMapOf<Long, KlineData>()
         var endTime: Long? = null
 
         for (page in 0 until CALIBRATION_MAX_PAGES) {
-            val path = buildString {
-                append("/fapi/v1/klines?symbol=$symbol&interval=$interval")
-                append("&limit=$CALIBRATION_PAGE_SIZE")
-                endTime?.let { append("&endTime=$it") }
-            }
-            val rows = try {
-                client.getJsonArray(path)
-            } catch (_: Exception) {
-                break
-            }
+            val path =
+                buildString {
+                    append("/fapi/v1/klines?symbol=$symbol&interval=$interval")
+                    append("&limit=$CALIBRATION_PAGE_SIZE")
+                    endTime?.let { append("&endTime=$it") }
+                }
+            val rows =
+                try {
+                    client.getJsonArray(path)
+                } catch (_: Exception) {
+                    break
+                }
             if (rows.length() == 0) break
 
             var oldest = Long.MAX_VALUE
@@ -380,16 +396,17 @@ class AlphaPulseRepository(
                 val k = rows.getJSONArray(i)
                 val openTime = k.getLong(0)
                 oldest = min(oldest, openTime)
-                collected[openTime] = KlineData(
-                    openTime = openTime,
-                    open = k.getDouble(1),
-                    high = k.getDouble(2),
-                    low = k.getDouble(3),
-                    close = k.getDouble(4),
-                    volume = k.getDouble(5),
-                    quoteVolume = k.getDouble(7),
-                    takerBuyQuoteVolume = k.getDouble(10)
-                )
+                collected[openTime] =
+                    KlineData(
+                        openTime = openTime,
+                        open = k.getDouble(1),
+                        high = k.getDouble(2),
+                        low = k.getDouble(3),
+                        close = k.getDouble(4),
+                        volume = k.getDouble(5),
+                        quoteVolume = k.getDouble(7),
+                        takerBuyQuoteVolume = k.getDouble(10),
+                    )
             }
 
             if (oldest <= windowStart || rows.length() < CALIBRATION_PAGE_SIZE) break
@@ -402,21 +419,22 @@ class AlphaPulseRepository(
     /** Replace this asset's saved rows with the run's result, one row per horizon. */
     private suspend fun persistCalibration(report: CoinCalibrationReport) {
         if (report.horizons.isEmpty()) return
-        val rows = report.horizons.map { horizon ->
-            EnsembleWeightsEntity(
-                compositeKey = "${report.symbol}#${horizon.horizonId}",
-                symbol = report.symbol,
-                horizonId = horizon.horizonId,
-                weightK = horizon.weights.weightK,
-                weightP = horizon.weights.weightP,
-                weightAlpha = horizon.weights.weightAlpha,
-                weight4 = horizon.weights.weight4,
-                weight5 = horizon.weights.weight5,
-                weight6 = horizon.weights.weight6,
-                lastUpdated = report.generatedAt,
-                modelVersion = horizon.scores.joinToString(",") { it.modelId }
-            )
-        }
+        val rows =
+            report.horizons.map { horizon ->
+                EnsembleWeightsEntity(
+                    compositeKey = "${report.symbol}#${horizon.horizonId}",
+                    symbol = report.symbol,
+                    horizonId = horizon.horizonId,
+                    weightK = horizon.weights.weightK,
+                    weightP = horizon.weights.weightP,
+                    weightAlpha = horizon.weights.weightAlpha,
+                    weight4 = horizon.weights.weight4,
+                    weight5 = horizon.weights.weight5,
+                    weight6 = horizon.weights.weight6,
+                    lastUpdated = report.generatedAt,
+                    modelVersion = horizon.scores.joinToString(",") { it.modelId },
+                )
+            }
         database.ensembleWeightsDao().upsertAll(rows)
     }
 
@@ -449,13 +467,14 @@ class AlphaPulseRepository(
     /** Supplies the regime conviction the router's snapshot needs. */
     private val marketStateAgent = MarketStateAgent()
 
-    val HORIZONS = listOf(
-        HorizonConfig("1m", "1 Minute", 1, 60 * 1000L, "Tri-Factor"),
-        HorizonConfig("5m", "5 Minutes", 5, 5 * 60 * 1000L, "Tri-Factor"),
-        HorizonConfig("15m", "15 Minutes", 15, 15 * 60 * 1000L, "Tri-Factor"),
-        HorizonConfig("30m", "30 Minutes", 30, 30 * 60 * 1000L, "Tri-Factor"),
-        HorizonConfig("1h", "1 Hour", 60, 60 * 60 * 1000L, "Tri-Factor")
-    )
+    val HORIZONS =
+        listOf(
+            HorizonConfig("1m", "1 Minute", 1, 60 * 1000L, "Tri-Factor"),
+            HorizonConfig("5m", "5 Minutes", 5, 5 * 60 * 1000L, "Tri-Factor"),
+            HorizonConfig("15m", "15 Minutes", 15, 15 * 60 * 1000L, "Tri-Factor"),
+            HorizonConfig("30m", "30 Minutes", 30, 30 * 60 * 1000L, "Tri-Factor"),
+            HorizonConfig("1h", "1 Hour", 60, 60 * 60 * 1000L, "Tri-Factor"),
+        )
 
     /**
      * The day snapshot the §65 gate reads, built from one Binance kline row.
@@ -474,36 +493,37 @@ class AlphaPulseRepository(
             openPrice = getDouble(1),
             closePrice = getDouble(4),
             highPrice = getDouble(2),
-            lowPrice = getDouble(3)
+            lowPrice = getDouble(3),
         )
     }
 
     /** The cached row as the UI-facing model, so both readers cannot drift apart. */
-    private fun ScreenedCoinEntity.toScreenedCoin(): ScreenedCoin = ScreenedCoin(
-        symbol = symbol,
-        lastPrice = lastPrice,
-        highPrice = highPrice,
-        lowPrice = lowPrice,
-        openPrice = openPrice,
-        volume = volume,
-        realTakerBuyRatio = realTakerBuyRatio,
-        displacement = displacement,
-        exactOI = exactOI,
-        volToOiRatio = volToOiRatio,
-        priceChangePercent = priceChangePercent,
-        calmarRatio = calmarRatio,
-        sharpeRatio = sharpeRatio,
-        annualizedVol = annualizedVol,
-        maxDrawdown = maxDrawdown,
-        daysPassedAll = daysPassedAll,
-        passedTodayAll = passedTodayAll,
-        passed10DRule = passed10DRule,
-        filter1 = FilterBadgeData(filter1Passed, filter1Val),
-        filter2 = FilterBadgeData(filter2Passed, filter2Val),
-        filter3 = FilterBadgeData(filter3Passed, filter3Val),
-        filter4 = FilterBadgeData(filter4Passed, filter4Val),
-        firstAdmittedAtMillis = firstAdmittedAtMillis
-    )
+    private fun ScreenedCoinEntity.toScreenedCoin(): ScreenedCoin =
+        ScreenedCoin(
+            symbol = symbol,
+            lastPrice = lastPrice,
+            highPrice = highPrice,
+            lowPrice = lowPrice,
+            openPrice = openPrice,
+            volume = volume,
+            realTakerBuyRatio = realTakerBuyRatio,
+            displacement = displacement,
+            exactOI = exactOI,
+            volToOiRatio = volToOiRatio,
+            priceChangePercent = priceChangePercent,
+            calmarRatio = calmarRatio,
+            sharpeRatio = sharpeRatio,
+            annualizedVol = annualizedVol,
+            maxDrawdown = maxDrawdown,
+            daysPassedAll = daysPassedAll,
+            passedTodayAll = passedTodayAll,
+            passed10DRule = passed10DRule,
+            filter1 = FilterBadgeData(filter1Passed, filter1Val),
+            filter2 = FilterBadgeData(filter2Passed, filter2Val),
+            filter3 = FilterBadgeData(filter3Passed, filter3Val),
+            filter4 = FilterBadgeData(filter4Passed, filter4Val),
+            firstAdmittedAtMillis = firstAdmittedAtMillis,
+        )
 
     /**
      * The live open interest in quote terms, or 0.0 when no venue answered.
@@ -512,19 +532,27 @@ class AlphaPulseRepository(
      * is the honest outcome. Substituting a small placeholder made every coin pass that
      * leg on an open interest the app had invented.
      */
-    private suspend fun liveOpenInterestQuote(symbol: String, lastPrice: Double): Double {
+    private suspend fun liveOpenInterestQuote(
+        symbol: String,
+        lastPrice: Double,
+    ): Double {
         try {
             val live = client.getJsonObject("/fapi/v1/openInterest?symbol=$symbol")
             val contracts = live.optDouble("openInterest", 0.0)
             if (contracts > 0.0) return contracts * lastPrice
-        } catch (_: Exception) { }
+        } catch (_: Exception) {
+        }
         // CoinGlass is no longer a required dependency; Binance public REST is primary.
         // Crypto Jargon shadow is consulted only when Binance degrades (see PublicDerivativesDataSource).
         return 0.0
     }
 
     /** The historical open interest of the session at [dayIndex], in quote terms. */
-    private fun historicalOiQuote(oiData: List<Double>, dayIndex: Int, lastIndex: Int): Double {
+    private fun historicalOiQuote(
+        oiData: List<Double>,
+        dayIndex: Int,
+        lastIndex: Int,
+    ): Double {
         if (oiData.isEmpty()) return 0.0
         val oiDayIndex = oiData.size - 1 - (lastIndex - dayIndex)
         return if (oiDayIndex in 0 until oiData.size) oiData[oiDayIndex] else 0.0
@@ -540,7 +568,7 @@ class AlphaPulseRepository(
         val coin: ScreenedCoin?,
         val legs: ScreeningLegs?,
         val verifiedByPersistence: Boolean,
-        val openInterestUnread: Boolean
+        val openInterestUnread: Boolean,
     )
 
     /**
@@ -552,31 +580,34 @@ class AlphaPulseRepository(
      * is the cached one. It also carries the [UniverseFunnel] for the run, so a universe
      * that shrank says which leg rejected the pairs.
      */
+
     /**
      * The venue's full active USDT-perpetual universe (C-17 / SHOW ALL), before the
      * institutional quant screen. Used when the screen is bypassed and when a cached
      * screened universe is resumed without re-running the scan.
      */
-    suspend fun loadActiveUniverse(): List<ScreenedCoin> = withContext(Dispatchers.IO) {
-        val tickers = parseTickerRows(fetchTickerArray())
-        ActiveUniverse.fromTickers(tickers, fetchTradingStatuses())
-    }
+    suspend fun loadActiveUniverse(): List<ScreenedCoin> =
+        withContext(Dispatchers.IO) {
+            val tickers = parseTickerRows(fetchTickerArray())
+            ActiveUniverse.fromTickers(tickers, fetchTradingStatuses())
+        }
 
     /**
      * The 24h ticker array, trying futures first and the spot mirror second. Kept in one
      * place so the active-universe load and the screen cannot disagree about the venue.
      */
-    private suspend fun fetchTickerArray(): JSONArray = try {
-        client.getJsonArray("/fapi/v1/ticker/24hr")
-    } catch (e: Exception) {
-        Log.e("Repository", "Failed to fetch fapi 24hr tickers: ${e.message}, falling back to spot mirror")
+    private suspend fun fetchTickerArray(): JSONArray =
         try {
-            client.getJsonArray("/api/v3/ticker/24hr")
-        } catch (e2: Exception) {
-            Log.e("Repository", "Failed to fetch spot 24hr tickers: ${e2.message}")
-            JSONArray()
+            client.getJsonArray("/fapi/v1/ticker/24hr")
+        } catch (e: Exception) {
+            Log.e("Repository", "Failed to fetch fapi 24hr tickers: ${e.message}, falling back to spot mirror")
+            try {
+                client.getJsonArray("/api/v3/ticker/24hr")
+            } catch (e2: Exception) {
+                Log.e("Repository", "Failed to fetch spot 24hr tickers: ${e2.message}")
+                JSONArray()
+            }
         }
-    }
 
     private fun parseTickerRows(arr: JSONArray): List<ActiveUniverse.Ticker> {
         val rows = ArrayList<ActiveUniverse.Ticker>(arr.length())
@@ -592,8 +623,8 @@ class AlphaPulseRepository(
                     lowPrice = t.optDouble("lowPrice", 0.0),
                     openPrice = t.optDouble("openPrice", 0.0),
                     quoteVolume = t.optDouble("quoteVolume", 0.0),
-                    priceChangePercent = t.optDouble("priceChangePercent", 0.0)
-                )
+                    priceChangePercent = t.optDouble("priceChangePercent", 0.0),
+                ),
             )
         }
         return rows
@@ -604,345 +635,382 @@ class AlphaPulseRepository(
      * unavailable so the active-universe gate can fall back to the ticker alone; when
      * present, only `TRADING` USDT perpetuals remain active.
      */
-    private suspend fun fetchTradingStatuses(): Map<String, String>? = try {
-        val root = client.getJsonObject("/fapi/v1/exchangeInfo")
-        val symbols = root.optJSONArray("symbols") ?: return null
-        val statuses = LinkedHashMap<String, String>()
-        for (i in 0 until symbols.length()) {
-            val row = symbols.optJSONObject(i) ?: continue
-            val symbol = row.optString("symbol")
-            if (!symbol.endsWith("USDT")) continue
-            val contractType = row.optString("contractType")
-            if (contractType.isNotEmpty() && contractType != "PERPETUAL") continue
-            val status = row.optString("status")
-            if (status.isNotEmpty()) statuses[symbol] = status
+    private suspend fun fetchTradingStatuses(): Map<String, String>? =
+        try {
+            val root = client.getJsonObject("/fapi/v1/exchangeInfo")
+            val symbols = root.optJSONArray("symbols") ?: return null
+            val statuses = LinkedHashMap<String, String>()
+            for (i in 0 until symbols.length()) {
+                val row = symbols.optJSONObject(i) ?: continue
+                val symbol = row.optString("symbol")
+                if (!symbol.endsWith("USDT")) continue
+                val contractType = row.optString("contractType")
+                if (contractType.isNotEmpty() && contractType != "PERPETUAL") continue
+                val status = row.optString("status")
+                if (status.isNotEmpty()) statuses[symbol] = status
+            }
+            statuses.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
         }
-        statuses.takeIf { it.isNotEmpty() }
-    } catch (_: Exception) {
-        null
-    }
 
     suspend fun runInstitutionalScreening(
-        onProgressUpdate: (stepTitle: String, subtitle: String, progress: Float) -> Unit
-    ): ScreenedUniverseRefresh = withContext(Dispatchers.IO) {
-        onProgressUpdate("Step 1: Institutional 4-Filter Screen", "Retrieving global live ticker universe...", 0.05f)
+        onProgressUpdate: (stepTitle: String, subtitle: String, progress: Float) -> Unit,
+    ): ScreenedUniverseRefresh =
+        withContext(Dispatchers.IO) {
+            onProgressUpdate("Step 1: Institutional 4-Filter Screen", "Retrieving global live ticker universe...", 0.05f)
 
-        val tickerRows = parseTickerRows(fetchTickerArray())
-        val tradingStatuses = fetchTradingStatuses()
-        val activeTickers = ActiveUniverse.eligible(tickerRows, tradingStatuses)
-        val activeUniverse = ActiveUniverse.fromTickers(tickerRows, tradingStatuses)
-        val activePairs = activeTickers.map {
-            mapOf(
-                "symbol" to it.symbol,
-                "lastPrice" to it.lastPrice,
-                "highPrice" to it.highPrice,
-                "lowPrice" to it.lowPrice,
-                "openPrice" to it.openPrice,
-                "quoteVolume" to it.quoteVolume,
-                "priceChangePercent" to it.priceChangePercent
-            )
-        }
-
-        onProgressUpdate("Step 1: Institutional 4-Filter Screen", "Screening active universe across ${activePairs.size} pairs...", 0.08f)
-
-        val step1PassedCoins = mutableListOf<ScreenedCoin>()
-        val batches = activePairs.chunked(15)
-        // §65 / C-37: one survivor count per leg, so a universe that shrank says which
-        // leg rejected the pairs instead of only that it shrank.
-        var funnel = UniverseFunnel(pairsRead = activePairs.size)
-
-        for ((bIdx, batch) in batches.withIndex()) {
-            val batchResults: List<ScreeningAttempt> = batch.map { coin ->
-                async {
-                    val sym = coin["symbol"] as String
-                    val lastP = coin["lastPrice"] as Double
-                    val highP = coin["highPrice"] as Double
-                    val lowP = coin["lowPrice"] as Double
-                    val openP = coin["openPrice"] as Double
-                    val changePct = coin["priceChangePercent"] as Double
-                    // The ticker's quoteVolume is a rolling 24 hours, unlike the daily
-                    // kline of the day still forming (see `todayFromKline`).
-                    val rollingVolume = coin["quoteVolume"] as Double
-
-                    try {
-                        val klinesArr = client.getJsonArray("/fapi/v1/klines?symbol=$sym&interval=1d&limit=10")
-                        if (klinesArr.length() > 0) {
-                            val oiData = client.fetchHistoricalOi(sym, 10)
-                            val liveOiQuote = liveOpenInterestQuote(sym, lastP)
-                            val lastIndex = klinesArr.length() - 1
-
-                            // The sessions before today, as the snapshot type the pinned
-                            // §65 gate reads.
-                            val history = (0 until lastIndex).map { i ->
-                                klinesArr.getJSONArray(i).toFilterSnapshot(
-                                    historicalOiQuote(oiData, dayIndex = i, lastIndex = lastIndex)
-                                )
-                            }
-                            // Today's candle, but with a comparable volume: dividing a
-                            // quarter of a day by live open interest rejected coins for
-                            // the hour the screen happened to run.
-                            val today = ScreenedUniverseFilter.todayFromKline(
-                                klinesArr.getJSONArray(lastIndex).toFilterSnapshot(liveOiQuote),
-                                rollingVolume
-                            )
-
-                            // The gate is the shared one: six of the last ten sessions when
-                            // today fails, and never a fabricated open interest.
-                            val assessment = ScreenedUniverseFilter.assess(today, history)
-
-                            ScreeningAttempt(
-                                coin = if (assessment.verified) {
-                                    val historicalWon = assessment.verifiedByPersistence
-                                    val daysPassedAll = assessment.historicalPassDays +
-                                        if (assessment.todayPasses) 1 else 0
-                                    ScreenedCoin(
-                                        symbol = sym,
-                                        lastPrice = lastP,
-                                        highPrice = highP,
-                                        lowPrice = lowP,
-                                        openPrice = openP,
-                                        volume = today.quoteVolume24hUsdt,
-                                        realTakerBuyRatio = today.takerBuyRatio * 100.0,
-                                        displacement = today.convictionDisplacement,
-                                        exactOI = liveOiQuote,
-                                        volToOiRatio = today.volumeToOiVelocity,
-                                        priceChangePercent = changePct,
-                                        calmarRatio = 0.0,
-                                        sharpeRatio = 0.0,
-                                        annualizedVol = 0.0,
-                                        maxDrawdown = 0.0,
-                                        daysPassedAll = daysPassedAll,
-                                        passedTodayAll = assessment.todayPasses,
-                                        passed10DRule = historicalWon,
-                                        filter1 = FilterBadgeData(true, if (historicalWon) "Hist ($daysPassedAll/10)" else "$${(today.quoteVolume24hUsdt / 1000000).toInt()}M Vol"),
-                                        filter2 = FilterBadgeData(true, if (historicalWon) "10D Rule" else "${String.format(Locale.US, "%.1f", today.takerBuyRatio * 100.0)}%"),
-                                        filter3 = FilterBadgeData(true, if (historicalWon) "10D Rule" else "${String.format(Locale.US, "%.2f", today.volumeToOiVelocity)}x"),
-                                        filter4 = FilterBadgeData(true, if (historicalWon) "10D Rule" else "${String.format(Locale.US, "%.1f", today.convictionDisplacement * 100)}% Ext")
-                                    )
-                                } else null,
-                                legs = ScreenedUniverseFilter.legs(today),
-                                verifiedByPersistence = assessment.verifiedByPersistence,
-                                openInterestUnread = liveOiQuote <= 0.0
-                            )
-                        } else ScreeningAttempt(null, null, false, false)
-                    } catch (e: Exception) {
-                        ScreeningAttempt(null, null, false, false)
-                    }
-                }
-            }.awaitAll()
-
-            step1PassedCoins.addAll(batchResults.mapNotNull { it.coin })
-            funnel = funnel.copy(
-                volumeLeg = funnel.volumeLeg + batchResults.count { it.legs?.survivedThrough(0) == true },
-                takerLeg = funnel.takerLeg + batchResults.count { it.legs?.survivedThrough(1) == true },
-                velocityLeg = funnel.velocityLeg + batchResults.count { it.legs?.survivedThrough(2) == true },
-                displacementLeg = funnel.displacementLeg + batchResults.count { it.legs?.survivedThrough(3) == true },
-                admittedToday = funnel.admittedToday +
-                    batchResults.count { it.coin != null && !it.verifiedByPersistence },
-                admittedByPersistence = funnel.admittedByPersistence +
-                    batchResults.count { it.coin != null && it.verifiedByPersistence },
-                openInterestUnread = funnel.openInterestUnread +
-                    batchResults.count { it.openInterestUnread }
-            )
-            val processedCount = min(activePairs.size, (bIdx + 1) * 15)
-            val prog = 0.08f + ((bIdx + 1).toFloat() / batches.size) * 0.52f
-            onProgressUpdate(
-                "Step 1: Institutional 4-Filter Screen",
-                "Screened $processedCount/${activePairs.size} pairs " +
-                    "(${step1PassedCoins.size} verified · ${funnel.summary()})...",
-                prog
-            )
-        }
-
-        // STEP 2: 1-Year Calmar Ratio Filter (Batches of 15)
-        onProgressUpdate("Step 2: 1-Year Calmar Filter", "Analyzing 365-day series on ${step1PassedCoins.size} candidates...", 0.65f)
-
-        val step2PassedCoins = mutableListOf<Pair<ScreenedCoin, List<Double>>>()
-        val step2Batches = step1PassedCoins.chunked(15)
-
-        for ((bIdx, batch) in step2Batches.withIndex()) {
-            val batchResults = batch.map { coin ->
-                async {
-                    try {
-                        val dailyArr = client.getJsonArray("/fapi/v1/klines?symbol=${coin.symbol}&interval=1d&limit=365")
-                        if (dailyArr.length() >= 20) {
-                            val closes = mutableListOf<Double>()
-                            for (i in 0 until dailyArr.length()) {
-                                closes.add(dailyArr.getJSONArray(i).getDouble(4))
-                            }
-                            val n = closes.size
-                            val totalReturn = (closes.last() - closes.first()) / closes.first()
-                            val annualizedReturn = totalReturn * (365.0 / n)
-
-                            var peak = closes.first()
-                            var maxDd = 0.0001
-                            for (price in closes) {
-                                if (price > peak) peak = price
-                                val dd = (peak - price) / peak
-                                if (dd > maxDd) maxDd = dd
-                            }
-
-                            val calmar = annualizedReturn / maxDd
-                            if (calmar > 0.0) {
-                                Pair(
-                                    coin.copy(calmarRatio = calmar, maxDrawdown = maxDd),
-                                    closes
-                                )
-                            } else null
-                        } else null
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-            }.awaitAll()
-
-            step2PassedCoins.addAll(batchResults.filterNotNull())
-            val prog = 0.65f + ((bIdx + 1).toFloat() / step2Batches.size.coerceAtLeast(1)) * 0.20f
-            onProgressUpdate("Step 2: 1-Year Calmar Filter", "Evaluated Calmar ratio for ${step2PassedCoins.size} coins...", prog)
-        }
-
-        // STEP 3: 1-Year Sharpe Filter (Dynamic Rf from Perpetual Funding Rate)
-        val dynamicRf = try {
-            client.fetchFundingRate("BTCUSDT")
-        } catch (_: Exception) { 0.04 }
-        val rfPercentStr = String.format(Locale.US, "%.2f%%", dynamicRf * 100.0)
-        onProgressUpdate("Step 3: 1-Year Sharpe Filter", "Ranking risk-adjusted Sharpe performance (Rf = $rfPercentStr)...", 0.88f)
-
-        val finalRankedCoins = mutableListOf<ScreenedCoin>()
-        for ((coin, closes) in step2PassedCoins) {
-            val dailyReturns = mutableListOf<Double>()
-            for (i in 1 until closes.size) {
-                dailyReturns.add((closes[i] - closes[i - 1]) / closes[i - 1])
-            }
-            if (dailyReturns.size > 2) {
-                val mean = dailyReturns.average()
-                val variance = dailyReturns.map { (it - mean).pow(2) }.sum() / (dailyReturns.size - 1)
-                val dailyStd = sqrt(variance)
-                val annVol = dailyStd * sqrt(365.0)
-
-                // True Sharpe from the realized daily-return series (mean/σ scaled to,
-                // annualized, Rf from perpetual funding) — NOT derived from Calmar, which
-                // made Sharpe a linear rescale of Calmar rather than an independent metric.
-                val dailyRf = dynamicRf / 365.0
-                val sharpe = if (dailyStd > 0) ((mean - dailyRf) / dailyStd) * sqrt(365.0) else 0.0
-
-                if (sharpe > 0.0) {
-                    finalRankedCoins.add(
-                        coin.copy(
-                            sharpeRatio = sharpe,
-                            annualizedVol = annVol
-                        )
+            val tickerRows = parseTickerRows(fetchTickerArray())
+            val tradingStatuses = fetchTradingStatuses()
+            val activeTickers = ActiveUniverse.eligible(tickerRows, tradingStatuses)
+            val activeUniverse = ActiveUniverse.fromTickers(tickerRows, tradingStatuses)
+            val activePairs =
+                activeTickers.map {
+                    mapOf(
+                        "symbol" to it.symbol,
+                        "lastPrice" to it.lastPrice,
+                        "highPrice" to it.highPrice,
+                        "lowPrice" to it.lowPrice,
+                        "openPrice" to it.openPrice,
+                        "quoteVolume" to it.quoteVolume,
+                        "priceChangePercent" to it.priceChangePercent,
                     )
                 }
-            }
-        }
 
-        finalRankedCoins.sortByDescending { it.sharpeRatio }
+            onProgressUpdate("Step 1: Institutional 4-Filter Screen", "Screening active universe across ${activePairs.size} pairs...", 0.08f)
 
-        // Automatically generate and save 4-tab universe CSV audit file (strict 5-decimal formatting)
-        try {
-            val csv4Tab = generate4TabUniverseCsv(activePairs, step1PassedCoins, step2PassedCoins, finalRankedCoins)
-            cacheDir?.let { dir ->
-                val auditFile = File(dir, "AlphaPulse_Filtered_Universe.csv")
-                auditFile.writeText(csv4Tab)
-                val timestampedFile = File(dir, "AlphaPulse_Filtered_Universe_${System.currentTimeMillis()}.csv")
-                timestampedFile.writeText(csv4Tab)
-                Log.d("AlphaPulseRepository", "Auto-saved 4-tab universe CSV to ${auditFile.absolutePath}")
-            }
-        } catch (e: Exception) {
-            Log.d("AlphaPulseRepository", "Error saving 4-tab universe CSV: ${e.message}")
-        }
+            val step1PassedCoins = mutableListOf<ScreenedCoin>()
+            val batches = activePairs.chunked(15)
+            // §65 / C-37: one survivor count per leg, so a universe that shrank says which
+            // leg rejected the pairs instead of only that it shrank.
+            var funnel = UniverseFunnel(pairsRead = activePairs.size)
 
-        onProgressUpdate("Institutional Screening Completed", "Universe ready with ${finalRankedCoins.size} verified assets", 1.0f)
+            for ((bIdx, batch) in batches.withIndex()) {
+                val batchResults: List<ScreeningAttempt> =
+                    batch
+                        .map { coin ->
+                            async {
+                                val sym = coin["symbol"] as String
+                                val lastP = coin["lastPrice"] as Double
+                                val highP = coin["highPrice"] as Double
+                                val lowP = coin["lowPrice"] as Double
+                                val openP = coin["openPrice"] as Double
+                                val changePct = coin["priceChangePercent"] as Double
+                                // The ticker's quoteVolume is a rolling 24 hours, unlike the daily
+                                // kline of the day still forming (see `todayFromKline`).
+                                val rollingVolume = coin["quoteVolume"] as Double
 
-        // Cache in Room. C-99: the first-admission instant is carried forward from the
-        // previous cache, so re-admitting a coin never restarts its ten-day hold.
-        val nowMs = System.currentTimeMillis()
-        val previous = loadCachedScreenedUniverse()
-        val previousCoins = previous?.coins.orEmpty()
-        val entities = finalRankedCoins.mapIndexed { rank, c ->
-            ScreenedCoinEntity(
-                symbol = c.symbol,
-                lastPrice = c.lastPrice,
-                highPrice = c.highPrice,
-                lowPrice = c.lowPrice,
-                openPrice = c.openPrice,
-                volume = c.volume,
-                realTakerBuyRatio = c.realTakerBuyRatio,
-                displacement = c.displacement,
-                exactOI = c.exactOI,
-                volToOiRatio = c.volToOiRatio,
-                priceChangePercent = c.priceChangePercent,
-                calmarRatio = c.calmarRatio,
-                sharpeRatio = c.sharpeRatio,
-                annualizedVol = c.annualizedVol,
-                maxDrawdown = c.maxDrawdown,
-                daysPassedAll = c.daysPassedAll,
-                passedTodayAll = c.passedTodayAll,
-                passed10DRule = c.passed10DRule,
-                filter1Passed = c.filter1.passed,
-                filter1Val = c.filter1.valueStr,
-                filter2Passed = c.filter2.passed,
-                filter2Val = c.filter2.valueStr,
-                filter3Passed = c.filter3.passed,
-                filter3Val = c.filter3.valueStr,
-                filter4Passed = c.filter4.passed,
-                filter4Val = c.filter4.valueStr,
-                rank = rank + 1,
-                firstAdmittedAtMillis = ScreenedUniverseRetention.admittedAt(
-                    previousCoins, c.symbol, nowMs
+                                try {
+                                    val klinesArr = client.getJsonArray("/fapi/v1/klines?symbol=$sym&interval=1d&limit=10")
+                                    if (klinesArr.length() > 0) {
+                                        val oiData = client.fetchHistoricalOi(sym, 10)
+                                        val liveOiQuote = liveOpenInterestQuote(sym, lastP)
+                                        val lastIndex = klinesArr.length() - 1
+
+                                        // The sessions before today, as the snapshot type the pinned
+                                        // §65 gate reads.
+                                        val history =
+                                            (0 until lastIndex).map { i ->
+                                                klinesArr.getJSONArray(i).toFilterSnapshot(
+                                                    historicalOiQuote(oiData, dayIndex = i, lastIndex = lastIndex),
+                                                )
+                                            }
+                                        // Today's candle, but with a comparable volume: dividing a
+                                        // quarter of a day by live open interest rejected coins for
+                                        // the hour the screen happened to run.
+                                        val today =
+                                            ScreenedUniverseFilter.todayFromKline(
+                                                klinesArr.getJSONArray(lastIndex).toFilterSnapshot(liveOiQuote),
+                                                rollingVolume,
+                                            )
+
+                                        // The gate is the shared one: six of the last ten sessions when
+                                        // today fails, and never a fabricated open interest.
+                                        val assessment = ScreenedUniverseFilter.assess(today, history)
+
+                                        ScreeningAttempt(
+                                            coin =
+                                                if (assessment.verified) {
+                                                    val historicalWon = assessment.verifiedByPersistence
+                                                    val daysPassedAll =
+                                                        assessment.historicalPassDays +
+                                                            if (assessment.todayPasses) 1 else 0
+                                                    ScreenedCoin(
+                                                        symbol = sym,
+                                                        lastPrice = lastP,
+                                                        highPrice = highP,
+                                                        lowPrice = lowP,
+                                                        openPrice = openP,
+                                                        volume = today.quoteVolume24hUsdt,
+                                                        realTakerBuyRatio = today.takerBuyRatio * 100.0,
+                                                        displacement = today.convictionDisplacement,
+                                                        exactOI = liveOiQuote,
+                                                        volToOiRatio = today.volumeToOiVelocity,
+                                                        priceChangePercent = changePct,
+                                                        calmarRatio = 0.0,
+                                                        sharpeRatio = 0.0,
+                                                        annualizedVol = 0.0,
+                                                        maxDrawdown = 0.0,
+                                                        daysPassedAll = daysPassedAll,
+                                                        passedTodayAll = assessment.todayPasses,
+                                                        passed10DRule = historicalWon,
+                                                        filter1 = FilterBadgeData(true, if (historicalWon) "Hist ($daysPassedAll/10)" else "$${(today.quoteVolume24hUsdt / 1000000).toInt()}M Vol"),
+                                                        filter2 = FilterBadgeData(true, if (historicalWon) "10D Rule" else "${String.format(Locale.US, "%.1f", today.takerBuyRatio * 100.0)}%"),
+                                                        filter3 = FilterBadgeData(true, if (historicalWon) "10D Rule" else "${String.format(Locale.US, "%.2f", today.volumeToOiVelocity)}x"),
+                                                        filter4 = FilterBadgeData(true, if (historicalWon) "10D Rule" else "${String.format(Locale.US, "%.1f", today.convictionDisplacement * 100)}% Ext"),
+                                                    )
+                                                } else {
+                                                    null
+                                                },
+                                            legs = ScreenedUniverseFilter.legs(today),
+                                            verifiedByPersistence = assessment.verifiedByPersistence,
+                                            openInterestUnread = liveOiQuote <= 0.0,
+                                        )
+                                    } else {
+                                        ScreeningAttempt(null, null, false, false)
+                                    }
+                                } catch (e: Exception) {
+                                    ScreeningAttempt(null, null, false, false)
+                                }
+                            }
+                        }.awaitAll()
+
+                step1PassedCoins.addAll(batchResults.mapNotNull { it.coin })
+                funnel =
+                    funnel.copy(
+                        volumeLeg = funnel.volumeLeg + batchResults.count { it.legs?.survivedThrough(0) == true },
+                        takerLeg = funnel.takerLeg + batchResults.count { it.legs?.survivedThrough(1) == true },
+                        velocityLeg = funnel.velocityLeg + batchResults.count { it.legs?.survivedThrough(2) == true },
+                        displacementLeg = funnel.displacementLeg + batchResults.count { it.legs?.survivedThrough(3) == true },
+                        admittedToday =
+                            funnel.admittedToday +
+                                batchResults.count { it.coin != null && !it.verifiedByPersistence },
+                        admittedByPersistence =
+                            funnel.admittedByPersistence +
+                                batchResults.count { it.coin != null && it.verifiedByPersistence },
+                        openInterestUnread =
+                            funnel.openInterestUnread +
+                                batchResults.count { it.openInterestUnread },
+                    )
+                val processedCount = min(activePairs.size, (bIdx + 1) * 15)
+                val prog = 0.08f + ((bIdx + 1).toFloat() / batches.size) * 0.52f
+                onProgressUpdate(
+                    "Step 1: Institutional 4-Filter Screen",
+                    "Screened $processedCount/${activePairs.size} pairs " +
+                        "(${step1PassedCoins.size} verified · ${funnel.summary()})...",
+                    prog,
                 )
-            )
-        }
-        // C-37: the run describes itself, so a failed refresh can be recognised as one.
-        val run = ScreenedUniverseSnapshot(
-            coins = finalRankedCoins,
-            fetchedAtMillis = nowMs,
-            screenedPairs = activePairs.size,
-            admittedPairs = finalRankedCoins.size
-        )
-        val refresh = ScreenedUniverseRevalidation.decide(previous, run)
-            .copy(funnel = funnel, activeCoins = activeUniverse)
-
-        var carriedCoins: List<ScreenedCoin> = emptyList()
-        if (refresh.outcome == UniverseRefreshOutcome.REFRESHED) {
-            // C-99: a coin inside its ten-day hold keeps its row even when this run
-            // rejected it, so one failed pair-level leg cannot delete a coin the
-            // operator saw minutes earlier.
-            carriedCoins = ScreenedUniverseRetention.carried(previousCoins, finalRankedCoins, nowMs)
-            val carriedEntities = database.screenedCoinDao().getAllScreenedCoins()
-                .filter { entity -> carriedCoins.any { it.symbol == entity.symbol } }
-                .mapIndexed { index, entity -> entity.copy(rank = entities.size + index + 1) }
-            val state = ScreenedUniverseStateEntity(
-                fetchedAtMillis = run.fetchedAtMillis,
-                screenedPairs = run.screenedPairs,
-                admittedPairs = run.admittedPairs
-            )
-            // One transaction: the coin rows and the state that describes them can never
-            // disagree about which run they belong to.
-            database.withTransaction {
-                database.screenedCoinDao().replaceAll(entities + carriedEntities)
-                database.screenedUniverseStateDao().upsert(state)
             }
-        } else {
-            Log.d(
-                "AlphaPulseRepository",
-                "Screening produced ${finalRankedCoins.size} coins from ${activePairs.size} pairs; " +
-                    "keeping the cached universe (${refresh.outcome})"
-            )
-        }
 
-        if (carriedCoins.isEmpty()) {
-            refresh
-        } else {
-            // The served universe is the run's coins plus the ones held over, so the
-            // dropdown and the workspace show the same list the cache now holds.
-            refresh.copy(
-                snapshot = run.copy(coins = finalRankedCoins + carriedCoins),
-                activeCoins = activeUniverse
-            )
+            // STEP 2: 1-Year Calmar Ratio Filter (Batches of 15)
+            onProgressUpdate("Step 2: 1-Year Calmar Filter", "Analyzing 365-day series on ${step1PassedCoins.size} candidates...", 0.65f)
+
+            val step2PassedCoins = mutableListOf<Pair<ScreenedCoin, List<Double>>>()
+            val step2Batches = step1PassedCoins.chunked(15)
+
+            for ((bIdx, batch) in step2Batches.withIndex()) {
+                val batchResults =
+                    batch
+                        .map { coin ->
+                            async {
+                                try {
+                                    val dailyArr = client.getJsonArray("/fapi/v1/klines?symbol=${coin.symbol}&interval=1d&limit=365")
+                                    if (dailyArr.length() >= 20) {
+                                        val closes = mutableListOf<Double>()
+                                        for (i in 0 until dailyArr.length()) {
+                                            closes.add(dailyArr.getJSONArray(i).getDouble(4))
+                                        }
+                                        val n = closes.size
+                                        val totalReturn = (closes.last() - closes.first()) / closes.first()
+                                        val annualizedReturn = totalReturn * (365.0 / n)
+
+                                        var peak = closes.first()
+                                        var maxDd = 0.0001
+                                        for (price in closes) {
+                                            if (price > peak) peak = price
+                                            val dd = (peak - price) / peak
+                                            if (dd > maxDd) maxDd = dd
+                                        }
+
+                                        val calmar = annualizedReturn / maxDd
+                                        if (calmar > 0.0) {
+                                            Pair(
+                                                coin.copy(calmarRatio = calmar, maxDrawdown = maxDd),
+                                                closes,
+                                            )
+                                        } else {
+                                            null
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                        }.awaitAll()
+
+                step2PassedCoins.addAll(batchResults.filterNotNull())
+                val prog = 0.65f + ((bIdx + 1).toFloat() / step2Batches.size.coerceAtLeast(1)) * 0.20f
+                onProgressUpdate("Step 2: 1-Year Calmar Filter", "Evaluated Calmar ratio for ${step2PassedCoins.size} coins...", prog)
+            }
+
+            // STEP 3: 1-Year Sharpe Filter (Dynamic Rf from Perpetual Funding Rate)
+            val dynamicRf =
+                try {
+                    client.fetchFundingRate("BTCUSDT")
+                } catch (_: Exception) {
+                    0.04
+                }
+            val rfPercentStr = String.format(Locale.US, "%.2f%%", dynamicRf * 100.0)
+            onProgressUpdate("Step 3: 1-Year Sharpe Filter", "Ranking risk-adjusted Sharpe performance (Rf = $rfPercentStr)...", 0.88f)
+
+            val finalRankedCoins = mutableListOf<ScreenedCoin>()
+            for ((coin, closes) in step2PassedCoins) {
+                val dailyReturns = mutableListOf<Double>()
+                for (i in 1 until closes.size) {
+                    dailyReturns.add((closes[i] - closes[i - 1]) / closes[i - 1])
+                }
+                if (dailyReturns.size > 2) {
+                    val mean = dailyReturns.average()
+                    val variance = dailyReturns.map { (it - mean).pow(2) }.sum() / (dailyReturns.size - 1)
+                    val dailyStd = sqrt(variance)
+                    val annVol = dailyStd * sqrt(365.0)
+
+                    // True Sharpe from the realized daily-return series (mean/σ scaled to,
+                    // annualized, Rf from perpetual funding) — NOT derived from Calmar, which
+                    // made Sharpe a linear rescale of Calmar rather than an independent metric.
+                    val dailyRf = dynamicRf / 365.0
+                    val sharpe = if (dailyStd > 0) ((mean - dailyRf) / dailyStd) * sqrt(365.0) else 0.0
+
+                    if (sharpe > 0.0) {
+                        finalRankedCoins.add(
+                            coin.copy(
+                                sharpeRatio = sharpe,
+                                annualizedVol = annVol,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            finalRankedCoins.sortByDescending { it.sharpeRatio }
+
+            // Automatically generate and save 4-tab universe CSV audit file (strict 5-decimal formatting)
+            try {
+                val csv4Tab = generate4TabUniverseCsv(activePairs, step1PassedCoins, step2PassedCoins, finalRankedCoins)
+                cacheDir?.let { dir ->
+                    val auditFile = File(dir, "AlphaPulse_Filtered_Universe.csv")
+                    auditFile.writeText(csv4Tab)
+                    val timestampedFile = File(dir, "AlphaPulse_Filtered_Universe_${System.currentTimeMillis()}.csv")
+                    timestampedFile.writeText(csv4Tab)
+                    Log.d("AlphaPulseRepository", "Auto-saved 4-tab universe CSV to ${auditFile.absolutePath}")
+                }
+            } catch (e: Exception) {
+                Log.d("AlphaPulseRepository", "Error saving 4-tab universe CSV: ${e.message}")
+            }
+
+            onProgressUpdate("Institutional Screening Completed", "Universe ready with ${finalRankedCoins.size} verified assets", 1.0f)
+
+            // Cache in Room. C-99: the first-admission instant is carried forward from the
+            // previous cache, so re-admitting a coin never restarts its ten-day hold.
+            val nowMs = System.currentTimeMillis()
+            val previous = loadCachedScreenedUniverse()
+            val previousCoins = previous?.coins.orEmpty()
+            val entities =
+                finalRankedCoins.mapIndexed { rank, c ->
+                    ScreenedCoinEntity(
+                        symbol = c.symbol,
+                        lastPrice = c.lastPrice,
+                        highPrice = c.highPrice,
+                        lowPrice = c.lowPrice,
+                        openPrice = c.openPrice,
+                        volume = c.volume,
+                        realTakerBuyRatio = c.realTakerBuyRatio,
+                        displacement = c.displacement,
+                        exactOI = c.exactOI,
+                        volToOiRatio = c.volToOiRatio,
+                        priceChangePercent = c.priceChangePercent,
+                        calmarRatio = c.calmarRatio,
+                        sharpeRatio = c.sharpeRatio,
+                        annualizedVol = c.annualizedVol,
+                        maxDrawdown = c.maxDrawdown,
+                        daysPassedAll = c.daysPassedAll,
+                        passedTodayAll = c.passedTodayAll,
+                        passed10DRule = c.passed10DRule,
+                        filter1Passed = c.filter1.passed,
+                        filter1Val = c.filter1.valueStr,
+                        filter2Passed = c.filter2.passed,
+                        filter2Val = c.filter2.valueStr,
+                        filter3Passed = c.filter3.passed,
+                        filter3Val = c.filter3.valueStr,
+                        filter4Passed = c.filter4.passed,
+                        filter4Val = c.filter4.valueStr,
+                        rank = rank + 1,
+                        firstAdmittedAtMillis =
+                            ScreenedUniverseRetention.admittedAt(
+                                previousCoins,
+                                c.symbol,
+                                nowMs,
+                            ),
+                    )
+                }
+            // C-37: the run describes itself, so a failed refresh can be recognised as one.
+            val run =
+                ScreenedUniverseSnapshot(
+                    coins = finalRankedCoins,
+                    fetchedAtMillis = nowMs,
+                    screenedPairs = activePairs.size,
+                    admittedPairs = finalRankedCoins.size,
+                )
+            val refresh =
+                ScreenedUniverseRevalidation
+                    .decide(previous, run)
+                    .copy(funnel = funnel, activeCoins = activeUniverse)
+
+            var carriedCoins: List<ScreenedCoin> = emptyList()
+            if (refresh.outcome == UniverseRefreshOutcome.REFRESHED) {
+                // C-99: a coin inside its ten-day hold keeps its row even when this run
+                // rejected it, so one failed pair-level leg cannot delete a coin the
+                // operator saw minutes earlier.
+                carriedCoins = ScreenedUniverseRetention.carried(previousCoins, finalRankedCoins, nowMs)
+                val carriedEntities =
+                    database
+                        .screenedCoinDao()
+                        .getAllScreenedCoins()
+                        .filter { entity -> carriedCoins.any { it.symbol == entity.symbol } }
+                        .mapIndexed { index, entity -> entity.copy(rank = entities.size + index + 1) }
+                val state =
+                    ScreenedUniverseStateEntity(
+                        fetchedAtMillis = run.fetchedAtMillis,
+                        screenedPairs = run.screenedPairs,
+                        admittedPairs = run.admittedPairs,
+                    )
+                // One transaction: the coin rows and the state that describes them can never
+                // disagree about which run they belong to.
+                database.withTransaction {
+                    database.screenedCoinDao().replaceAll(entities + carriedEntities)
+                    database.screenedUniverseStateDao().upsert(state)
+                }
+            } else {
+                Log.d(
+                    "AlphaPulseRepository",
+                    "Screening produced ${finalRankedCoins.size} coins from ${activePairs.size} pairs; " +
+                        "keeping the cached universe (${refresh.outcome})",
+                )
+            }
+
+            if (carriedCoins.isEmpty()) {
+                refresh
+            } else {
+                // The served universe is the run's coins plus the ones held over, so the
+                // dropdown and the workspace show the same list the cache now holds.
+                refresh.copy(
+                    snapshot = run.copy(coins = finalRankedCoins + carriedCoins),
+                    activeCoins = activeUniverse,
+                )
+            }
         }
-    }
 
     /**
      * C-37: the cached universe with its age, or null when nothing is cached.
@@ -955,729 +1023,819 @@ class AlphaPulseRepository(
         withContext(Dispatchers.IO) {
             try {
                 val state = database.screenedUniverseStateDao().get()
-                val cached = database.screenedCoinDao().getAllScreenedCoins()
-                    .map { it.toScreenedCoin() }
+                val cached =
+                    database
+                        .screenedCoinDao()
+                        .getAllScreenedCoins()
+                        .map { it.toScreenedCoin() }
                 if (cached.isEmpty()) return@withContext null
                 ScreenedUniverseSnapshot(
                     coins = cached,
                     fetchedAtMillis = state?.fetchedAtMillis ?: 0L,
                     screenedPairs = state?.screenedPairs ?: 0,
-                    admittedPairs = state?.admittedPairs ?: cached.size
+                    admittedPairs = state?.admittedPairs ?: cached.size,
                 )
             } catch (_: Exception) {
                 null
             }
         }
 
-    suspend fun loadCachedScreenedCoins(): List<ScreenedCoin> = withContext(Dispatchers.IO) {
-        try {
-            database.screenedCoinDao().getAllScreenedCoins().map { it.toScreenedCoin() }
-        } catch (_: Exception) {
-            emptyList()
+    suspend fun loadCachedScreenedCoins(): List<ScreenedCoin> =
+        withContext(Dispatchers.IO) {
+            try {
+                database.screenedCoinDao().getAllScreenedCoins().map { it.toScreenedCoin() }
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
-    }
 
     suspend fun executeAssetEvaluation(
         symbol: String,
         modelState: ModelState,
         activeExtraModels: Collection<String> = emptyList(),
         /** v1.1.0: optional headlines for the News Catalyst Engine. */
-        newsHeadlines: List<String> = emptyList()
-    ): AssetEvaluationResult = withContext(Dispatchers.IO) {
-        restoreAdaptiveState(modelState)
-        // Reset rolling memory if asset switched
-        if (initializedWeightsForSymbol != symbol) {
-            kurtosisHistory.clear()
-            state1Returns.clear()
-            state0Returns.clear()
-            prevDepthTotal = 0.0
-            prevDepthTimestamp = 0L
-            lambdaDecay = 0.035
-            initializedWeightsForSymbol = symbol
-        }
-
-        // The cycle stamps everything it issues with one reading of the clock, so the
-        // caches, the ledger rows and the forecast windows cannot disagree.
-        val now = clock()
-
-        // Connect WebSocket depth and aggTrade streams
-        wsManager.startStreaming(symbol)
-
-        // Live 24hr ticker REST snapshot
-        var currentSpot = 0.0
-        var spotChange = 0.0
-        var high24h = 0.0
-        var low24h = 0.0
-        try {
-            val tickerObj = client.getJsonObject("/fapi/v1/ticker/24hr?symbol=$symbol")
-            currentSpot = tickerObj.getDouble("lastPrice")
-            spotChange = tickerObj.getDouble("priceChangePercent")
-            high24h = tickerObj.getDouble("highPrice")
-            low24h = tickerObj.getDouble("lowPrice")
-        } catch (_: Exception) {}
-
-        // Empirical shock (the 95th-percentile trade size) comes from the live
-        // @aggTrade stream the manager already holds. The REST `aggTrades?limit=500`
-        // call that used to run here downloaded the same tape every ten seconds for one
-        // percentile, and was then overwritten by the stream a few lines below.
-        var empiricalShock = 0.0
-
-        // Depth snapshot & Liquidity pain path
-        var depthSnapshot: DepthSnapshot? = null
-        var ltfPathData = LiquidityPainPathResult(0.0, 1.0, "L2 Proxy")
-        // §35 / C-39: the book is judged before it is quoted. Nothing here starts at a
-        // balanced 50/50 — that default read as a real reading for a coin whose depth call
-        // had failed, and it fed the regime agent, the decision router and the brief.
-        var bookReading = MicrostructureGuard.assess(emptyList(), emptyList(), 0L, now)
-
-        try {
-            // The combined stream already carries depth20@250ms. Fetching the same book
-            // over REST every cycle doubled the traffic and the live snapshot overwrote
-            // it moments later, so REST is the fallback for when no stream is up.
-            val streamedBook = wsManager.telemetryFlow.value?.takeIf {
-                it.symbol.equals(symbol, ignoreCase = true) &&
-                    it.bids.isNotEmpty() && it.asks.isNotEmpty()
-            }
-            depthSnapshot = if (streamedBook == null) client.fetchDepth(symbol, 50) else null
-            if (depthSnapshot != null) {
-                // A REST snapshot was fetched for this cycle, so `now` is its timestamp.
-                val reading = MicrostructureGuard.assess(
-                    bids = depthSnapshot.bids.map { it.price to it.quantity },
-                    asks = depthSnapshot.asks.map { it.price to it.quantity },
-                    bookTimestampMs = now,
-                    nowMs = now
-                )
-                bookReading = reading
-
-                if (reading.isUsable) {
-                    val totalDepth = reading.bidNotionalUsdt + reading.askNotionalUsdt
-
-                    // Adaptive lambda turnover
-                    if (prevDepthTotal > 0 && now > prevDepthTimestamp) {
-                        val dtMinutes = max(0.05, (now - prevDepthTimestamp) / 60000.0)
-                        val turnover = abs(totalDepth - prevDepthTotal) / prevDepthTotal
-                        val estLambda = (turnover / dtMinutes).coerceIn(0.01, 0.15)
-                        lambdaDecay = (lambdaDecay * 0.8) + (estLambda * 0.2)
-                    }
-                    prevDepthTotal = totalDepth
-                    prevDepthTimestamp = now
-
-                    ltfPathData = QuantMath.computeLiquidityPainPath(
-                        depthSnapshot.bids,
-                        depthSnapshot.asks,
-                        currentSpot,
-                        empiricalShock
-                    )
-                }
+        newsHeadlines: List<String> = emptyList(),
+    ): AssetEvaluationResult =
+        withContext(Dispatchers.IO) {
+            restoreAdaptiveState(modelState)
+            // Reset rolling memory if asset switched
+            if (initializedWeightsForSymbol != symbol) {
+                kurtosisHistory.clear()
+                state1Returns.clear()
+                state0Returns.clear()
+                prevDepthTotal = 0.0
+                prevDepthTimestamp = 0L
+                lambdaDecay = 0.035
+                initializedWeightsForSymbol = symbol
             }
 
-            // Primary route: Liquidation Heatmap API (SmartMoney public no-key endpoint).
-            // The payload spans 240 minutes and 100 price buckets, so it is reused for
-            // HEATMAP_TTL_MS instead of being downloaded on all 360 cycles of an hour.
-            val heatmapPair = heatmapThrottle.value(symbol, now) {
-                client.fetchLiquidityHeatmap(symbol, currentSpot)
-            }
-            if (heatmapPair != null) {
-                ltfPathData = LiquidityPainPathResult(heatmapPair.first, heatmapPair.second, "API")
-            }
+            // The cycle stamps everything it issues with one reading of the clock, so the
+            // caches, the ledger rows and the forecast windows cannot disagree.
+            val now = clock()
 
-            // Fallback route: local liquidation heat aggregated from the exchange @forceOrder
-            // stream (no-key, spec FR-007 §9) — keeps the tag live when the REST source is cold.
-            if (heatmapPair == null) {
-                val localLiq = wsManager.liquidationTelemetryFlow.value
-                if (localLiq != null && localLiq.symbol.equals(symbol, ignoreCase = true)) {
-                    ltfPathData = LiquidityPainPathResult(localLiq.muPath, localLiq.spreadSkew, "WS Liq")
-                }
-            }
-        } catch (_: Exception) {}
+            // Connect WebSocket depth and aggTrade streams
+            wsManager.startStreaming(symbol)
 
-        // Seamless WebSocket Telemetry Override if stream is active
-        val liveWs = wsManager.telemetryFlow.value
-        if (liveWs != null && liveWs.symbol.equals(symbol, ignoreCase = true)) {
-            if (liveWs.spotPrice > 0.0) currentSpot = liveWs.spotPrice
-            if (liveWs.bids.isNotEmpty() && liveWs.asks.isNotEmpty()) {
-                depthSnapshot = DepthSnapshot(bids = liveWs.bids, asks = liveWs.asks)
-                // The stream's book is judged by its own age, so a socket that went quiet
-                // without closing cannot keep quoting yesterday's imbalance.
-                val reading = MicrostructureGuard.assess(
-                    bids = liveWs.bids.map { it.price to it.quantity },
-                    asks = liveWs.asks.map { it.price to it.quantity },
-                    bookTimestampMs = liveWs.lastUpdateTimestamp,
-                    nowMs = now
-                )
-                bookReading = reading
-
-                if (reading.isUsable) {
-                    if (liveWs.empiricalShock > 0.0) empiricalShock = liveWs.empiricalShock
-                    lambdaDecay = liveWs.lambdaTurnover
-                    ltfPathData = QuantMath.computeLiquidityPainPath(
-                        depthSnapshot.bids,
-                        depthSnapshot.asks,
-                        currentSpot,
-                        empiricalShock
-                    )
-                }
-            }
-        }
-
-        // What the rest of the cycle is allowed to quote about the book.
-        val netImbalanceUsdt = bookReading.netImbalanceUsdt
-        val bidRatioPct: Double? = bookReading.bidRatioPct
-
-        // 40 1-minute Klines. The newest 1m bar only becomes final once a minute and the
-        // intra-minute price comes from the WebSocket, so the parsed series is reused for
-        // KLINES_TTL_MS rather than re-downloaded on every ten-second cycle.
-        val klines: List<KlineData> = klinesThrottle.value(symbol, now) {
-            val parsed = mutableListOf<KlineData>()
+            // Live 24hr ticker REST snapshot
+            var currentSpot = 0.0
+            var spotChange = 0.0
+            var high24h = 0.0
+            var low24h = 0.0
             try {
-                val klinesArr = client.getJsonArray("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=40")
-                for (i in 0 until klinesArr.length()) {
-                    val k = klinesArr.getJSONArray(i)
-                    parsed.add(
-                        KlineData(
-                            openTime = k.getLong(0),
-                            open = k.getDouble(1),
-                            high = k.getDouble(2),
-                            low = k.getDouble(3),
-                            close = k.getDouble(4),
-                            volume = k.getDouble(5),
-                            quoteVolume = k.getDouble(7),
-                            takerBuyQuoteVolume = k.getDouble(10)
+                val tickerObj = client.getJsonObject("/fapi/v1/ticker/24hr?symbol=$symbol")
+                currentSpot = tickerObj.getDouble("lastPrice")
+                spotChange = tickerObj.getDouble("priceChangePercent")
+                high24h = tickerObj.getDouble("highPrice")
+                low24h = tickerObj.getDouble("lowPrice")
+            } catch (_: Exception) {
+            }
+
+            // Empirical shock (the 95th-percentile trade size) comes from the live
+            // @aggTrade stream the manager already holds. The REST `aggTrades?limit=500`
+            // call that used to run here downloaded the same tape every ten seconds for one
+            // percentile, and was then overwritten by the stream a few lines below.
+            var empiricalShock = 0.0
+
+            // Depth snapshot & Liquidity pain path
+            var depthSnapshot: DepthSnapshot? = null
+            var ltfPathData = LiquidityPainPathResult(0.0, 1.0, "L2 Proxy")
+            // §35 / C-39: the book is judged before it is quoted. Nothing here starts at a
+            // balanced 50/50 — that default read as a real reading for a coin whose depth call
+            // had failed, and it fed the regime agent, the decision router and the brief.
+            var bookReading = MicrostructureGuard.assess(emptyList(), emptyList(), 0L, now)
+
+            try {
+                // The combined stream already carries depth20@250ms. Fetching the same book
+                // over REST every cycle doubled the traffic and the live snapshot overwrote
+                // it moments later, so REST is the fallback for when no stream is up.
+                val streamedBook =
+                    wsManager.telemetryFlow.value?.takeIf {
+                        it.symbol.equals(symbol, ignoreCase = true) &&
+                            it.bids.isNotEmpty() &&
+                            it.asks.isNotEmpty()
+                    }
+                depthSnapshot = if (streamedBook == null) client.fetchDepth(symbol, 50) else null
+                if (depthSnapshot != null) {
+                    // A REST snapshot was fetched for this cycle, so `now` is its timestamp.
+                    val reading =
+                        MicrostructureGuard.assess(
+                            bids = depthSnapshot.bids.map { it.price to it.quantity },
+                            asks = depthSnapshot.asks.map { it.price to it.quantity },
+                            bookTimestampMs = now,
+                            nowMs = now,
                         )
+                    bookReading = reading
+
+                    if (reading.isUsable) {
+                        val totalDepth = reading.bidNotionalUsdt + reading.askNotionalUsdt
+
+                        // Adaptive lambda turnover
+                        if (prevDepthTotal > 0 && now > prevDepthTimestamp) {
+                            val dtMinutes = max(0.05, (now - prevDepthTimestamp) / 60000.0)
+                            val turnover = abs(totalDepth - prevDepthTotal) / prevDepthTotal
+                            val estLambda = (turnover / dtMinutes).coerceIn(0.01, 0.15)
+                            lambdaDecay = (lambdaDecay * 0.8) + (estLambda * 0.2)
+                        }
+                        prevDepthTotal = totalDepth
+                        prevDepthTimestamp = now
+
+                        ltfPathData =
+                            QuantMath.computeLiquidityPainPath(
+                                depthSnapshot.bids,
+                                depthSnapshot.asks,
+                                currentSpot,
+                                empiricalShock,
+                            )
+                    }
+                }
+
+                // Primary route: Liquidation Heatmap API (SmartMoney public no-key endpoint).
+                // The payload spans 240 minutes and 100 price buckets, so it is reused for
+                // HEATMAP_TTL_MS instead of being downloaded on all 360 cycles of an hour.
+                val heatmapPair =
+                    heatmapThrottle.value(symbol, now) {
+                        client.fetchLiquidityHeatmap(symbol, currentSpot)
+                    }
+                if (heatmapPair != null) {
+                    ltfPathData = LiquidityPainPathResult(heatmapPair.first, heatmapPair.second, "API")
+                }
+
+                // Fallback route: local liquidation heat aggregated from the exchange @forceOrder
+                // stream (no-key, spec FR-007 §9) — keeps the tag live when the REST source is cold.
+                if (heatmapPair == null) {
+                    val localLiq = wsManager.liquidationTelemetryFlow.value
+                    if (localLiq != null && localLiq.symbol.equals(symbol, ignoreCase = true)) {
+                        ltfPathData = LiquidityPainPathResult(localLiq.muPath, localLiq.spreadSkew, "WS Liq")
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
+            // Seamless WebSocket Telemetry Override if stream is active
+            val liveWs = wsManager.telemetryFlow.value
+            if (liveWs != null && liveWs.symbol.equals(symbol, ignoreCase = true)) {
+                if (liveWs.spotPrice > 0.0) currentSpot = liveWs.spotPrice
+                if (liveWs.bids.isNotEmpty() && liveWs.asks.isNotEmpty()) {
+                    depthSnapshot = DepthSnapshot(bids = liveWs.bids, asks = liveWs.asks)
+                    // The stream's book is judged by its own age, so a socket that went quiet
+                    // without closing cannot keep quoting yesterday's imbalance.
+                    val reading =
+                        MicrostructureGuard.assess(
+                            bids = liveWs.bids.map { it.price to it.quantity },
+                            asks = liveWs.asks.map { it.price to it.quantity },
+                            bookTimestampMs = liveWs.lastUpdateTimestamp,
+                            nowMs = now,
+                        )
+                    bookReading = reading
+
+                    if (reading.isUsable) {
+                        if (liveWs.empiricalShock > 0.0) empiricalShock = liveWs.empiricalShock
+                        lambdaDecay = liveWs.lambdaTurnover
+                        ltfPathData =
+                            QuantMath.computeLiquidityPainPath(
+                                depthSnapshot.bids,
+                                depthSnapshot.asks,
+                                currentSpot,
+                                empiricalShock,
+                            )
+                    }
+                }
+            }
+
+            // What the rest of the cycle is allowed to quote about the book.
+            val netImbalanceUsdt = bookReading.netImbalanceUsdt
+            val bidRatioPct: Double? = bookReading.bidRatioPct
+
+            // 40 1-minute Klines. The newest 1m bar only becomes final once a minute and the
+            // intra-minute price comes from the WebSocket, so the parsed series is reused for
+            // KLINES_TTL_MS rather than re-downloaded on every ten-second cycle.
+            val klines: List<KlineData> =
+                klinesThrottle.value(symbol, now) {
+                    val cachedKlines = klinesCache.getKlines(symbol, "1m")
+                    if (cachedKlines.isNotEmpty() && klinesCache.isFresh(cachedKlines.last().fetchedAtMs, now, CycleNetworkBudget.KLINES_TTL_MS)) {
+                        return@value cachedKlines.map { entity ->
+                            KlineData(
+                                openTime = entity.openTimeUtcMs,
+                                open = entity.open,
+                                high = entity.high,
+                                low = entity.low,
+                                close = entity.close,
+                                volume = entity.volume,
+                                quoteVolume = entity.quoteVolume,
+                                takerBuyQuoteVolume = 0.0,
+                            )
+                        }
+                    }
+                    val parsed = mutableListOf<KlineData>()
+                    try {
+                        val klinesArr = client.getJsonArray("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=40")
+                        for (i in 0 until klinesArr.length()) {
+                            val k = klinesArr.getJSONArray(i)
+                            parsed.add(
+                                KlineData(
+                                    openTime = k.getLong(0),
+                                    open = k.getDouble(1),
+                                    high = k.getDouble(2),
+                                    low = k.getDouble(3),
+                                    close = k.getDouble(4),
+                                    volume = k.getDouble(5),
+                                    quoteVolume = k.getDouble(7),
+                                    takerBuyQuoteVolume = k.getDouble(10),
+                                ),
+                            )
+                        }
+                    } catch (_: Exception) {
+                    }
+                    if (parsed.isNotEmpty()) {
+                        val cachedEntities =
+                            parsed.map { kd ->
+                                CandleEntity(
+                                    id = "$symbol|1m|${kd.openTime}",
+                                    symbol = symbol,
+                                    interval = "1m",
+                                    openTimeUtcMs = kd.openTime,
+                                    closeTimeUtcMs = kd.openTime + 60_000L,
+                                    open = kd.open,
+                                    high = kd.high,
+                                    low = kd.low,
+                                    close = kd.close,
+                                    volume = kd.volume,
+                                    quoteVolume = kd.quoteVolume,
+                                    fetchedAtMs = now,
+                                )
+                            }
+                        klinesCache.putKlines(symbol, "1m", cachedEntities)
+                    }
+                    if (parsed.isEmpty()) null else parsed
+                } ?: emptyList()
+
+            if (klines.isNotEmpty() && currentSpot <= 0.0) {
+                currentSpot = klines.last().close
+            }
+
+            // Base Volatility
+            val logReturns = mutableListOf<Double>()
+            for (i in 1 until klines.size) {
+                logReturns.add(ln(klines[i].close / klines[i - 1].close))
+            }
+            val baseVariance = if (logReturns.isNotEmpty()) logReturns.map { it.pow(2) }.average() else 0.0001
+            val baseVol = sqrt(baseVariance)
+
+            // Initial RMSE calibration if not calibrated yet
+            if (modelState.mode == "Baseline Init" && klines.size >= 25) {
+                QuantMath.calibrateInitialWeightsFromHistory(klines, baseVol, ltfPathData.muPath, modelState)
+            }
+
+            // Audit maturing predictions in Room & Online SGD
+            auditAndSelfTrain(symbol, currentSpot, modelState)
+
+            // Microstructure & Technical indicators
+            val closes = klines.map { it.close }
+            val rsi = QuantMath.computeRSI(closes, 14)
+            val ema9 = QuantMath.computeEMA(closes, 9)
+            val ema21 = QuantMath.computeEMA(closes, 21)
+            val macdSignal = if (ema9.isNotEmpty() && ema21.isNotEmpty() && ema9.last() >= ema21.last()) "Bullish Drift" else "Bearish Drift"
+
+            val mtfMetrics = QuantMath.evaluateMarkovRegimeGARCH(logReturns, kurtosisHistory, state1Returns, state0Returns)
+            val htfMetrics = QuantMath.evaluateTemporalAttention(klines, baseVol)
+            val alphaMetrics = QuantMath.computeConfluenceAlpha(klines, currentSpot, depthSnapshot ?: DepthSnapshot(bids = emptyList(), asks = emptyList()), baseVol, mtfMetrics.regime.contains("Burst"))
+            val vp = QuantMath.computeVolumeProfileAndVWAP(klines, currentSpot, mtfMetrics.regime.contains("Burst"))
+
+            // Generate forecasts for 5 horizons with discrete horizon pain paths & candle boundary phase-locking
+            val ensembleCount = EnsembleWeighting.activeModelCount(activeExtraModels)
+            val mountedExtras = EnsembleWeighting.mountedExtraIds(activeExtraModels)
+
+            // One inference pass per mounted TSFM per evaluation cycle, shared by all
+            // five horizons. A model without a live session contributes nothing.
+            val tsfmForecasts: Map<String, TsfmForecast> =
+                if (mountedExtras.isNotEmpty() && klines.size >= MIN_TSFM_HISTORY) {
+                    val closes = klines.map { it.close }.toDoubleArray()
+                    val forecasts = mutableMapOf<String, TsfmForecast>()
+                    for ((index, modelId) in mountedExtras.withIndex()) {
+                        val tfmInput =
+                            TsfmInput(
+                                timestamp = now,
+                                open = klines.first().open,
+                                high = klines.map { it.high }.max() ?: 0.0,
+                                low = klines.map { it.low }.min() ?: 0.0,
+                                close = closes[index],
+                                volume = klines.map { it.volume }.average() ?: 0.0,
+                                logReturn = ln(klines[index + 1].close / klines[index].close),
+                                realizedVolatility = baseVol,
+                                funding = 0.0,
+                                openInterest = 0.0,
+                                oiChange = 0.0,
+                                takerBuyRatio = 0.0,
+                                vwapDistance = 0.0,
+                                pocDistance = 0.0,
+                                vahDistance = 0.0,
+                                valDistance = 0.0,
+                                l2Imbalance = 0.0,
+                                spread = 0.0,
+                                depthVelocity = 0.0,
+                                liquidationIntensity = 0.0,
+                                upperLiquidityDistance = 0.0,
+                                lowerLiquidityDistance = 0.0,
+                                regime = mtfMetrics.regime,
+                            )
+                        val forecast = tsfmForecaster.forecast(modelId, tfmInput, closes, MAX_FORECAST_MINUTES)
+                        if (forecast != null) {
+                            forecasts[modelId] = forecast
+                        }
+                    }
+                    chronosEngine.forecast(closes, MAX_FORECAST_MINUTES)
+                    forecasts
+                } else {
+                    emptyMap()
+                }
+
+            // §73 + §16: the pattern ledger scores the same mounted ensemble on this same
+            // inference pass. One network call and one model pass feed both ledgers, and a
+            // horizon with no mounted model records that instead of inventing a drift.
+            runPatternLedger(symbol, now) { horizon, stage, latencyMs ->
+                patternForecastFor(tsfmForecasts, modelState, currentSpot, horizon, stage, now, latencyMs)
+            }
+
+            val forecastTargets = mutableListOf<ForecastTarget>()
+            // Each ensemble leg per horizon, kept for the decision snapshot below.
+            val legDrifts = mutableMapOf<String, ForecastLegs>()
+            val existingPredictions = database.predictionDao().getPredictionsBySymbol(symbol)
+
+            // C-65: no usable spot means no forecast. The old cycle still ran this loop with
+            // `currentSpot = 0.0`, producing `$0.00000` targets and a `0/0` NaN delta.
+            val forecastAvailability = ForecastAvailabilityPolicy.assess(currentSpot)
+
+            for (h in HORIZONS) {
+                if (!forecastAvailability.available) break
+                val muKinematic =
+                    when {
+                        h.minutes <= 5 -> 0.0
+                        h.minutes <= 30 -> mtfMetrics.muKinematic
+                        else -> htfMetrics.muKinematic
+                    }
+
+                // Horizon-coupled liquidity pain path
+                val horizonPainResult =
+                    QuantMath.computeHorizonPainPath(
+                        horizonMinutes = h.minutes,
+                        bids = depthSnapshot?.bids ?: emptyList(),
+                        asks = depthSnapshot?.asks ?: emptyList(),
+                        currentSpot = currentSpot,
+                        empiricalShock = empiricalShock,
+                        vp = vp,
+                        klines = klines,
                     )
+
+                val muPath = horizonPainResult.muPath * exp(-lambdaDecay * (h.minutes - 1))
+                val muAlpha = alphaMetrics.muAlpha
+
+                // Mounted TSFM drift is the model's own median forecast at this horizon,
+                // converted to a per-minute log drift. With no session (or no forecast)
+                // the member contributes nothing rather than a synthetic signal.
+                val muChronos =
+                    tsfmForecasts[EnsembleWeighting.CHRONOS_ID]
+                        ?.driftPerMinute(currentSpot, h.minutes) ?: 0.0
+                val muTimesFm =
+                    tsfmForecasts[EnsembleWeighting.TIMESFM_ID]
+                        ?.driftPerMinute(currentSpot, h.minutes) ?: 0.0
+                // W6 Candlestick Engine: only contributes while the Kronos-small
+                // weights are mounted; otherwise the member stays excluded (W6 = 0).
+                val muCandlestick =
+                    if (EnsembleWeighting.KRONOS_ID in mountedExtras) {
+                        CandlestickPatternEngine.driftPerMinute(klines, baseVol)
+                    } else {
+                        0.0
+                    }
+
+                val effectiveVol =
+                    when {
+                        h.minutes <= 5 -> baseVol * modelState.volMultiplier * horizonPainResult.spreadSkew
+                        h.minutes <= 30 -> baseVol * modelState.volMultiplier * mtfMetrics.regimeVolScale
+                        else -> baseVol * modelState.volMultiplier
+                    }
+
+                val upperSpreadMultiplier = if (h.minutes > 30) htfMetrics.upperConeSkew else 1.0
+                val lowerSpreadMultiplier = if (h.minutes > 30) htfMetrics.lowerConeSkew else 1.0
+
+                val combinedDrift =
+                    (muKinematic * modelState.weightK) +
+                        (muPath * modelState.weightP) +
+                        (muAlpha * modelState.weightAlpha) +
+                        (muChronos * modelState.weight4) +
+                        (muTimesFm * modelState.weight5) +
+                        (muCandlestick * modelState.weight6) +
+                        modelState.driftBias
+
+                val dt = h.minutes.toDouble()
+
+                // §29: the two legs the router compares, as percent moves at this horizon,
+                // taken from the same components that produced the cone above.
+                val kinematicDrift =
+                    (muKinematic * modelState.weightK) +
+                        (muPath * modelState.weightP) +
+                        (muAlpha * modelState.weightAlpha)
+                val tsfmDrift =
+                    (muChronos * modelState.weight4) + (muTimesFm * modelState.weight5) +
+                        (muCandlestick * modelState.weight6)
+                legDrifts[h.id] =
+                    ForecastLegs(
+                        kinematicPct = (exp(kinematicDrift * dt) - 1.0) * 100.0,
+                        tsfmPct = (exp(tsfmDrift * dt) - 1.0) * 100.0,
+                    )
+
+                val expectedReturn = combinedDrift * dt
+                val predPrice = currentSpot * exp(expectedReturn)
+
+                // Cone width at 2.0σ (≈95.4% two-sided coverage on gaussian markets — realistic
+                // ~90% under the fat-tailed kurtosis regimes this engine flags). A fixed ±2σ cone
+                // structurally mitigates longer horizon breaches that biased LTF hit rates over MTF/HTF.
+                val coneSigmas = 2.0
+                val sigmaSpread = effectiveVol * sqrt(dt)
+                val upperPrice = currentSpot * exp(expectedReturn + (sigmaSpread * upperSpreadMultiplier * coneSigmas))
+                val lowerPrice = currentSpot * exp(expectedReturn - (sigmaSpread * lowerSpreadMultiplier * coneSigmas))
+
+                val deltaPct = ((predPrice - currentSpot) / currentSpot) * 100.0
+
+                val target =
+                    ForecastTarget(
+                        horizonId = h.id,
+                        label = h.label,
+                        minutes = h.minutes,
+                        modelType = EnsembleWeighting.modelTypeLabel(ensembleCount),
+                        predictedPrice = predPrice,
+                        upperPrice = upperPrice,
+                        lowerPrice = lowerPrice,
+                        deltaPct = deltaPct,
+                        isBullish = deltaPct >= 0.0,
+                    )
+                forecastTargets.add(target)
+
+                // Phase-locked target timestamp to candle boundary (:00.000s)
+                val targetTimestamp = ((now / 60000L) + h.minutes) * 60000L
+
+                // Throttle window = full horizon length: a new forecast is only issued once the
+                // previous one for the same horizon has settled (or expired). The previous
+                // `h.ms - 20s` overlap created simultaneous duplicate pending rows at the 40s→60s
+                // boundary and double-counted samples in the online-SGD audit.
+                val throttleWindow = h.ms
+                val hasRecentPending =
+                    existingPredictions.any {
+                        it.horizonId == h.id && !it.settled && (now - it.issuedTimestamp) < throttleWindow
+                    }
+
+                if (!hasRecentPending && currentSpot > 0.0) {
+                    // Deterministic id keyed on the phase-locked candle boundary so a re-issued
+                    // forecast within the same candle replaces (REPLACE) rather than duplicates.
+                    val modelProvider =
+                        listOf(
+                            EnsembleWeighting.CHRONOS_ID,
+                            EnsembleWeighting.TIMESFM_ID,
+                            EnsembleWeighting.KRONOS_ID,
+                        ).filter { it in mountedExtras }.joinToString("+")
+                    val newEntity =
+                        PredictionEntity(
+                            id = "$symbol-${h.id}-$targetTimestamp",
+                            symbol = symbol,
+                            horizonId = h.id,
+                            horizonLabel = h.label,
+                            modelType = EnsembleWeighting.modelTypeLabel(ensembleCount),
+                            minutes = h.minutes,
+                            issuedTimestamp = now,
+                            targetTimestamp = targetTimestamp,
+                            basePrice = currentSpot,
+                            predictedPrice = predPrice,
+                            upperBound = upperPrice,
+                            lowerBound = lowerPrice,
+                            muK = muKinematic,
+                            muP = muPath,
+                            muAlpha = muAlpha,
+                            muW4 = muChronos,
+                            muW5 = muTimesFm,
+                            muW6 = muCandlestick,
+                            modelProvider = modelProvider,
+                            settled = false,
+                        )
+                    database.predictionDao().insert(newEntity)
                 }
-            } catch (_: Exception) {}
-            if (parsed.isEmpty()) null else parsed
-        } ?: emptyList()
+            }
 
-        if (klines.isNotEmpty() && currentSpot <= 0.0) {
-            currentSpot = klines.last().close
-        }
-
-        // Base Volatility
-        val logReturns = mutableListOf<Double>()
-        for (i in 1 until klines.size) {
-            logReturns.add(ln(klines[i].close / klines[i - 1].close))
-        }
-        val baseVariance = if (logReturns.isNotEmpty()) logReturns.map { it.pow(2) }.average() else 0.0001
-        val baseVol = sqrt(baseVariance)
-
-        // Initial RMSE calibration if not calibrated yet
-        if (modelState.mode == "Baseline Init" && klines.size >= 25) {
-            QuantMath.calibrateInitialWeightsFromHistory(klines, baseVol, ltfPathData.muPath, modelState)
-        }
-
-        // Audit maturing predictions in Room & Online SGD
-        auditAndSelfTrain(symbol, currentSpot, modelState)
-
-        // Microstructure & Technical indicators
-        val closes = klines.map { it.close }
-        val rsi = QuantMath.computeRSI(closes, 14)
-        val ema9 = QuantMath.computeEMA(closes, 9)
-        val ema21 = QuantMath.computeEMA(closes, 21)
-        val macdSignal = if (ema9.isNotEmpty() && ema21.isNotEmpty() && ema9.last() >= ema21.last()) "Bullish Drift" else "Bearish Drift"
-
-        val mtfMetrics = QuantMath.evaluateMarkovRegimeGARCH(logReturns, kurtosisHistory, state1Returns, state0Returns)
-        val htfMetrics = QuantMath.evaluateTemporalAttention(klines, baseVol)
-        val alphaMetrics = QuantMath.computeConfluenceAlpha(klines, currentSpot, depthSnapshot ?: DepthSnapshot(bids = emptyList(), asks = emptyList()), baseVol, mtfMetrics.regime.contains("Burst"))
-        val vp = QuantMath.computeVolumeProfileAndVWAP(klines, currentSpot, mtfMetrics.regime.contains("Burst"))
-
-        // Generate forecasts for 5 horizons with discrete horizon pain paths & candle boundary phase-locking
-        val ensembleCount = EnsembleWeighting.activeModelCount(activeExtraModels)
-        val mountedExtras = EnsembleWeighting.mountedExtraIds(activeExtraModels)
-
-        // One inference pass per mounted TSFM per evaluation cycle, shared by all
-        // five horizons. A model without a live session contributes nothing.
-        val tsfmForecasts: Map<String, TsfmForecast> = if (mountedExtras.isNotEmpty() && klines.size >= MIN_TSFM_HISTORY) {
-            val closes = klines.map { it.close }.toDoubleArray()
-            val forecasts = mutableMapOf<String, TsfmForecast>()
-            for ((index, modelId) in mountedExtras.withIndex()) {
-                val tfmInput = TsfmInput(
-                    timestamp = now,
-                    open = klines.first().open,
-                    high = klines.map { it.high }.max() ?: 0.0,
-                    low = klines.map { it.low }.min() ?: 0.0,
-                    close = closes[index],
-                    volume = klines.map { it.volume }.average() ?: 0.0,
-                    logReturn = ln(klines[index + 1].close / klines[index].close),
-                    realizedVolatility = baseVol,
-                    funding = 0.0,
-                    openInterest = 0.0,
-                    oiChange = 0.0,
-                    takerBuyRatio = 0.0,
-                    vwapDistance = 0.0,
-                    pocDistance = 0.0,
-                    vahDistance = 0.0,
-                    valDistance = 0.0,
-                    l2Imbalance = 0.0,
-                    spread = 0.0,
-                    depthVelocity = 0.0,
-                    liquidationIntensity = 0.0,
-                    upperLiquidityDistance = 0.0,
-                    lowerLiquidityDistance = 0.0,
-                    regime = mtfMetrics.regime
+            // Generate Chart Points (historical + 5 forward horizon steps)
+            val chartPoints = mutableListOf<ChartPoint>()
+            val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
+            for (k in klines) {
+                chartPoints.add(
+                    ChartPoint(
+                        timestamp = k.openTime,
+                        timeLabel = timeFmt.format(Date(k.openTime)),
+                        open = k.open,
+                        high = k.high,
+                        low = k.low,
+                        close = k.close,
+                        volume = k.volume,
+                        realizedVolatility = 0.0,
+                        funding = 0.0,
+                        openInterest = 0.0,
+                        oiChange = 0.0,
+                        takerBuyRatio = 0.0,
+                        vwapDistance = 0.0,
+                        pocDistance = 0.0,
+                        vahDistance = 0.0,
+                        valDistance = 0.0,
+                        l2Imbalance = 0.0,
+                        spread = 0.0,
+                        depthVelocity = 0.0,
+                        liquidationIntensity = 0.0,
+                        upperLiquidityDistance = 0.0,
+                        lowerLiquidityDistance = 0.0,
+                        regime = "Unknown",
+                        horizon = null,
+                        metadata = emptyMap<String, Any>(),
+                    ),
                 )
-                val forecast = tsfmForecaster.forecast(modelId, tfmInput, closes, MAX_FORECAST_MINUTES)
-                if (forecast != null) {
-                    forecasts[modelId] = forecast
+            }
+
+            // Bridge anchor at currentSpot
+            if (chartPoints.isNotEmpty()) {
+                val last = chartPoints.last()
+                chartPoints[chartPoints.size - 1] =
+                    last.copy(
+                        open = currentSpot,
+                        high = currentSpot,
+                        low = currentSpot,
+                    )
+            }
+
+            for (target in if (forecastAvailability.available) forecastTargets else emptyList()) {
+                chartPoints.add(
+                    ChartPoint(
+                        timestamp = now,
+                        timeLabel = "+${target.minutes}m",
+                        open = currentSpot,
+                        high = target.upperPrice,
+                        low = target.lowerPrice,
+                        close = target.predictedPrice,
+                        volume = 0.0,
+                        realizedVolatility = 0.0,
+                        funding = 0.0,
+                        openInterest = 0.0,
+                        oiChange = 0.0,
+                        takerBuyRatio = 0.0,
+                        vwapDistance = 0.0,
+                        pocDistance = 0.0,
+                        vahDistance = 0.0,
+                        valDistance = 0.0,
+                        l2Imbalance = 0.0,
+                        spread = 0.0,
+                        depthVelocity = 0.0,
+                        liquidationIntensity = 0.0,
+                        upperLiquidityDistance = 0.0,
+                        lowerLiquidityDistance = 0.0,
+                        regime = "Unknown",
+                        horizon = target.label,
+                        metadata = emptyMap<String, Any>(),
+                    ),
+                )
+            }
+
+            // Quantitative narrative executive brief
+            val settledForSymbol = existingPredictions.filter { it.settled }
+            val coneHitRate =
+                if (settledForSymbol.isNotEmpty()) {
+                    (settledForSymbol.count { it.inCone == true }.toDouble() / settledForSymbol.size) * 100.0
+                } else {
+                    null
                 }
-            }
-            forecasts
-        } else {
-            emptyMap()
-        }
 
-        // §73 + §16: the pattern ledger scores the same mounted ensemble on this same
-        // inference pass. One network call and one model pass feed both ledgers, and a
-        // horizon with no mounted model records that instead of inventing a drift.
-        runPatternLedger(symbol, now) { horizon, stage, latencyMs ->
-            patternForecastFor(tsfmForecasts, modelState, currentSpot, horizon, stage, now, latencyMs)
-        }
+            val executiveBrief =
+                QuantNarrativeAgent.generateExecutiveBrief(
+                    symbol = symbol,
+                    spotPrice = currentSpot,
+                    modelState = modelState,
+                    regime = mtfMetrics.regime,
+                    kurtosis = mtfMetrics.kurtosis,
+                    kurtosisCutoff = mtfMetrics.cutoff,
+                    netImbalanceUsdt = netImbalanceUsdt,
+                    bidRatioPct = bidRatioPct,
+                    vwap = alphaMetrics.vwap,
+                    poc = alphaMetrics.poc,
+                    vah = alphaMetrics.vah,
+                    valPrice = alphaMetrics.valPrice,
+                    rotationRuleTriggered = alphaMetrics.rotationRuleTriggered,
+                    rotationTarget = alphaMetrics.rotationTarget,
+                    rsi = rsi,
+                    macdSignal = macdSignal,
+                    coneHitRatePct = coneHitRate,
+                )
 
-        val forecastTargets = mutableListOf<ForecastTarget>()
-        // Each ensemble leg per horizon, kept for the decision snapshot below.
-        val legDrifts = mutableMapOf<String, ForecastLegs>()
-        val existingPredictions = database.predictionDao().getPredictionsBySymbol(symbol)
+            // §29: the verdict the dashboard shows, from the snapshot just evaluated.
+            // The reason travels with the state, so a route can be attributed to Needle 3
+            // or to the deterministic rules that back it up.
+            val recentlySettled =
+                existingPredictions.filter {
+                    it.settled && (now - it.targetTimestamp) in 0..DECISION_RECENT_WINDOW_MS
+                }
+            val regimeConfidence =
+                marketStateAgent
+                    .execute(
+                        MarketStateInput(
+                            symbol = symbol,
+                            priceData = mapOf("priceChangePercent" to spotChange),
+                            orderBookSnapshot =
+                                bidRatioPct
+                                    ?.let { mapOf("bidRatio" to it.coerceIn(0.0, 100.0) / 100.0) }
+                                    ?: emptyMap(),
+                        ),
+                    )?.regimeConfidence ?: 0.5
 
-        // C-65: no usable spot means no forecast. The old cycle still ran this loop with
-        // `currentSpot = 0.0`, producing `$0.00000` targets and a `0/0` NaN delta.
-        val forecastAvailability = ForecastAvailabilityPolicy.assess(currentSpot)
+            // D7: the catalogue is queried, not hardcoded. The active Markov regime picks
+            // which setups Needle 3 is allowed to consider for this snapshot.
+            val catalogueCandidates = catalogueCandidatesFor(mtfMetrics.regime)
 
-        for (h in HORIZONS) {
-            if (!forecastAvailability.available) break
-            val muKinematic = when {
-                h.minutes <= 5 -> 0.0
-                h.minutes <= 30 -> mtfMetrics.muKinematic
-                else -> htfMetrics.muKinematic
-            }
-
-            // Horizon-coupled liquidity pain path
-            val horizonPainResult = QuantMath.computeHorizonPainPath(
-                horizonMinutes = h.minutes,
-                bids = depthSnapshot?.bids ?: emptyList(),
-                asks = depthSnapshot?.asks ?: emptyList(),
-                currentSpot = currentSpot,
-                empiricalShock = empiricalShock,
-                vp = vp,
-                klines = klines
+            val decisionInputs =
+                decisionInputsFor(
+                    kinematicPct = legDrifts[DECISION_REFERENCE_HORIZON]?.kinematicPct ?: 0.0,
+                    tsfmPct = legDrifts[DECISION_REFERENCE_HORIZON]?.tsfmPct ?: 0.0,
+                    bidRatioPct = bidRatioPct,
+                    confluenceConfidence = alphaMetrics.confidence,
+                    regimeConfidence = regimeConfidence,
+                    coneBreaches = recentlySettled.count { it.inCone == false },
+                    recentErrorPct =
+                        recentlySettled
+                            .mapNotNull { item -> item.errorPct?.let { abs(it) } }
+                            .average()
+                            .let { if (it.isNaN()) 0.0 else it },
+                    dataAvailable = currentSpot > 0.0 && klines.isNotEmpty(),
+                    catalogueCandidates = catalogueCandidates.map { it.name },
+                )
+            // v1.1.0 adaptive layer: Market Regime Engine over rolling log returns,
+            // Liquidity Execution Engine over the L2 book, and the optional News
+            // Catalyst Engine (graceful Not Downloaded -> neutral 0.0, no veto).
+            val regimeReturns =
+                regimeEngine
+                    .logReturnsFrom(klines.map { it.close })
+                    .takeLast(AdaptiveConfig.REGIME_LOOKBACK_BARS)
+            val regimeState =
+                if (regimeReturns.isNotEmpty()) {
+                    regimeEngine.fit(regimeReturns)
+                } else {
+                    regimeEngine.current
+                }
+            // v1.1.3: expose the live adaptive objects to the midnight training worker so
+            // its shadow pass can hot-swap them without touching a cold copy.
+            AdaptiveRuntime.registerLive(
+                modelState = modelState,
+                regime = regimeEngine,
+                metaLabeler = metaLabeler,
+                stateFile = cacheDir?.let { File(it, AdaptiveStateStore.FILE_NAME) },
+                logReturns = regimeReturns,
             )
+            val liquidity =
+                LiquidityExecutionEngine.assess(
+                    bids = depthSnapshot?.bids ?: emptyList(),
+                    asks = depthSnapshot?.asks ?: emptyList(),
+                )
+            val newsModelReady = newsModelReadyProvider()
+            val news = NewsCatalystEngine.evaluate(newsHeadlines, modelReady = newsModelReady)
 
-            val muPath = horizonPainResult.muPath * exp(-lambdaDecay * (h.minutes - 1))
-            val muAlpha = alphaMetrics.muAlpha
-
-            // Mounted TSFM drift is the model's own median forecast at this horizon,
-            // converted to a per-minute log drift. With no session (or no forecast)
-            // the member contributes nothing rather than a synthetic signal.
-            val muChronos = tsfmForecasts[EnsembleWeighting.CHRONOS_ID]
-                ?.driftPerMinute(currentSpot, h.minutes) ?: 0.0
-            val muTimesFm = tsfmForecasts[EnsembleWeighting.TIMESFM_ID]
-                ?.driftPerMinute(currentSpot, h.minutes) ?: 0.0
-            // W6 Candlestick Engine: only contributes while the Kronos-small
-            // weights are mounted; otherwise the member stays excluded (W6 = 0).
-            val muCandlestick = if (EnsembleWeighting.KRONOS_ID in mountedExtras) {
-                CandlestickPatternEngine.driftPerMinute(klines, baseVol)
+            val proposal =
+                DecisionProposal(
+                    state = decisionRouter.router(decisionInputs),
+                    confidence = decisionRouter.decisionConfidence,
+                    reason = decisionRouter.lastReason,
+                    source = decisionRouter.decisionSource,
+                )
+            val fallbackRouter = DeterministicDecisionRouter()
+            val fallbackProposal =
+                DecisionProposal(
+                    state = fallbackRouter.router(decisionInputs),
+                    confidence = fallbackRouter.decisionConfidence,
+                    reason = fallbackRouter.lastReason,
+                    source = DecisionSource.DETERMINISTIC,
+                )
+            val metaFeatures =
+                MetaFeatures(
+                    needleActionSign = AdaptiveDecisionEngine.signOf(proposal.state),
+                    needleRawConf = proposal.confidence.coerceIn(0.0, 1.0),
+                    ensembleAlignment = (1.0 - decisionInputs.modelDisagreement).coerceIn(0.0, 1.0),
+                    coneWidthPct = (1.0 - alphaMetrics.confidence).coerceIn(0.0, 1.0),
+                    lobPain = ltfPathData.spreadSkew.coerceIn(0.0, 1.0),
+                    dispersion = decisionInputs.modelDisagreement.coerceIn(0.0, 1.0),
+                    microPressureScore = liquidity.pressureScore,
+                    newsSentiment = news.sentiment,
+                    isTrending = if (regimeState == MarketRegimeState.TRENDING) 1.0 else 0.0,
+                    isChop = if (regimeState == MarketRegimeState.HIGH_VOL_CHOP) 1.0 else 0.0,
+                )
+            val adaptive =
+                AdaptiveDecisionEngine.evaluate(
+                    proposal = proposal,
+                    features = metaFeatures,
+                    metaLabeler = metaLabeler,
+                    regime = regimeState,
+                    newsVeto = news.macroRiskVeto,
+                    executionMode = liquidity.executionMode,
+                    fallback = fallbackProposal,
+                )
+            val decision =
+                DecisionReport(
+                    state = adaptive.state,
+                    confidence = adaptive.confidence,
+                    reason = adaptive.reason,
+                    source = adaptive.source,
+                    newsVeto = adaptive.newsVeto,
+                    regimeState = adaptive.regimeState,
+                    executionMode = adaptive.executionMode,
+                    regimeFitted = regimeEngine.isReady,
+                )
+            reportModelHealth(
+                adaptiveSource = adaptive.source,
+                tsfmForecasts = tsfmForecasts,
+                regimeState = regimeEngine,
+                newsModelReady = newsModelReady,
+                executionMode = adaptive.executionMode,
+            )
+            // Remember the features of a directional call so the meta-labeler can
+            // learn from the realized move when that prediction settles.
+            if (AdaptiveDecisionEngine.isDirectional(adaptive.state)) {
+                lastMetaFeatures = metaFeatures
+                lastMetaSignal = adaptive.state
             } else {
-                0.0
+                lastMetaFeatures = null
+                lastMetaSignal = null
             }
 
-            val effectiveVol = when {
-                h.minutes <= 5 -> baseVol * modelState.volMultiplier * horizonPainResult.spreadSkew
-                h.minutes <= 30 -> baseVol * modelState.volMultiplier * mtfMetrics.regimeVolScale
-                else -> baseVol * modelState.volMultiplier
-            }
-
-            val upperSpreadMultiplier = if (h.minutes > 30) htfMetrics.upperConeSkew else 1.0
-            val lowerSpreadMultiplier = if (h.minutes > 30) htfMetrics.lowerConeSkew else 1.0
-
-            val combinedDrift = (muKinematic * modelState.weightK) +
-                (muPath * modelState.weightP) +
-                (muAlpha * modelState.weightAlpha) +
-                (muChronos * modelState.weight4) +
-                (muTimesFm * modelState.weight5) +
-                (muCandlestick * modelState.weight6) +
-                modelState.driftBias
-
-            val dt = h.minutes.toDouble()
-
-            // §29: the two legs the router compares, as percent moves at this horizon,
-            // taken from the same components that produced the cone above.
-            val kinematicDrift = (muKinematic * modelState.weightK) +
-                (muPath * modelState.weightP) +
-                (muAlpha * modelState.weightAlpha)
-            val tsfmDrift = (muChronos * modelState.weight4) + (muTimesFm * modelState.weight5) +
-                (muCandlestick * modelState.weight6)
-            legDrifts[h.id] = ForecastLegs(
-                kinematicPct = (exp(kinematicDrift * dt) - 1.0) * 100.0,
-                tsfmPct = (exp(tsfmDrift * dt) - 1.0) * 100.0
-            )
-
-            val expectedReturn = combinedDrift * dt
-            val predPrice = currentSpot * exp(expectedReturn)
-
-    // Cone width at 2.0σ (≈95.4% two-sided coverage on gaussian markets — realistic
-    // ~90% under the fat-tailed kurtosis regimes this engine flags). A fixed ±2σ cone
-    // structurally mitigates longer horizon breaches that biased LTF hit rates over MTF/HTF.
-    val coneSigmas = 2.0
-            val sigmaSpread = effectiveVol * sqrt(dt)
-            val upperPrice = currentSpot * exp(expectedReturn + (sigmaSpread * upperSpreadMultiplier * coneSigmas))
-            val lowerPrice = currentSpot * exp(expectedReturn - (sigmaSpread * lowerSpreadMultiplier * coneSigmas))
-
-            val deltaPct = ((predPrice - currentSpot) / currentSpot) * 100.0
-
-            val target = ForecastTarget(
-                horizonId = h.id,
-                label = h.label,
-                minutes = h.minutes,
-                modelType = EnsembleWeighting.modelTypeLabel(ensembleCount),
-                predictedPrice = predPrice,
-                upperPrice = upperPrice,
-                lowerPrice = lowerPrice,
-                deltaPct = deltaPct,
-                isBullish = deltaPct >= 0.0
-            )
-            forecastTargets.add(target)
-
-            // Phase-locked target timestamp to candle boundary (:00.000s)
-            val targetTimestamp = ((now / 60000L) + h.minutes) * 60000L
-
-            // Throttle window = full horizon length: a new forecast is only issued once the
-            // previous one for the same horizon has settled (or expired). The previous
-            // `h.ms - 20s` overlap created simultaneous duplicate pending rows at the 40s→60s
-            // boundary and double-counted samples in the online-SGD audit.
-            val throttleWindow = h.ms
-            val hasRecentPending = existingPredictions.any {
-                it.horizonId == h.id && !it.settled && (now - it.issuedTimestamp) < throttleWindow
-            }
-
-            if (!hasRecentPending && currentSpot > 0.0) {
-                // Deterministic id keyed on the phase-locked candle boundary so a re-issued
-                // forecast within the same candle replaces (REPLACE) rather than duplicates.
-                val modelProvider = listOf(
-                    EnsembleWeighting.CHRONOS_ID,
-                    EnsembleWeighting.TIMESFM_ID,
-                    EnsembleWeighting.KRONOS_ID
-                ).filter { it in mountedExtras }.joinToString("+")
-            val newEntity = PredictionEntity(
-                id = "$symbol-${h.id}-$targetTimestamp",
-                symbol = symbol,
-                horizonId = h.id,
-                horizonLabel = h.label,
-                modelType = EnsembleWeighting.modelTypeLabel(ensembleCount),
-                minutes = h.minutes,
-                issuedTimestamp = now,
-                targetTimestamp = targetTimestamp,
-                basePrice = currentSpot,
-                predictedPrice = predPrice,
-                upperBound = upperPrice,
-                lowerBound = lowerPrice,
-                muK = muKinematic,
-                muP = muPath,
-                muAlpha = muAlpha,
-                muW4 = muChronos,
-                muW5 = muTimesFm,
-                muW6 = muCandlestick,
-                modelProvider = modelProvider,
-                settled = false
-            )
-                database.predictionDao().insert(newEntity)
-            }
-        }
-
-        // Generate Chart Points (historical + 5 forward horizon steps)
-        val chartPoints = mutableListOf<ChartPoint>()
-        val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
-        for (k in klines) {
-            chartPoints.add(
-                ChartPoint(
-                    timestamp = k.openTime,
-                    timeLabel = timeFmt.format(Date(k.openTime)),
-                    open = k.open,
-                    high = k.high,
-                    low = k.low,
-                    close = k.close,
-                    volume = k.volume,
-                    realizedVolatility = 0.0,
-                    funding = 0.0,
-                    openInterest = 0.0,
-                    oiChange = 0.0,
-                    takerBuyRatio = 0.0,
-                    vwapDistance = 0.0,
-                    pocDistance = 0.0,
-                    vahDistance = 0.0,
-                    valDistance = 0.0,
-                    l2Imbalance = 0.0,
-                    spread = 0.0,
-                    depthVelocity = 0.0,
-                    liquidationIntensity = 0.0,
-                    upperLiquidityDistance = 0.0,
-                    lowerLiquidityDistance = 0.0,
-                    regime = "Unknown",
-                    horizon = null,
-                    metadata = emptyMap<String, Any>()
+            // §21/§29: the verdict belongs in the audit ledger, not only on the screen.
+            // One row per evaluated snapshot, stamped with the same `now` the predictions
+            // issued by this cycle carry, so the export can attribute each row to the
+            // decision that produced it. Retention is bounded - see
+            // DECISION_RECORD_RETENTION - so a 24/7 device cannot grow this table forever.
+            val record =
+                DecisionRecordEntity(
+                    id = DecisionAuditJoin.idOf(symbol, now),
+                    symbol = symbol,
+                    issuedTimestamp = now,
+                    state = decision.state.name,
+                    confidence = decision.confidence,
+                    source = decision.source.name,
+                    referenceHorizon = DECISION_REFERENCE_HORIZON,
+                    reason = decision.reason,
+                    newsVeto = decision.newsVeto,
+                    newsSentiment = news.sentiment,
+                    regimeState = decision.regimeState,
+                    executionMode = decision.executionMode,
                 )
-            )
-        }
+            // C-29: a cycle that repeats the verdict at the top of the log is the same verdict.
+            // Without this, a quiet coin's NEUTRAL answer wrote a row every ten seconds and the
+            // ledger became a column of identical rows seconds apart.
+            val previous = runCatching { database.decisionRecordDao().latest(symbol) }.getOrNull()
+            if (!DecisionCoalescing.supersedes(previous, record)) {
+                database.decisionRecordDao().insert(record)
+            }
+            database.decisionRecordDao().prune(symbol, DECISION_RECORD_RETENTION)
 
-        // Bridge anchor at currentSpot
-        if (chartPoints.isNotEmpty()) {
-            val last = chartPoints.last()
-            chartPoints[chartPoints.size - 1] = last.copy(
-                open = currentSpot,
-                high = currentSpot,
-                low = currentSpot
-            )
-        }
-
-        for (target in if (forecastAvailability.available) forecastTargets else emptyList()) {
-            chartPoints.add(
-                ChartPoint(
-                    timestamp = now,
-                    timeLabel = "+${target.minutes}m",
-                    open = currentSpot,
-                    high = target.upperPrice,
-                    low = target.lowerPrice,
-                    close = target.predictedPrice,
-                    volume = 0.0,
-                    realizedVolatility = 0.0,
-                    funding = 0.0,
-                    openInterest = 0.0,
-                    oiChange = 0.0,
-                    takerBuyRatio = 0.0,
-                    vwapDistance = 0.0,
-                    pocDistance = 0.0,
-                    vahDistance = 0.0,
-                    valDistance = 0.0,
-                    l2Imbalance = 0.0,
-                    spread = 0.0,
-                    depthVelocity = 0.0,
-                    liquidationIntensity = 0.0,
-                    upperLiquidityDistance = 0.0,
-                    lowerLiquidityDistance = 0.0,
-                    regime = "Unknown",
-                    horizon = target.label,
-                    metadata = emptyMap<String, Any>()
-                )
-            )
-        }
-
-        // Quantitative narrative executive brief
-        val settledForSymbol = existingPredictions.filter { it.settled }
-        val coneHitRate = if (settledForSymbol.isNotEmpty()) {
-            (settledForSymbol.count { it.inCone == true }.toDouble() / settledForSymbol.size) * 100.0
-        } else null
-
-        val executiveBrief = QuantNarrativeAgent.generateExecutiveBrief(
-            symbol = symbol,
-            spotPrice = currentSpot,
-            modelState = modelState,
-            regime = mtfMetrics.regime,
-            kurtosis = mtfMetrics.kurtosis,
-            kurtosisCutoff = mtfMetrics.cutoff,
-            netImbalanceUsdt = netImbalanceUsdt,
-            bidRatioPct = bidRatioPct,
-            vwap = alphaMetrics.vwap,
-            poc = alphaMetrics.poc,
-            vah = alphaMetrics.vah,
-            valPrice = alphaMetrics.valPrice,
-            rotationRuleTriggered = alphaMetrics.rotationRuleTriggered,
-            rotationTarget = alphaMetrics.rotationTarget,
-            rsi = rsi,
-            macdSignal = macdSignal,
-            coneHitRatePct = coneHitRate
-        )
-
-        // §29: the verdict the dashboard shows, from the snapshot just evaluated.
-        // The reason travels with the state, so a route can be attributed to Needle 3
-        // or to the deterministic rules that back it up.
-        val recentlySettled = existingPredictions.filter {
-            it.settled && (now - it.targetTimestamp) in 0..DECISION_RECENT_WINDOW_MS
-        }
-        val regimeConfidence = marketStateAgent.execute(
-            MarketStateInput(
+            // §74: the screeners and models need more history than the 40-bar forecast
+            // snapshot provides, so they read a dedicated 1m series from the same Binance
+            // klines source. On a fetch failure the cached series (or this snapshot) is used;
+            // a rule with too little history still reports NEUTRAL rather than a guess.
+            val strategyCandles = strategySeries(symbol, now, klines)
+            val strategySignals = QuantStrategyEngine.evaluateAll(strategyCandles)
+            // C-56: each bar's §74 verdicts are recorded, so the library is auditable after
+            // the cycle that produced it has ended. Anchored on the bar the rules read, so a
+            // ten-second cycle re-evaluating the same bar replaces its rows.
+            recordStrategySignals(
                 symbol = symbol,
-                priceData = mapOf("priceChangePercent" to spotChange),
-                orderBookSnapshot = bidRatioPct
-                    ?.let { mapOf("bidRatio" to it.coerceIn(0.0, 100.0) / 100.0) }
-                    ?: emptyMap()
+                signals = strategySignals,
+                barOpenTime = strategyCandles.lastOrNull()?.openTime ?: now,
+                now = now,
+                candles = strategyCandles,
             )
-        )?.regimeConfidence ?: 0.5
 
-        // D7: the catalogue is queried, not hardcoded. The active Markov regime picks
-        // which setups Needle 3 is allowed to consider for this snapshot.
-        val catalogueCandidates = catalogueCandidatesFor(mtfMetrics.regime)
-
-        val decisionInputs = decisionInputsFor(
-            kinematicPct = legDrifts[DECISION_REFERENCE_HORIZON]?.kinematicPct ?: 0.0,
-            tsfmPct = legDrifts[DECISION_REFERENCE_HORIZON]?.tsfmPct ?: 0.0,
-            bidRatioPct = bidRatioPct,
-            confluenceConfidence = alphaMetrics.confidence,
-            regimeConfidence = regimeConfidence,
-            coneBreaches = recentlySettled.count { it.inCone == false },
-            recentErrorPct = recentlySettled
-                .mapNotNull { item -> item.errorPct?.let { abs(it) } }
-                .average()
-                .let { if (it.isNaN()) 0.0 else it },
-            dataAvailable = currentSpot > 0.0 && klines.isNotEmpty(),
-            catalogueCandidates = catalogueCandidates.map { it.name }
-        )
-        // v1.1.0 adaptive layer: Market Regime Engine over rolling log returns,
-        // Liquidity Execution Engine over the L2 book, and the optional News
-        // Catalyst Engine (graceful Not Downloaded -> neutral 0.0, no veto).
-        val regimeReturns = regimeEngine.logReturnsFrom(klines.map { it.close })
-            .takeLast(AdaptiveConfig.REGIME_LOOKBACK_BARS)
-        val regimeState = if (regimeReturns.isNotEmpty()) {
-            regimeEngine.fit(regimeReturns)
-        } else {
-            regimeEngine.current
-        }
-        // v1.1.3: expose the live adaptive objects to the midnight training worker so
-        // its shadow pass can hot-swap them without touching a cold copy.
-        AdaptiveRuntime.registerLive(
-            modelState = modelState,
-            regime = regimeEngine,
-            metaLabeler = metaLabeler,
-            stateFile = cacheDir?.let { File(it, AdaptiveStateStore.FILE_NAME) },
-            logReturns = regimeReturns
-        )
-        val liquidity = LiquidityExecutionEngine.assess(
-            bids = depthSnapshot?.bids ?: emptyList(),
-            asks = depthSnapshot?.asks ?: emptyList()
-        )
-        val newsModelReady = newsModelReadyProvider()
-        val news = NewsCatalystEngine.evaluate(newsHeadlines, modelReady = newsModelReady)
-
-        val proposal = DecisionProposal(
-            state = decisionRouter.router(decisionInputs),
-            confidence = decisionRouter.decisionConfidence,
-            reason = decisionRouter.lastReason,
-            source = decisionRouter.decisionSource
-        )
-        val fallbackRouter = DeterministicDecisionRouter()
-        val fallbackProposal = DecisionProposal(
-            state = fallbackRouter.router(decisionInputs),
-            confidence = fallbackRouter.decisionConfidence,
-            reason = fallbackRouter.lastReason,
-            source = DecisionSource.DETERMINISTIC
-        )
-        val metaFeatures = MetaFeatures(
-            needleActionSign = AdaptiveDecisionEngine.signOf(proposal.state),
-            needleRawConf = proposal.confidence.coerceIn(0.0, 1.0),
-            ensembleAlignment = (1.0 - decisionInputs.modelDisagreement).coerceIn(0.0, 1.0),
-            coneWidthPct = (1.0 - alphaMetrics.confidence).coerceIn(0.0, 1.0),
-            lobPain = ltfPathData.spreadSkew.coerceIn(0.0, 1.0),
-            dispersion = decisionInputs.modelDisagreement.coerceIn(0.0, 1.0),
-            microPressureScore = liquidity.pressureScore,
-            newsSentiment = news.sentiment,
-            isTrending = if (regimeState == MarketRegimeState.TRENDING) 1.0 else 0.0,
-            isChop = if (regimeState == MarketRegimeState.HIGH_VOL_CHOP) 1.0 else 0.0
-        )
-        val adaptive = AdaptiveDecisionEngine.evaluate(
-            proposal = proposal,
-            features = metaFeatures,
-            metaLabeler = metaLabeler,
-            regime = regimeState,
-            newsVeto = news.macroRiskVeto,
-            executionMode = liquidity.executionMode,
-            fallback = fallbackProposal
-        )
-        val decision = DecisionReport(
-            state = adaptive.state,
-            confidence = adaptive.confidence,
-            reason = adaptive.reason,
-            source = adaptive.source,
-            newsVeto = adaptive.newsVeto,
-            regimeState = adaptive.regimeState,
-            executionMode = adaptive.executionMode,
-            regimeFitted = regimeEngine.isReady
-        )
-        reportModelHealth(
-            adaptiveSource = adaptive.source,
-            tsfmForecasts = tsfmForecasts,
-            regimeState = regimeEngine,
-            newsModelReady = newsModelReady,
-            executionMode = adaptive.executionMode
-        )
-        // Remember the features of a directional call so the meta-labeler can
-        // learn from the realized move when that prediction settles.
-        if (AdaptiveDecisionEngine.isDirectional(adaptive.state)) {
-            lastMetaFeatures = metaFeatures
-            lastMetaSignal = adaptive.state
-        } else {
-            lastMetaFeatures = null
-            lastMetaSignal = null
-        }
-
-        // §21/§29: the verdict belongs in the audit ledger, not only on the screen.
-        // One row per evaluated snapshot, stamped with the same `now` the predictions
-        // issued by this cycle carry, so the export can attribute each row to the
-        // decision that produced it. Retention is bounded - see
-        // DECISION_RECORD_RETENTION - so a 24/7 device cannot grow this table forever.
-        val record = DecisionRecordEntity(
-            id = DecisionAuditJoin.idOf(symbol, now),
-            symbol = symbol,
-            issuedTimestamp = now,
-            state = decision.state.name,
-            confidence = decision.confidence,
-            source = decision.source.name,
-            referenceHorizon = DECISION_REFERENCE_HORIZON,
-            reason = decision.reason,
-            newsVeto = decision.newsVeto,
-            newsSentiment = news.sentiment,
-            regimeState = decision.regimeState,
-            executionMode = decision.executionMode
-        )
-        // C-29: a cycle that repeats the verdict at the top of the log is the same verdict.
-        // Without this, a quiet coin's NEUTRAL answer wrote a row every ten seconds and the
-        // ledger became a column of identical rows seconds apart.
-        val previous = runCatching { database.decisionRecordDao().latest(symbol) }.getOrNull()
-        if (!DecisionCoalescing.supersedes(previous, record)) {
-            database.decisionRecordDao().insert(record)
-        }
-        database.decisionRecordDao().prune(symbol, DECISION_RECORD_RETENTION)
-
-        // §74: the screeners and models need more history than the 40-bar forecast
-        // snapshot provides, so they read a dedicated 1m series from the same Binance
-        // klines source. On a fetch failure the cached series (or this snapshot) is used;
-        // a rule with too little history still reports NEUTRAL rather than a guess.
-        val strategyCandles = strategySeries(symbol, now, klines)
-        val strategySignals = QuantStrategyEngine.evaluateAll(strategyCandles)
-        // C-56: each bar's §74 verdicts are recorded, so the library is auditable after
-        // the cycle that produced it has ended. Anchored on the bar the rules read, so a
-        // ten-second cycle re-evaluating the same bar replaces its rows.
-        recordStrategySignals(
-            symbol = symbol,
-            signals = strategySignals,
-            barOpenTime = strategyCandles.lastOrNull()?.openTime ?: now,
-            now = now,
-            candles = strategyCandles
-        )
-
-        AssetEvaluationResult(
-            spotPrice = currentSpot,
-            spotChange = spotChange,
-            high24h = high24h,
-            low24h = low24h,
-            rsi = rsi,
-            macdSignal = macdSignal,
-            markovRegime = mtfMetrics,
-            netImbalanceUsdt = netImbalanceUsdt,
-            bidRatioPct = bidRatioPct,
-            heatmapSource = ltfPathData.source,
-            forecastTargets = forecastTargets,
-            chartPoints = chartPoints,
-            alphaMetrics = alphaMetrics,
-            executiveBrief = executiveBrief,
-            decision = decision,
-            screenerSignals = TechnicalScreeners.evaluateAll(strategyCandles),
-            strategySignals = strategySignals,
-            catalogueCandidates = catalogueCandidates,
-            painPathPrior = PainPathPrior.of(
+            AssetEvaluationResult(
                 spotPrice = currentSpot,
-                muPath = ltfPathData.muPath,
-                confidence = alphaMetrics.confidence
+                spotChange = spotChange,
+                high24h = high24h,
+                low24h = low24h,
+                rsi = rsi,
+                macdSignal = macdSignal,
+                markovRegime = mtfMetrics,
+                netImbalanceUsdt = netImbalanceUsdt,
+                bidRatioPct = bidRatioPct,
+                heatmapSource = ltfPathData.source,
+                forecastTargets = forecastTargets,
+                chartPoints = chartPoints,
+                alphaMetrics = alphaMetrics,
+                executiveBrief = executiveBrief,
+                decision = decision,
+                screenerSignals = TechnicalScreeners.evaluateAll(strategyCandles),
+                strategySignals = strategySignals,
+                catalogueCandidates = catalogueCandidates,
+                painPathPrior =
+                    PainPathPrior.of(
+                        spotPrice = currentSpot,
+                        muPath = ltfPathData.muPath,
+                        confidence = alphaMetrics.confidence,
+                    ),
             )
-        )
-    }
+        }
 
     /**
      * C-56: write one row per strategy for the bar the §74 rules evaluated.
@@ -1690,7 +1848,7 @@ class AlphaPulseRepository(
         signals: List<StrategySignal>,
         barOpenTime: Long,
         now: Long,
-        candles: List<StrategyCandle>
+        candles: List<StrategyCandle>,
     ) {
         if (signals.isEmpty()) return
         runCatching {
@@ -1699,7 +1857,7 @@ class AlphaPulseRepository(
             // this bar, so a row is graded exactly once and never by its own bar.
             gradePendingStrategySignals(dao, symbol, candles, now)
             dao.upsertAll(
-                signals.map { it.toLedgerRow(symbol, barOpenTime, now) }
+                signals.map { it.toLedgerRow(symbol, barOpenTime, now) },
             )
             dao.prune(symbol, now - STRATEGY_SIGNAL_RETENTION_MS)
         }.onFailure {
@@ -1719,7 +1877,7 @@ class AlphaPulseRepository(
         dao: org.daemonlogic.scry.data.db.StrategySignalLedgerDao,
         symbol: String,
         candles: List<StrategyCandle>,
-        now: Long
+        now: Long,
     ) {
         val newestBar = candles.maxOfOrNull { it.openTime } ?: return
         val pending = dao.pendingBefore(symbol, newestBar)
@@ -1730,17 +1888,19 @@ class AlphaPulseRepository(
         pending.forEach { row ->
             val index = indexByBar[row.barOpenTime] ?: return@forEach
             val gradingBar = ordered.getOrNull(index + 1) ?: return@forEach
-            val direction = runCatching { SignalDirection.valueOf(row.direction) }
-                .getOrDefault(SignalDirection.NEUTRAL)
-            val outcome = StrategyOutcomeGrader.grade(
-                direction = direction,
-                entry = row.entry,
-                invalidation = row.invalidation,
-                open = gradingBar.open,
-                high = gradingBar.high,
-                low = gradingBar.low,
-                close = gradingBar.close
-            )
+            val direction =
+                runCatching { SignalDirection.valueOf(row.direction) }
+                    .getOrDefault(SignalDirection.NEUTRAL)
+            val outcome =
+                StrategyOutcomeGrader.grade(
+                    direction = direction,
+                    entry = row.entry,
+                    invalidation = row.invalidation,
+                    open = gradingBar.open,
+                    high = gradingBar.high,
+                    low = gradingBar.low,
+                    close = gradingBar.close,
+                )
             dao.resolve(row.id, outcome.name, now)
         }
     }
@@ -1754,15 +1914,19 @@ class AlphaPulseRepository(
         withContext(Dispatchers.IO) {
             runCatching {
                 val rows = database.strategySignalLedgerDao().graded(symbol)
-                val graded = rows.filter {
-                    it.outcome == StrategyOutcome.HIT.name || it.outcome == StrategyOutcome.MISS.name
-                }
+                val graded =
+                    rows.filter {
+                        it.outcome == StrategyOutcome.HIT.name || it.outcome == StrategyOutcome.MISS.name
+                    }
                 graded.count { it.outcome == StrategyOutcome.HIT.name } to graded.size
             }.getOrDefault(0 to 0)
         }
 
     /** C-56: the recorded §74 signals for one asset, newest bar first. */
-    suspend fun strategySignalLedger(symbol: String, limit: Int = 50): List<StrategySignal> =
+    suspend fun strategySignalLedger(
+        symbol: String,
+        limit: Int = 50,
+    ): List<StrategySignal> =
         withContext(Dispatchers.IO) {
             runCatching { database.strategySignalLedgerDao().latest(symbol, limit) }
                 .getOrDefault(emptyList())
@@ -1783,7 +1947,11 @@ class AlphaPulseRepository(
                 .take(CATALOGUE_CANDIDATE_LIMIT)
         }.getOrDefault(emptyList())
 
-    private suspend fun auditAndSelfTrain(symbol: String, currentSpot: Double, modelState: ModelState) {
+    private suspend fun auditAndSelfTrain(
+        symbol: String,
+        currentSpot: Double,
+        modelState: ModelState,
+    ) {
         val now = System.currentTimeMillis()
         val pendingList = database.predictionDao().getPredictionsBySymbol(symbol).filter { !it.settled && now >= it.targetTimestamp }
 
@@ -1793,13 +1961,14 @@ class AlphaPulseRepository(
             val inCone = currentSpot >= item.lowerBound && currentSpot <= item.upperBound
 
             val muRealized = ln(currentSpot / item.basePrice) / max(1, item.minutes)
-            val muPredicted = (item.muK * modelState.weightK) +
-                (item.muP * modelState.weightP) +
-                (item.muAlpha * modelState.weightAlpha) +
-                (item.muW4 * modelState.weight4) +
-                (item.muW5 * modelState.weight5) +
-                (item.muW6 * modelState.weight6) +
-                modelState.driftBias
+            val muPredicted =
+                (item.muK * modelState.weightK) +
+                    (item.muP * modelState.weightP) +
+                    (item.muAlpha * modelState.weightAlpha) +
+                    (item.muW4 * modelState.weight4) +
+                    (item.muW5 * modelState.weight5) +
+                    (item.muW6 * modelState.weight6) +
+                    modelState.driftBias
             val errorMu = muRealized - muPredicted
 
             if (!errorMu.isNaN() && !errorMu.isInfinite()) {
@@ -1819,20 +1988,21 @@ class AlphaPulseRepository(
                     muW4 = item.muW4,
                     muW5 = item.muW5,
                     muW6 = item.muW6,
-                    step = stepCount
+                    step = stepCount,
                 )
 
                 // v1.1.0: Multiplicative Weights Update reweights the active engines
                 // by their squared forecast error, floored at the minimum share and
                 // normalised back to ΣW = 1.000.
-                val squaredErrors = mapOf(
-                    EnsembleWeighting.MOMENTUM_ID to squared(item.muK - muRealized),
-                    EnsembleWeighting.TRANSFORMER_ID to squared(item.muP - muRealized),
-                    EnsembleWeighting.ALPHA_ID to squared(item.muAlpha - muRealized),
-                    EnsembleWeighting.CHRONOS_ID to squared(item.muW4 - muRealized),
-                    EnsembleWeighting.TIMESFM_ID to squared(item.muW5 - muRealized),
-                    EnsembleWeighting.KRONOS_ID to squared(item.muW6 - muRealized)
-                )
+                val squaredErrors =
+                    mapOf(
+                        EnsembleWeighting.MOMENTUM_ID to squared(item.muK - muRealized),
+                        EnsembleWeighting.TRANSFORMER_ID to squared(item.muP - muRealized),
+                        EnsembleWeighting.ALPHA_ID to squared(item.muAlpha - muRealized),
+                        EnsembleWeighting.CHRONOS_ID to squared(item.muW4 - muRealized),
+                        EnsembleWeighting.TIMESFM_ID to squared(item.muW5 - muRealized),
+                        EnsembleWeighting.KRONOS_ID to squared(item.muW6 - muRealized),
+                    )
                 EnsembleWeighting.applyMultiplicativeWeightsUpdate(modelState, squaredErrors)
             }
 
@@ -1847,14 +2017,15 @@ class AlphaPulseRepository(
             // the lifecycle can never disagree about what settlement means.
             val learningAction = PredictionStateMachine.learningActionFor(inCone)
 
-            val updated = item.copy(
-                settled = true,
-                realizedPrice = currentSpot,
-                errorDollar = errorDollar,
-                errorPct = errorPct,
-                inCone = inCone,
-                learningAction = learningAction
-            )
+            val updated =
+                item.copy(
+                    settled = true,
+                    realizedPrice = currentSpot,
+                    errorDollar = errorDollar,
+                    errorPct = errorPct,
+                    inCone = inCone,
+                    learningAction = learningAction,
+                )
             database.predictionDao().update(updated)
         }
 
@@ -1881,23 +2052,33 @@ class AlphaPulseRepository(
         tsfmForecasts: Map<String, TsfmForecast>,
         regimeState: MarketRegimeEngine,
         newsModelReady: Boolean,
-        executionMode: String
+        executionMode: String,
     ) {
-        fun report(id: String, sourceType: SourceType, status: String, fallback: String) =
-            ModelHealthTelemetry.report(id, sourceType, status, fallback)
+        fun report(
+            id: String,
+            sourceType: SourceType,
+            status: String,
+            fallback: String,
+        ) = ModelHealthTelemetry.report(id, sourceType, status, fallback)
 
         // W1-W3: Hand-coded deterministic math (no learned weights executed)
         report(
-            ModelHealthTelemetry.W1_ID, SourceType.DETERMINISTIC,
-            "Deterministic momentum score", "Deterministic QuantMath kinematic drift"
+            ModelHealthTelemetry.W1_ID,
+            SourceType.DETERMINISTIC,
+            "Deterministic momentum score",
+            "Deterministic QuantMath kinematic drift",
         )
         report(
-            ModelHealthTelemetry.W2_ID, SourceType.DETERMINISTIC,
-            "Deterministic context score", "Deterministic QuantMath liquidity pain path"
+            ModelHealthTelemetry.W2_ID,
+            SourceType.DETERMINISTIC,
+            "Deterministic context score",
+            "Deterministic QuantMath liquidity pain path",
         )
         report(
-            ModelHealthTelemetry.W3_ID, SourceType.DETERMINISTIC,
-            "Deterministic alpha residual", "Deterministic QuantMath alpha residual"
+            ModelHealthTelemetry.W3_ID,
+            SourceType.DETERMINISTIC,
+            "Deterministic alpha residual",
+            "Deterministic QuantMath alpha residual",
         )
         // W4-W5: ONNX TSFM models when mounted and running inference
         val chronos = tsfmForecasts.containsKey(EnsembleWeighting.CHRONOS_ID)
@@ -1906,13 +2087,13 @@ class AlphaPulseRepository(
             ModelHealthTelemetry.W4_ID,
             if (chronos) SourceType.MODEL else SourceType.NOT_LOADED,
             if (chronos) "ONNX Chronos-3 Mini inference" else "No forecast (W4 = 0)",
-            if (chronos) "None" else "Excluded from ensemble"
+            if (chronos) "None" else "Excluded from ensemble",
         )
         report(
             ModelHealthTelemetry.W5_ID,
             if (timesfm) SourceType.MODEL else SourceType.NOT_LOADED,
             if (timesfm) "ONNX TimesFM-3.0 inference" else "No forecast (W5 = 0)",
-            if (timesfm) "None" else "Excluded from ensemble"
+            if (timesfm) "None" else "Excluded from ensemble",
         )
         // W6: Kronos-small — report MODEL when mounted and inference-capable, FALLBACK with exact error
         val kronosSource = ModelDownloadStore.stateOf(EnsembleWeighting.KRONOS_ID)
@@ -1924,9 +2105,27 @@ class AlphaPulseRepository(
         }
         report(
             ModelHealthTelemetry.W6_ID,
-            if (kronosSource.status == ModelLoadStatus.READY && kronosInferenceException == null) SourceType.MODEL else if (kronosSource.status != ModelLoadStatus.READY) SourceType.NOT_LOADED else SourceType.FALLBACK,
-            if (kronosSource.status == ModelLoadStatus.READY && kronosInferenceException == null) "Kronos-small ONNX inference" else if (kronosSource.status != ModelLoadStatus.READY) "Kronos not mounted (arm64-v8a)" else "Kronos inference exception: $kronosInferenceException",
-            if (kronosSource.status == ModelLoadStatus.READY && kronosInferenceException == null) "None" else if (kronosSource.status != ModelLoadStatus.READY) "Excluded from ensemble (W6 = 0)" else "Excluded from ensemble (W6 = 0)"
+            if (kronosSource.status == ModelLoadStatus.READY && kronosInferenceException == null) {
+                SourceType.MODEL
+            } else if (kronosSource.status != ModelLoadStatus.READY) {
+                SourceType.NOT_LOADED
+            } else {
+                SourceType.FALLBACK
+            },
+            if (kronosSource.status == ModelLoadStatus.READY && kronosInferenceException == null) {
+                "Kronos-small ONNX inference"
+            } else if (kronosSource.status != ModelLoadStatus.READY) {
+                "Kronos not mounted (arm64-v8a)"
+            } else {
+                "Kronos inference exception: $kronosInferenceException"
+            },
+            if (kronosSource.status == ModelLoadStatus.READY && kronosInferenceException == null) {
+                "None"
+            } else if (kronosSource.status != ModelLoadStatus.READY) {
+                "Excluded from ensemble (W6 = 0)"
+            } else {
+                "Excluded from ensemble (W6 = 0)"
+            },
         )
         // NEEDLE3: Cactus Needle 3 — MODEL when loaded and running, NOT_LOADED when refused/below gate
         val needle3Status = Needle3Engine.shared.status(Needle3DecisionRouter.mountedCheckpointPath())
@@ -1952,29 +2151,37 @@ class AlphaPulseRepository(
                 needle3Status is Needle3EngineStatus.LoadFailed -> "Deterministic Fallback: ${needle3Status.reason}"
                 needle3Status is Needle3EngineStatus.InferenceFailed -> "Deterministic Fallback: ${needle3Status.reason}"
                 else -> "Deterministic Fallback"
-            }
+            },
         )
         // RIVER: Meta-labeler — WARMING_UP when cold start, MODEL when calibrated
         val metaWarm = !metaLabeler.isColdStart
         report(
             ModelHealthTelemetry.RIVER_ID,
             if (metaWarm) SourceType.MODEL else SourceType.WARMING_UP,
-            if (metaWarm) "Calibrated (${metaLabeler.sampleCount} outcomes)"
-            else "Cold start passthrough (${metaLabeler.sampleCount} outcomes)",
-            if (metaWarm) "None" else "Needle 3 raw confidence"
+            if (metaWarm) {
+                "Calibrated (${metaLabeler.sampleCount} outcomes)"
+            } else {
+                "Cold start passthrough (${metaLabeler.sampleCount} outcomes)"
+            },
+            if (metaWarm) "None" else "Needle 3 raw confidence",
         )
         // REGIME: HMM regime engine — MODEL when ready, NOT_LOADED when not fitted
         report(
             ModelHealthTelemetry.REGIME_ID,
             if (regimeState.isReady) SourceType.MODEL else SourceType.NOT_LOADED,
-            if (regimeState.isReady) "${regimeState.statusLabel} (${regimeState.current.label})"
-            else regimeState.statusLabel,
-            if (regimeState.isReady) "None" else "Default trending"
+            if (regimeState.isReady) {
+                "${regimeState.statusLabel} (${regimeState.current.label})"
+            } else {
+                regimeState.statusLabel
+            },
+            if (regimeState.isReady) "None" else "Default trending",
         )
         // LIQUIDITY: DeepLOB — DETERMINISTIC when hand-coded L2 rules are running
         report(
-            ModelHealthTelemetry.LIQUIDITY_ID, SourceType.DETERMINISTIC,
-            "L2 depth-imbalance rules", "Deterministic L2 imbalance reader"
+            ModelHealthTelemetry.LIQUIDITY_ID,
+            SourceType.DETERMINISTIC,
+            "L2 depth-imbalance rules",
+            "Deterministic L2 imbalance reader",
         )
         // NEWS: DeBERTa — MODEL when inference runs, FALLBACK with exact exception
         val newsSource = ModelDownloadStore.stateOf(NewsCatalystEngine.MODEL_ID)
@@ -1987,9 +2194,27 @@ class AlphaPulseRepository(
         }
         report(
             ModelHealthTelemetry.NEWS_ID,
-            if (newsSource.status == ModelLoadStatus.READY && newsInferenceException == null) SourceType.MODEL else if (newsSource.status != ModelLoadStatus.READY) SourceType.NOT_LOADED else SourceType.FALLBACK,
-            if (newsSource.status == ModelLoadStatus.READY && newsInferenceException == null) "DeBERTa inference running against headlines" else if (newsSource.status != ModelLoadStatus.READY) "DeBERTa not mounted (arm64-v8a)" else "DeBERTa tokenizer/ONNX runtime exception: $newsInferenceException",
-            if (newsSource.status == ModelLoadStatus.READY && newsInferenceException == null) "None" else if (newsSource.status != ModelLoadStatus.READY) "Neutral 0.0 sentiment, no veto" else "Neutral 0.0 sentiment, no veto"
+            if (newsSource.status == ModelLoadStatus.READY && newsInferenceException == null) {
+                SourceType.MODEL
+            } else if (newsSource.status != ModelLoadStatus.READY) {
+                SourceType.NOT_LOADED
+            } else {
+                SourceType.FALLBACK
+            },
+            if (newsSource.status == ModelLoadStatus.READY && newsInferenceException == null) {
+                "DeBERTa inference running against headlines"
+            } else if (newsSource.status != ModelLoadStatus.READY) {
+                "DeBERTa not mounted (arm64-v8a)"
+            } else {
+                "DeBERTa tokenizer/ONNX runtime exception: $newsInferenceException"
+            },
+            if (newsSource.status == ModelLoadStatus.READY && newsInferenceException == null) {
+                "None"
+            } else if (newsSource.status != ModelLoadStatus.READY) {
+                "Neutral 0.0 sentiment, no veto"
+            } else {
+                "Neutral 0.0 sentiment, no veto"
+            },
         )
     }
 
@@ -2005,7 +2230,7 @@ class AlphaPulseRepository(
                 File(dir, AdaptiveStateStore.FILE_NAME),
                 modelState,
                 regimeEngine,
-                metaLabeler
+                metaLabeler,
             )
         }
     }
@@ -2018,7 +2243,7 @@ class AlphaPulseRepository(
                 File(dir, AdaptiveStateStore.FILE_NAME),
                 modelState,
                 regimeEngine,
-                metaLabeler
+                metaLabeler,
             )
         }
     }
@@ -2032,7 +2257,8 @@ class AlphaPulseRepository(
 
     /** The selected asset's pattern rows, in boundary order (§73). */
     fun patternLedgerFlow(symbol: String): Flow<List<PatternLedgerEntry>> =
-        database.patternLedgerDao()
+        database
+            .patternLedgerDao()
             .flowForAsset(symbol.removeSuffix("USDT"))
             .map { rows -> rows.map { it.toEntry() } }
 
@@ -2058,7 +2284,7 @@ class AlphaPulseRepository(
          * aligned stage is passed along so the models can score the candles still missing.
          */
         forecastFor: (PatternHorizon, PatternStage?, Long) -> PatternForecastEvidence =
-            { _, _, _ -> PatternForecastEvidence.NONE }
+            { _, _, _ -> PatternForecastEvidence.NONE },
     ) {
         val asset = symbol.removeSuffix("USDT")
         val dao = database.patternLedgerDao()
@@ -2072,24 +2298,26 @@ class AlphaPulseRepository(
             val classes = PatternTaxonomy.idsFor(horizon)
             val key = "$asset#${horizon.id}"
             val stored = dao.weights(key)
-            val model = PatternSgdModel.fromCsv(
-                classes = classes,
-                learningRate = stored?.learningRate ?: PatternSgdModel.DEFAULT_LEARNING_RATE,
-                csv = stored?.weightsCsv ?: ""
-            )
+            val model =
+                PatternSgdModel.fromCsv(
+                    classes = classes,
+                    learningRate = stored?.learningRate ?: PatternSgdModel.DEFAULT_LEARNING_RATE,
+                    csv = stored?.weightsCsv ?: "",
+                )
 
             var learned = false
             for (row in dao.openFor(asset, horizon.id).filter { it.targetTime <= now }) {
                 // C-75: pass the clock so a bar that has not closed cannot grade the row.
                 // Settlement runs before expiry so a resumed device grades stale rows with
                 // the fetched candles instead of discarding them as `None`.
-                val settlement = PatternLedgerEngine.settleOrExpire(
-                    entry = row.toEntry(),
-                    candles = series,
-                    horizon = horizon,
-                    model = model,
-                    nowMs = now
-                )
+                val settlement =
+                    PatternLedgerEngine.settleOrExpire(
+                        entry = row.toEntry(),
+                        candles = series,
+                        horizon = horizon,
+                        model = model,
+                        nowMs = now,
+                    )
                 dao.update(PatternLedgerEntity.from(settlement.entry))
                 if (settlement.step != null) learned = true
             }
@@ -2104,8 +2332,8 @@ class AlphaPulseRepository(
                         learningRate = model.learningRate,
                         steps = (stored?.steps ?: 0) + model.steps,
                         lastLoss = model.lastLoss,
-                        updatedAt = now
-                    )
+                        updatedAt = now,
+                    ),
                 )
             }
 
@@ -2114,40 +2342,42 @@ class AlphaPulseRepository(
             val stillOpen = dao.openFor(asset, horizon.id)
             val openPredictions = stillOpen.filter { it.targetTime > now }
             val evidence = forecastFor(horizon, stage, fetchLatencyMs)
-            val attempt = PatternLedgerEngine.attempt(
-                symbol = symbol,
-                candles = series,
-                horizon = horizon,
-                nowMs = now,
-                forecast = evidence,
-                stage = stage
-            )
+            val attempt =
+                PatternLedgerEngine.attempt(
+                    symbol = symbol,
+                    candles = series,
+                    horizon = horizon,
+                    nowMs = now,
+                    forecast = evidence,
+                    stage = stage,
+                )
             val newEntry = attempt.entry
 
             // Superseding: if there's an open prediction and the new candidate beats it
             // on composite score by at least HYSTERESIS_THRESHOLD, supersede the existing
             // one and issue the new prediction. Otherwise, skip the new candidate.
             val HYSTERESIS_THRESHOLD = 0.05
-            val superseded = if (openPredictions.isNotEmpty() && newEntry != null) {
-                val existing = openPredictions.last()  // most recent open prediction
-                val existingScore = existing.confidence
-                val newScore = newEntry.confidence
-                if (newScore > existingScore + HYSTERESIS_THRESHOLD) {
-                    // Supersede the existing prediction
-                    dao.update(
-                        existing.copy(
-                            status = PatternLedgerEngine.STATUS_SUPERSEDED,
-                            sgdAction = "Superseded by ${newEntry.predictedPatternName}",
-                            settled = false
+            val superseded =
+                if (openPredictions.isNotEmpty() && newEntry != null) {
+                    val existing = openPredictions.last() // most recent open prediction
+                    val existingScore = existing.confidence
+                    val newScore = newEntry.confidence
+                    if (newScore > existingScore + HYSTERESIS_THRESHOLD) {
+                        // Supersede the existing prediction
+                        dao.update(
+                            existing.copy(
+                                status = PatternLedgerEngine.STATUS_SUPERSEDED,
+                                sgdAction = "Superseded by ${newEntry.predictedPatternName}",
+                                settled = false,
+                            ),
                         )
-                    )
-                    true
+                        true
+                    } else {
+                        false
+                    }
                 } else {
                     false
                 }
-            } else {
-                false
-            }
 
             // Issue the new prediction if:
             // 1. There's no open prediction, OR
@@ -2170,7 +2400,7 @@ class AlphaPulseRepository(
                             "health=${patternScore(newEntry.weightHealth)} " +
                             "conf=${patternScore(newEntry.confidence)} " +
                             "src=${newEntry.tsfmProvider.ifEmpty { "--" }} " +
-                            "aligned=${newEntry.tsfmAligned ?: "--"}"
+                            "aligned=${newEntry.tsfmAligned ?: "--"}",
                     )
                 } else {
                     // C-72: a refusal is evidence too — the line names the sequence the floor
@@ -2192,7 +2422,7 @@ class AlphaPulseRepository(
                                 "agree=${patternScore(composite?.agreement)} " +
                                 "ageMs=${composite?.stalenessMs ?: "--"} " +
                                 "health=${patternScore(composite?.weightHealth)} " +
-                                "conf=${patternScore(composite?.confidence)}"
+                                "conf=${patternScore(composite?.confidence)}",
                         )
                     }
                 }
@@ -2211,9 +2441,9 @@ class AlphaPulseRepository(
      * ensemble (all shares still at zero) averages the models that did answer. No model,
      * no evidence: the row records that instead of a synthetic drift.
      */
+
     /** Two-decimal rendering for the §73 audit line; `--` when the term is absent. */
-    private fun patternScore(value: Double?): String =
-        value?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "--"
+    private fun patternScore(value: Double?): String = value?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "--"
 
     private fun patternForecastFor(
         forecasts: Map<String, TsfmForecast>,
@@ -2222,18 +2452,22 @@ class AlphaPulseRepository(
         horizon: PatternHorizon,
         stage: PatternStage?,
         nowMs: Long,
-        latencyMs: Long = 0L
+        latencyMs: Long = 0L,
     ): PatternForecastEvidence {
         // C-73: the same models, read as a path. Only a forming sequence has candles left.
-        val trajectory = stage?.let {
-            PatternTrajectory.assess(forecasts, modelState, horizon, it, nowMs, spot)
-        } ?: PatternTrajectory.Result.NONE
-        val chronos = forecasts[EnsembleWeighting.CHRONOS_ID]
-            ?.driftPerMinute(spot, horizon.minutes)
-        val timesFm = forecasts[EnsembleWeighting.TIMESFM_ID]
-            ?.driftPerMinute(spot, horizon.minutes)
-        val kronos = forecasts[EnsembleWeighting.KRONOS_ID]
-            ?.driftPerMinute(spot, horizon.minutes)
+        val trajectory =
+            stage?.let {
+                PatternTrajectory.assess(forecasts, modelState, horizon, it, nowMs, spot)
+            } ?: PatternTrajectory.Result.NONE
+        val chronos =
+            forecasts[EnsembleWeighting.CHRONOS_ID]
+                ?.driftPerMinute(spot, horizon.minutes)
+        val timesFm =
+            forecasts[EnsembleWeighting.TIMESFM_ID]
+                ?.driftPerMinute(spot, horizon.minutes)
+        val kronos =
+            forecasts[EnsembleWeighting.KRONOS_ID]
+                ?.driftPerMinute(spot, horizon.minutes)
         if (chronos == null && timesFm == null && kronos == null) return PatternForecastEvidence.NONE
 
         var weighted = 0.0
@@ -2253,21 +2487,23 @@ class AlphaPulseRepository(
             weighted += kronos * share
             weight += share
         }
-        val perMinute = if (weight > 1e-9) {
-            weighted / weight
-        } else {
-            listOfNotNull(chronos, timesFm, kronos).average()
-        }
+        val perMinute =
+            if (weight > 1e-9) {
+                weighted / weight
+            } else {
+                listOfNotNull(chronos, timesFm, kronos).average()
+            }
         val driftPct = (exp(perMinute * horizon.minutes) - 1.0) * 100.0
-        val provider = when {
-            chronos != null && timesFm != null && kronos != null -> "chronos+timesfm+kronos"
-            chronos != null && timesFm != null -> "chronos+timesfm"
-            chronos != null && kronos != null -> "chronos+kronos"
-            timesFm != null && kronos != null -> "timesfm+kronos"
-            chronos != null -> "chronos"
-            timesFm != null -> "timesfm"
-            else -> "kronos"
-        }
+        val provider =
+            when {
+                chronos != null && timesFm != null && kronos != null -> "chronos+timesfm+kronos"
+                chronos != null && timesFm != null -> "chronos+timesfm"
+                chronos != null && kronos != null -> "chronos+kronos"
+                timesFm != null && kronos != null -> "timesfm+kronos"
+                chronos != null -> "chronos"
+                timesFm != null -> "timesfm"
+                else -> "kronos"
+            }
         return PatternForecastEvidence(
             provider = provider,
             driftPct = driftPct,
@@ -2275,7 +2511,7 @@ class AlphaPulseRepository(
             agreement = trajectory.agreement,
             stalenessMs = trajectory.stalenessMs,
             weightHealth = trajectory.weightHealth,
-            latencyMs = latencyMs
+            latencyMs = latencyMs,
         )
     }
 
@@ -2288,32 +2524,34 @@ class AlphaPulseRepository(
     private suspend fun patternSeries(
         symbol: String,
         horizon: PatternHorizon,
-        now: Long
+        now: Long,
     ): Pair<List<PatternCandle>, Long> {
         val key = "$symbol#${horizon.id}"
         val cached = patternSeriesCache[key]
         if (cached != null && now - cached.fetchedAt < horizon.durationMs) return Pair(cached.candles, cached.fetchLatencyMs)
 
-                val fetchStartMs = System.currentTimeMillis()
-        val fetched = try {
-            val array = client.getJsonArray(
-                "/fapi/v1/klines?symbol=$symbol&interval=${horizon.id}" +
-                    "&limit=${CycleNetworkBudget.PATTERN_BARS}"
-            )
-            (0 until array.length()).map { index ->
-                val bar = array.getJSONArray(index)
-                PatternCandle(
-                    openTime = bar.getLong(0),
-                    open = bar.getDouble(1),
-                    high = bar.getDouble(2),
-                    low = bar.getDouble(3),
-                    close = bar.getDouble(4),
-                    volume = bar.getDouble(5)
-                )
+        val fetchStartMs = System.currentTimeMillis()
+        val fetched =
+            try {
+                val array =
+                    client.getJsonArray(
+                        "/fapi/v1/klines?symbol=$symbol&interval=${horizon.id}" +
+                            "&limit=${CycleNetworkBudget.PATTERN_BARS}",
+                    )
+                (0 until array.length()).map { index ->
+                    val bar = array.getJSONArray(index)
+                    PatternCandle(
+                        openTime = bar.getLong(0),
+                        open = bar.getDouble(1),
+                        high = bar.getDouble(2),
+                        low = bar.getDouble(3),
+                        close = bar.getDouble(4),
+                        volume = bar.getDouble(5),
+                    )
+                }
+            } catch (_: Exception) {
+                cached?.candles ?: emptyList()
             }
-        } catch (_: Exception) {
-            cached?.candles ?: emptyList()
-        }
         val fetchEndMs = System.currentTimeMillis()
         val fetchLatencyMs = fetchEndMs - fetchStartMs
 
@@ -2332,41 +2570,45 @@ class AlphaPulseRepository(
     private suspend fun strategySeries(
         symbol: String,
         now: Long,
-        fallback: List<KlineData>
+        fallback: List<KlineData>,
     ): List<StrategyCandle> {
         val cached = strategySeriesCache?.takeIf { it.symbol == symbol }
         if (cached != null && now - cached.fetchedAt < CycleNetworkBudget.STRATEGY_TTL_MS) {
             return cached.candles
         }
 
-        val fetched = try {
-            val array = client.getJsonArray(
-                "/fapi/v1/klines?symbol=$symbol" +
-                    "&interval=${CycleNetworkBudget.STRATEGY_INTERVAL}" +
-                    "&limit=${CycleNetworkBudget.STRATEGY_BARS}"
-            )
-            (0 until array.length()).map { index ->
-                val bar = array.getJSONArray(index)
-                StrategyCandle(
-                    openTime = bar.getLong(0),
-                    open = bar.getDouble(1),
-                    high = bar.getDouble(2),
-                    low = bar.getDouble(3),
-                    close = bar.getDouble(4),
-                    volume = bar.getDouble(5)
-                )
+        val fetched =
+            try {
+                val array =
+                    client.getJsonArray(
+                        "/fapi/v1/klines?symbol=$symbol" +
+                            "&interval=${CycleNetworkBudget.STRATEGY_INTERVAL}" +
+                            "&limit=${CycleNetworkBudget.STRATEGY_BARS}",
+                    )
+                (0 until array.length()).map { index ->
+                    val bar = array.getJSONArray(index)
+                    StrategyCandle(
+                        openTime = bar.getLong(0),
+                        open = bar.getDouble(1),
+                        high = bar.getDouble(2),
+                        low = bar.getDouble(3),
+                        close = bar.getDouble(4),
+                        volume = bar.getDouble(5),
+                    )
+                }
+            } catch (_: Exception) {
+                emptyList()
             }
-        } catch (_: Exception) {
-            emptyList()
-        }
 
-        val series = when {
-            fetched.isNotEmpty() -> fetched
-            cached != null -> cached.candles
-            else -> fallback.map {
-                StrategyCandle(it.openTime, it.open, it.high, it.low, it.close, it.volume)
+        val series =
+            when {
+                fetched.isNotEmpty() -> fetched
+                cached != null -> cached.candles
+                else ->
+                    fallback.map {
+                        StrategyCandle(it.openTime, it.open, it.high, it.low, it.close, it.volume)
+                    }
             }
-        }
         if (series.isNotEmpty()) {
             strategySeriesCache = CachedStrategySeries(symbol, now, series)
         }
@@ -2389,120 +2631,125 @@ class AlphaPulseRepository(
         symbol: String,
         limit: Int = 500,
         nowMs: Long = System.currentTimeMillis(),
-        windowMs: Long = TradeTapeAnalyzer.DEFAULT_WINDOW_MS
-    ): TapeMetrics = withContext(Dispatchers.IO) {
-        val prints = database.tradeBufferDao().getLatestTrades(symbol, limit).map {
-            TapePrint(
-                timestampMs = it.timestamp,
-                price = it.price,
-                quantity = it.quantity,
-                buyerMaker = it.buyerMaker
-            )
+        windowMs: Long = TradeTapeAnalyzer.DEFAULT_WINDOW_MS,
+    ): TapeMetrics =
+        withContext(Dispatchers.IO) {
+            val prints =
+                database.tradeBufferDao().getLatestTrades(symbol, limit).map {
+                    TapePrint(
+                        timestampMs = it.timestamp,
+                        price = it.price,
+                        quantity = it.quantity,
+                        buyerMaker = it.buyerMaker,
+                    )
+                }
+            TradeTapeAnalyzer.analyze(prints = prints, nowMs = nowMs, windowMs = windowMs)
         }
-        TradeTapeAnalyzer.analyze(prints = prints, nowMs = nowMs, windowMs = windowMs)
-    }
 
-    suspend fun exportAuditLedgerCsv(): String = withContext(Dispatchers.IO) {
-        val all = database.predictionDao().getAllPredictions()
-        // §29: each row is attributed to the verdict its evaluation cycle recorded.
-        val decisions = DecisionAuditJoin.indexOf(database.decisionRecordDao().getAllDecisionRecords())
-        val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
-        val sb = StringBuilder()
-        sb.append("Prediction ID,Symbol,Horizon,Model Core,Model Provider,Issued Time,Target Time,Predicted Price,Realized Price,Error %,Cone Status,Learning Action,Decision,Decision Confidence,Decision Source,Decision Reason,News Veto,News Sentiment,Regime State,Execution Mode\n")
-        for (item in all) {
-            val realizedStr = if (item.settled && item.realizedPrice != null) Formatters.formatRawPrice5Dec(item.realizedPrice) else ""
-            val errorStr = if (item.settled && item.errorPct != null) String.format(Locale.US, "%.2f", item.errorPct) else ""
-            val coneStr = if (item.settled) (if (item.inCone == true) "HIT" else "BREACH") else "PENDING"
-            val decision = DecisionAuditJoin.lookup(decisions, item.symbol, item.issuedTimestamp)
-            sb.append("\"${item.id}\",\"${item.symbol}\",\"${item.horizonLabel}\",\"${item.modelType}\",\"${item.modelProvider}\",\"${timeFmt.format(Date(item.issuedTimestamp))}\",\"${timeFmt.format(Date(item.targetTimestamp))}\",${Formatters.formatRawPrice5Dec(item.predictedPrice)},$realizedStr,$errorStr,\"$coneStr\",\"${item.learningAction}\",${DecisionAuditJoin.csvCells(decision)}\n")
+    suspend fun exportAuditLedgerCsv(): String =
+        withContext(Dispatchers.IO) {
+            val all = database.predictionDao().getAllPredictions()
+            // §29: each row is attributed to the verdict its evaluation cycle recorded.
+            val decisions = DecisionAuditJoin.indexOf(database.decisionRecordDao().getAllDecisionRecords())
+            val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+            val sb = StringBuilder()
+            sb.append("Prediction ID,Symbol,Horizon,Model Core,Model Provider,Issued Time,Target Time,Predicted Price,Realized Price,Error %,Cone Status,Learning Action,Decision,Decision Confidence,Decision Source,Decision Reason,News Veto,News Sentiment,Regime State,Execution Mode\n")
+            for (item in all) {
+                val realizedStr = if (item.settled && item.realizedPrice != null) Formatters.formatRawPrice5Dec(item.realizedPrice) else ""
+                val errorStr = if (item.settled && item.errorPct != null) String.format(Locale.US, "%.2f", item.errorPct) else ""
+                val coneStr = if (item.settled) (if (item.inCone == true) "HIT" else "BREACH") else "PENDING"
+                val decision = DecisionAuditJoin.lookup(decisions, item.symbol, item.issuedTimestamp)
+                sb.append("\"${item.id}\",\"${item.symbol}\",\"${item.horizonLabel}\",\"${item.modelType}\",\"${item.modelProvider}\",\"${timeFmt.format(Date(item.issuedTimestamp))}\",\"${timeFmt.format(Date(item.targetTimestamp))}\",${Formatters.formatRawPrice5Dec(item.predictedPrice)},$realizedStr,$errorStr,\"$coneStr\",\"${item.learningAction}\",${DecisionAuditJoin.csvCells(decision)}\n")
+            }
+            sb.toString()
         }
-        sb.toString()
-    }
 
     /** Export prediction ledger as JSON format */
-    suspend fun exportPredictionLedgerJson(): String = withContext(Dispatchers.IO) {
-        val all = database.predictionDao().getAllPredictions()
-        val jsonArray = JSONArray()
-        val decisions = DecisionAuditJoin.indexOf(database.decisionRecordDao().getAllDecisionRecords())
-        val timeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-        for (item in all) {
-            val realizedStr = if (item.settled && item.realizedPrice != null) item.realizedPrice?.toString() else "null"
-            val errorStr = if (item.settled && item.errorPct != null) item.errorPct?.toString() else "null"
-            val coneStr = if (item.settled) (if (item.inCone == true) "HIT" else "BREACH") else "PENDING"
-            val obj = JSONObject()
-            obj.put("predictionId", item.id)
-            obj.put("symbol", item.symbol)
-            obj.put("horizon", item.horizonLabel)
-            obj.put("modelType", item.modelType)
-            obj.put("issuedTime", timeFmt.format(Date(item.issuedTimestamp)))
-            obj.put("targetTime", timeFmt.format(Date(item.targetTimestamp)))
-            obj.put("predictedPrice", if (item.predictedPrice != null) Formatters.formatRawPrice5Dec(item.predictedPrice) else "null")
-            obj.put("realizedPrice", realizedStr)
-            obj.put("errorPct", errorStr)
-            obj.put("coneStatus", coneStr)
-            obj.put("learningAction", item.learningAction)
-            obj.put("modelProvider", item.modelProvider)
-            val decision = DecisionAuditJoin.lookup(decisions, item.symbol, item.issuedTimestamp)
-            obj.put("decisionState", decision?.state ?: JSONObject.NULL)
-            obj.put(
-                "decisionConfidence",
-                if (decision != null && decision.confidence > 0.0) decision.confidence else JSONObject.NULL
-            )
-            obj.put("decisionSource", decision?.source ?: JSONObject.NULL)
-            obj.put("decisionReason", decision?.reason ?: JSONObject.NULL)
-            obj.put(
-                "newsVeto",
-                if (decision != null) decision.newsVeto else JSONObject.NULL
-            )
-            obj.put(
-                "newsSentiment",
-                if (decision != null) decision.newsSentiment else JSONObject.NULL
-            )
-            obj.put("regimeState", decision?.regimeState?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
-            obj.put("executionMode", decision?.executionMode?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
-            jsonArray.put(obj)
+    suspend fun exportPredictionLedgerJson(): String =
+        withContext(Dispatchers.IO) {
+            val all = database.predictionDao().getAllPredictions()
+            val jsonArray = JSONArray()
+            val decisions = DecisionAuditJoin.indexOf(database.decisionRecordDao().getAllDecisionRecords())
+            val timeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            for (item in all) {
+                val realizedStr = if (item.settled && item.realizedPrice != null) item.realizedPrice?.toString() else "null"
+                val errorStr = if (item.settled && item.errorPct != null) item.errorPct?.toString() else "null"
+                val coneStr = if (item.settled) (if (item.inCone == true) "HIT" else "BREACH") else "PENDING"
+                val obj = JSONObject()
+                obj.put("predictionId", item.id)
+                obj.put("symbol", item.symbol)
+                obj.put("horizon", item.horizonLabel)
+                obj.put("modelType", item.modelType)
+                obj.put("issuedTime", timeFmt.format(Date(item.issuedTimestamp)))
+                obj.put("targetTime", timeFmt.format(Date(item.targetTimestamp)))
+                obj.put("predictedPrice", if (item.predictedPrice != null) Formatters.formatRawPrice5Dec(item.predictedPrice) else "null")
+                obj.put("realizedPrice", realizedStr)
+                obj.put("errorPct", errorStr)
+                obj.put("coneStatus", coneStr)
+                obj.put("learningAction", item.learningAction)
+                obj.put("modelProvider", item.modelProvider)
+                val decision = DecisionAuditJoin.lookup(decisions, item.symbol, item.issuedTimestamp)
+                obj.put("decisionState", decision?.state ?: JSONObject.NULL)
+                obj.put(
+                    "decisionConfidence",
+                    if (decision != null && decision.confidence > 0.0) decision.confidence else JSONObject.NULL,
+                )
+                obj.put("decisionSource", decision?.source ?: JSONObject.NULL)
+                obj.put("decisionReason", decision?.reason ?: JSONObject.NULL)
+                obj.put(
+                    "newsVeto",
+                    if (decision != null) decision.newsVeto else JSONObject.NULL,
+                )
+                obj.put(
+                    "newsSentiment",
+                    if (decision != null) decision.newsSentiment else JSONObject.NULL,
+                )
+                obj.put("regimeState", decision?.regimeState?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+                obj.put("executionMode", decision?.executionMode?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+                jsonArray.put(obj)
+            }
+            return@withContext jsonArray.toString()
         }
-        return@withContext jsonArray.toString()
-    }
 
     /** Export prediction ledger as Parquet format (columnar, efficient) */
-    suspend fun exportPredictionLedgerParquet(): String = withContext(Dispatchers.IO) {
-        val all = database.predictionDao().getAllPredictions()
-        val lines = mutableListOf<String>()
-        val decisions = DecisionAuditJoin.indexOf(database.decisionRecordDao().getAllDecisionRecords())
-        val timeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-        // Parquet header
-        lines.add("prediction_id,symbol,horizon,model_type,issued_timestamp,target_timestamp,predicted_price,realized_price,error_pct,cone_status,learning_action,decision_state,decision_confidence,decision_source,decision_reason,news_veto,news_sentiment,regime_state,execution_mode")
-        for (item in all) {
-            val realizedStr = if (item.settled && item.realizedPrice != null) Formatters.formatRawPrice5Dec(item.realizedPrice) else ""
-            val errorStr = if (item.settled && item.errorPct != null) String.format(Locale.US, "%.2f", item.errorPct) else ""
-            val coneStr = if (item.settled) (if (item.inCone == true) "HIT" else "BREACH") else "PENDING"
-            val decision = DecisionAuditJoin.lookup(decisions, item.symbol, item.issuedTimestamp)
-            lines.add(
-                "${item.id},${item.symbol},${item.horizonLabel},${item.modelType},${item.modelProvider},${timeFmt.format(Date(item.issuedTimestamp))},${timeFmt.format(Date(item.targetTimestamp))},${Formatters.formatRawPrice5Dec(item.predictedPrice)},$realizedStr,$errorStr,$coneStr,${item.learningAction}," +
-                    "${decision?.state ?: ""},${DecisionAuditJoin.confidenceCell(decision)}," +
-                    "${decision?.source ?: ""},${DecisionAuditJoin.singleLineReason(decision)}," +
-                    "${DecisionAuditJoin.newsVetoCell(decision)},${DecisionAuditJoin.newsSentimentCell(decision)}," +
-                    "${decision?.regimeState ?: ""},${decision?.executionMode ?: ""}"
-            )
+    suspend fun exportPredictionLedgerParquet(): String =
+        withContext(Dispatchers.IO) {
+            val all = database.predictionDao().getAllPredictions()
+            val lines = mutableListOf<String>()
+            val decisions = DecisionAuditJoin.indexOf(database.decisionRecordDao().getAllDecisionRecords())
+            val timeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            // Parquet header
+            lines.add("prediction_id,symbol,horizon,model_type,issued_timestamp,target_timestamp,predicted_price,realized_price,error_pct,cone_status,learning_action,decision_state,decision_confidence,decision_source,decision_reason,news_veto,news_sentiment,regime_state,execution_mode")
+            for (item in all) {
+                val realizedStr = if (item.settled && item.realizedPrice != null) Formatters.formatRawPrice5Dec(item.realizedPrice) else ""
+                val errorStr = if (item.settled && item.errorPct != null) String.format(Locale.US, "%.2f", item.errorPct) else ""
+                val coneStr = if (item.settled) (if (item.inCone == true) "HIT" else "BREACH") else "PENDING"
+                val decision = DecisionAuditJoin.lookup(decisions, item.symbol, item.issuedTimestamp)
+                lines.add(
+                    "${item.id},${item.symbol},${item.horizonLabel},${item.modelType},${item.modelProvider},${timeFmt.format(Date(item.issuedTimestamp))},${timeFmt.format(Date(item.targetTimestamp))},${Formatters.formatRawPrice5Dec(item.predictedPrice)},$realizedStr,$errorStr,$coneStr,${item.learningAction}," +
+                        "${decision?.state ?: ""},${DecisionAuditJoin.confidenceCell(decision)}," +
+                        "${decision?.source ?: ""},${DecisionAuditJoin.singleLineReason(decision)}," +
+                        "${DecisionAuditJoin.newsVetoCell(decision)},${DecisionAuditJoin.newsSentimentCell(decision)}," +
+                        "${decision?.regimeState ?: ""},${decision?.executionMode ?: ""}",
+                )
+            }
+            return@withContext lines.joinToString("\n")
         }
-        return@withContext lines.joinToString("\n")
-    }
 
     /** Export audit ledger with all formats (CSV, JSON, Parquet) */
-    suspend fun exportAuditLedgerAllFormats(): Triple<String, String, String> = withContext(Dispatchers.IO) {
-        val csv = exportAuditLedgerCsv()
-        val json = exportPredictionLedgerJson()
-        val parquet = exportPredictionLedgerParquet()
-        return@withContext Triple(csv, json, parquet)
-    }
+    suspend fun exportAuditLedgerAllFormats(): Triple<String, String, String> =
+        withContext(Dispatchers.IO) {
+            val csv = exportAuditLedgerCsv()
+            val json = exportPredictionLedgerJson()
+            val parquet = exportPredictionLedgerParquet()
+            return@withContext Triple(csv, json, parquet)
+        }
 
     fun generate4TabUniverseCsv(
         initialUniverse: List<Map<String, Any>>,
         step1Passed: List<ScreenedCoin>,
-
         step2Passed: List<Pair<ScreenedCoin, List<Double>>>,
-        step3Ranked: List<ScreenedCoin>
+        step3Ranked: List<ScreenedCoin>,
     ): String {
         val sb = StringBuilder()
 
@@ -2574,11 +2821,11 @@ data class AssetEvaluationResult(
     /** D7: the catalogue ideas the active regime permitted for this evaluation. */
     val catalogueCandidates: List<TradeIdea> = emptyList(),
     /** §3: the one-line liquidity magnet shown beneath the spot price. */
-    val painPathPrior: String? = null
+    val painPathPrior: String? = null,
 )
 
 /** Percent move of each ensemble leg at one horizon, as the §29 router reads them. */
 private data class ForecastLegs(
     val kinematicPct: Double,
-    val tsfmPct: Double
+    val tsfmPct: Double,
 )

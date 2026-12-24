@@ -30,7 +30,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class ServiceLocatorRobolectricTest {
-
     private lateinit var context: Context
 
     @Before
@@ -67,38 +66,44 @@ class ServiceLocatorRobolectricTest {
     fun `production graph wires a real Room database with the ledger tables`() {
         val graph = ServiceLocator.graph(context)
         val db = graph.database.openHelper.writableDatabase
-        val registeredTables = db.query("SELECT name FROM sqlite_master WHERE type='table'").use { c ->
-            val names = mutableSetOf<String>()
-            while (c.moveToNext()) names.add(c.getString(0))
-            names
-        }
+        val registeredTables =
+            db.query("SELECT name FROM sqlite_master WHERE type='table'").use { c ->
+                val names = mutableSetOf<String>()
+                while (c.moveToNext()) names.add(c.getString(0))
+                names
+            }
         assertTrue("predictions table missing", "predictions" in registeredTables)
         assertTrue("screened_coins table missing", "screened_coins" in registeredTables)
     }
 
     @Test
     fun `test override takes precedence over production wiring`() {
-        val fakeDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        val fakeRepo = AlphaPulseRepository(
-            client = ResilientBinanceClient(),
-            database = fakeDb,
-            cacheDir = null,
-            wsManager = BinanceWebSocketManager()
-        )
-        val fakeGraph = ServiceLocator.Graph(
-            client = ResilientBinanceClient(),
-            database = fakeDb,
-            wsManager = BinanceWebSocketManager(),
-            repository = fakeRepo,
-            cacheDir = null,
-            failoverProvider = FailoverExchangeProvider(
-                binanceProvider = BinanceProvider(ResilientBinanceClient(), BinanceWebSocketManager()),
-                bybitProvider = BybitProvider(),
-                hyperliquidProvider = HyperliquidProvider()
+        val fakeDb =
+            Room
+                .inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+        val fakeRepo =
+            AlphaPulseRepository(
+                client = ResilientBinanceClient(),
+                database = fakeDb,
+                cacheDir = null,
+                wsManager = BinanceWebSocketManager(),
             )
-        )
+        val fakeGraph =
+            ServiceLocator.Graph(
+                client = ResilientBinanceClient(),
+                database = fakeDb,
+                wsManager = BinanceWebSocketManager(),
+                repository = fakeRepo,
+                cacheDir = null,
+                failoverProvider =
+                    FailoverExchangeProvider(
+                        binanceProvider = BinanceProvider(ResilientBinanceClient(), BinanceWebSocketManager()),
+                        bybitProvider = BybitProvider(),
+                        hyperliquidProvider = HyperliquidProvider(),
+                    ),
+            )
 
         ServiceLocator.overrideForTesting(fakeGraph)
 
@@ -112,25 +117,33 @@ class ServiceLocatorRobolectricTest {
 
     @Test
     fun `reset drops the test override`() {
-        val fakeGraph = ServiceLocator.Graph(
-            client = ResilientBinanceClient(),
-            database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
-                .allowMainThreadQueries().build(),
-            wsManager = BinanceWebSocketManager(),
-            repository = AlphaPulseRepository(
-                ResilientBinanceClient(),
-                Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
-                    .allowMainThreadQueries().build(),
-                null,
-                BinanceWebSocketManager()
-            ),
-            cacheDir = null,
-            failoverProvider = FailoverExchangeProvider(
-                binanceProvider = BinanceProvider(ResilientBinanceClient(), BinanceWebSocketManager()),
-                bybitProvider = BybitProvider(),
-                hyperliquidProvider = HyperliquidProvider()
+        val fakeGraph =
+            ServiceLocator.Graph(
+                client = ResilientBinanceClient(),
+                database =
+                    Room
+                        .inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+                        .allowMainThreadQueries()
+                        .build(),
+                wsManager = BinanceWebSocketManager(),
+                repository =
+                    AlphaPulseRepository(
+                        ResilientBinanceClient(),
+                        Room
+                            .inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+                            .allowMainThreadQueries()
+                            .build(),
+                        null,
+                        BinanceWebSocketManager(),
+                    ),
+                cacheDir = null,
+                failoverProvider =
+                    FailoverExchangeProvider(
+                        binanceProvider = BinanceProvider(ResilientBinanceClient(), BinanceWebSocketManager()),
+                        bybitProvider = BybitProvider(),
+                        hyperliquidProvider = HyperliquidProvider(),
+                    ),
             )
-        )
         ServiceLocator.overrideForTesting(fakeGraph)
         assertSame(fakeGraph, ServiceLocator.graph(context))
 
@@ -140,5 +153,4 @@ class ServiceLocatorRobolectricTest {
         val prod = ServiceLocator.graph(context)
         assertTrue(prod !== fakeGraph)
     }
-
 }

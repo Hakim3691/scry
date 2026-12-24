@@ -1,10 +1,10 @@
 package org.daemonlogic.scry.domain.pattern
 
-import kotlin.math.ln
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.ln
 
 /**
  * §4 — the online SGD step that the ledger's "SGD LEARNING ACTION" column reports.
@@ -17,10 +17,13 @@ import org.junit.Test
  * Spec Ref: Directive §4 Mathematical Optimization & Gradient Updates
  */
 class PatternSgdLearnerBddSpec {
-
-    private val classes = listOf(
-        "bullish-engulfing", "bearish-engulfing", "piercing-line", "dark-cloud-cover"
-    )
+    private val classes =
+        listOf(
+            "bullish-engulfing",
+            "bearish-engulfing",
+            "piercing-line",
+            "dark-cloud-cover",
+        )
 
     private fun oneHot(id: String): DoubleArray {
         val vector = DoubleArray(classes.size)
@@ -41,7 +44,7 @@ class PatternSgdLearnerBddSpec {
             "Cross-entropy of an uninformative model over C classes is ln C",
             ln(4.0),
             model.loss(features, "bullish-engulfing"),
-            1e-12
+            1e-12,
         )
     }
 
@@ -59,7 +62,7 @@ class PatternSgdLearnerBddSpec {
         assertEquals(
             "The ledger must record the reinforcement wording",
             "SGD Step: +w_reinforce (Loss: ${String.format(java.util.Locale.US, "%.2f", before)})",
-            step.action
+            step.action,
         )
         assertTrue(step.reinforced)
         assertTrue("A step must move weights", step.weightDelta > 0.0)
@@ -80,16 +83,16 @@ class PatternSgdLearnerBddSpec {
         assertTrue(
             "The miss must lower the probability of the class that was called: $step",
             probabilityAfter[classes.indexOf("piercing-line")] <
-                probabilityBefore[classes.indexOf("piercing-line")]
+                probabilityBefore[classes.indexOf("piercing-line")],
         )
         assertTrue(
             "The realized class must gain probability at the expense of the call",
             probabilityAfter[classes.indexOf("dark-cloud-cover")] >
-                probabilityBefore[classes.indexOf("dark-cloud-cover")]
+                probabilityBefore[classes.indexOf("dark-cloud-cover")],
         )
         assertTrue(
             "The ledger must record the penalty wording: ${step.action}",
-            step.action.startsWith("SGD Step: - w_penalty (Loss: ")
+            step.action.startsWith("SGD Step: - w_penalty (Loss: "),
         )
     }
 
@@ -115,7 +118,7 @@ class PatternSgdLearnerBddSpec {
             "A corrupt row must mean relearning, not a crash at settlement",
             0.25,
             restored.probabilities(oneHot("bullish-engulfing")).first(),
-            1e-12
+            1e-12,
         )
     }
 }

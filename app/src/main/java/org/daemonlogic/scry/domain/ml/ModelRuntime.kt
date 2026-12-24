@@ -20,7 +20,10 @@ import java.io.File
  */
 
 /** Hardware/runtime backend a model can be executed on. */
-enum class InferenceBackend(val displayName: String, val accelerator: String) {
+enum class InferenceBackend(
+    val displayName: String,
+    val accelerator: String,
+) {
     /** `ai.onnxruntime` ORT Mobile, optionally with the NNAPI execution provider. */
     ONNX_RUNTIME_MOBILE("ONNX Runtime Mobile", "CPU/GPU/NPU"),
 
@@ -31,7 +34,7 @@ enum class InferenceBackend(val displayName: String, val accelerator: String) {
     NNAPI("Android NNAPI", "NPU/DSP"),
 
     /** Plain CPU math — the deterministic fallback tier, never a neural claim. */
-    DETERMINISTIC("Deterministic", "CPU")
+    DETERMINISTIC("Deterministic", "CPU"),
 }
 
 /**
@@ -54,11 +57,10 @@ data class ModelArtifact(
     val licenseApproved: Boolean = false,
     val inputNames: List<String> = emptyList(),
     val outputNames: List<String> = emptyList(),
-    val requiresDropoutSampling: Boolean = false
+    val requiresDropoutSampling: Boolean = false,
 ) {
     /** True when the artifact can actually be executed on device today. */
-    fun isDeployable(): Boolean =
-        licenseApproved && file != null && file.exists() && file.length() > 0L
+    fun isDeployable(): Boolean = licenseApproved && file != null && file.exists() && file.length() > 0L
 
     /** Human-readable provenance tag stamped onto every prediction (§55). */
     fun provenance(): String = "$modelId@$version/$quantization/${preferredBackend.name}"
@@ -97,7 +99,7 @@ data class BackendCapability(
     val available: Boolean,
     val supported: Boolean,
     val latencyMs: Int,
-    val detail: String
+    val detail: String,
 ) {
     val executable: Boolean get() = available && supported
 }
@@ -111,7 +113,6 @@ data class BackendCapability(
  * root can install ORT/ExecuTorch backends after the JNI libraries load.
  */
 object ModelRuntimeRegistry {
-
     private val runtimes = LinkedHashMap<InferenceBackend, InferenceRuntime>()
 
     @Synchronized
@@ -144,16 +145,16 @@ object ModelRuntimeRegistry {
     @Synchronized
     fun select(artifact: ModelArtifact): InferenceRuntime? {
         if (!artifact.licenseApproved) return null
-        val candidates = buildList {
-            runtimes[artifact.preferredBackend]?.let { add(it) }
-            addAll(runtimes.values.filter { it.backend != artifact.preferredBackend })
-        }
+        val candidates =
+            buildList {
+                runtimes[artifact.preferredBackend]?.let { add(it) }
+                addAll(runtimes.values.filter { it.backend != artifact.preferredBackend })
+            }
         return candidates.firstOrNull { it.isAvailable() && it.supports(artifact) }
     }
 
     /** Convenience: open a session for [artifact] through the best runtime. */
-    fun openSession(artifact: ModelArtifact): InferenceSession? =
-        select(artifact)?.openSession(artifact)
+    fun openSession(artifact: ModelArtifact): InferenceSession? = select(artifact)?.openSession(artifact)
 }
 
 /**
@@ -162,11 +163,10 @@ object ModelRuntimeRegistry {
  * rather than first-call JIT/allocator noise.
  */
 object RuntimeCapabilityProbe {
-
     fun probe(
         artifact: ModelArtifact,
         warmInputs: Map<String, FloatArray> = emptyMap(),
-        iterations: Int = 1
+        iterations: Int = 1,
     ): BackendCapability {
         if (!artifact.licenseApproved) {
             return BackendCapability(
@@ -175,7 +175,7 @@ object RuntimeCapabilityProbe {
                 available = false,
                 supported = false,
                 latencyMs = 0,
-                detail = "license not approved: ${artifact.licenseId}"
+                detail = "license not approved: ${artifact.licenseId}",
             )
         }
         if (!artifact.isDeployable()) {
@@ -185,29 +185,31 @@ object RuntimeCapabilityProbe {
                 available = false,
                 supported = false,
                 latencyMs = 0,
-                detail = "artifact not deployed"
+                detail = "artifact not deployed",
             )
         }
 
-        val runtime = ModelRuntimeRegistry.select(artifact)
-            ?: return BackendCapability(
-                modelId = artifact.modelId,
-                backend = artifact.preferredBackend,
-                available = ModelRuntimeRegistry.available().isNotEmpty(),
-                supported = false,
-                latencyMs = 0,
-                detail = "no registered runtime supports ${artifact.preferredBackend}"
-            )
+        val runtime =
+            ModelRuntimeRegistry.select(artifact)
+                ?: return BackendCapability(
+                    modelId = artifact.modelId,
+                    backend = artifact.preferredBackend,
+                    available = ModelRuntimeRegistry.available().isNotEmpty(),
+                    supported = false,
+                    latencyMs = 0,
+                    detail = "no registered runtime supports ${artifact.preferredBackend}",
+                )
 
-        val session = runtime.openSession(artifact)
-            ?: return BackendCapability(
-                modelId = artifact.modelId,
-                backend = runtime.backend,
-                available = true,
-                supported = false,
-                latencyMs = 0,
-                detail = "session open failed"
-            )
+        val session =
+            runtime.openSession(artifact)
+                ?: return BackendCapability(
+                    modelId = artifact.modelId,
+                    backend = runtime.backend,
+                    available = true,
+                    supported = false,
+                    latencyMs = 0,
+                    detail = "session open failed",
+                )
 
         return try {
             var totalNanos = 0L
@@ -224,7 +226,7 @@ object RuntimeCapabilityProbe {
                 available = true,
                 supported = ran > 0,
                 latencyMs = if (ran > 0) (totalNanos / (ran * 1_000_000L)).toInt() else 0,
-                detail = if (ran > 0) "warm pass ok ($ran/$iterations)" else "forward pass failed"
+                detail = if (ran > 0) "warm pass ok ($ran/$iterations)" else "forward pass failed",
             )
         } finally {
             runCatching { session.close() }

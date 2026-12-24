@@ -11,9 +11,9 @@
 
 package org.daemonlogic.scry.domain.agent
 
-import org.daemonlogic.scry.domain.decision.DecisionState
 import org.daemonlogic.scry.domain.decision.DecisionInputs
 import org.daemonlogic.scry.domain.decision.DecisionRouter
+import org.daemonlogic.scry.domain.decision.DecisionState
 import org.daemonlogic.scry.domain.decision.Needle3DecisionRouter
 import kotlin.math.abs
 import kotlin.math.max
@@ -23,7 +23,7 @@ enum class AgentHealth {
     HEALTHY,
     UNHEALTHY,
     FAILING,
-    OFFLINE
+    OFFLINE,
 }
 
 /** AgentTelemetry - Telemetry snapshot for a running agent. */
@@ -33,7 +33,7 @@ data class AgentTelemetry(
     /** No failed execution has been recorded yet. */
     val lastSuccess: Boolean = true,
     val lastError: String? = null,
-    val averageDurationMs: Long = 0L
+    val averageDurationMs: Long = 0L,
 )
 
 /** BaseAgent - Core interface all 7 agents implement.
@@ -41,7 +41,6 @@ data class AgentTelemetry(
  * health status, version, telemetry, and failure fallback.
  */
 interface BaseAgent<In : Any, Out : Any> {
-
     /** Agent unique identifier */
     val agentId: String
 
@@ -64,7 +63,11 @@ interface BaseAgent<In : Any, Out : Any> {
     fun execute(inputs: In): Out?
 
     /** Update agent health and telemetry after execution. */
-    fun updateHealth(isSuccessful: Boolean, error: String?, durationMs: Long)
+    fun updateHealth(
+        isSuccessful: Boolean,
+        error: String?,
+        durationMs: Long,
+    )
 
     /** Reset agent state (called on startup or recovery). */
     fun reset()
@@ -81,7 +84,6 @@ interface BaseAgent<In : Any, Out : Any> {
  * and returns `null` instead of corrupting downstream state.
  */
 abstract class BaseAgentImpl<In : Any, Out : Any> : BaseAgent<In, Out> {
-
     final override var health: AgentHealth = AgentHealth.HEALTHY
         private set
 
@@ -99,7 +101,7 @@ abstract class BaseAgentImpl<In : Any, Out : Any> : BaseAgent<In, Out> {
             updateHealth(
                 isSuccessful = output != null,
                 error = if (output == null) "Agent produced no output" else null,
-                durationMs = elapsedMs
+                durationMs = elapsedMs,
             )
             output
         } catch (e: Exception) {
@@ -109,24 +111,30 @@ abstract class BaseAgentImpl<In : Any, Out : Any> : BaseAgent<In, Out> {
         }
     }
 
-    final override fun updateHealth(isSuccessful: Boolean, error: String?, durationMs: Long) {
+    final override fun updateHealth(
+        isSuccessful: Boolean,
+        error: String?,
+        durationMs: Long,
+    ) {
         val previous = telemetry
         val executions = previous.executionCount + 1L
         val average = ((previous.averageDurationMs * previous.executionCount) + durationMs) / executions
 
-        telemetry = AgentTelemetry(
-            executionCount = executions,
-            lastExecutionDurationMs = durationMs,
-            lastSuccess = isSuccessful,
-            lastError = error,
-            averageDurationMs = average
-        )
+        telemetry =
+            AgentTelemetry(
+                executionCount = executions,
+                lastExecutionDurationMs = durationMs,
+                lastSuccess = isSuccessful,
+                lastError = error,
+                averageDurationMs = average,
+            )
 
-        health = when {
-            isSuccessful -> AgentHealth.HEALTHY
-            error != null -> AgentHealth.FAILING
-            else -> AgentHealth.UNHEALTHY
-        }
+        health =
+            when {
+                isSuccessful -> AgentHealth.HEALTHY
+                error != null -> AgentHealth.FAILING
+                else -> AgentHealth.UNHEALTHY
+            }
     }
 
     final override fun reset() {
@@ -135,16 +143,16 @@ abstract class BaseAgentImpl<In : Any, Out : Any> : BaseAgent<In, Out> {
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Agent 1: Ingestion Agent                                            */
-/* ------------------------------------------------------------------ */
+// ------------------------------------------------------------------
+// Agent 1: Ingestion Agent
+// ------------------------------------------------------------------
 
 data class IngestionInput(
     val symbol: String,
     val marketData: Map<String, Any>,
     val normalizedPriceData: Map<String, Double> = emptyMap(),
     val orderBookSnapshot: Map<String, Double> = emptyMap(),
-    val priceHistory: List<Double> = emptyList()
+    val priceHistory: List<Double> = emptyList(),
 )
 
 data class IngestionOutput(
@@ -157,12 +165,11 @@ data class IngestionOutput(
     val quoteVolume: Double,
     val priceHistory: List<Double>,
     val orderBookSnapshot: Map<String, Double>,
-    val currentRegime: String
+    val currentRegime: String,
 )
 
 /** Ingestion Agent - validates, normalises and time-stamps incoming market data. */
 class IngestionAgent : BaseAgentImpl<IngestionInput, IngestionOutput>() {
-
     override val agentId = "Ingestion"
     override val version = "1.0"
     override val executionTimeoutMs = 5000L
@@ -187,10 +194,11 @@ class IngestionAgent : BaseAgentImpl<IngestionInput, IngestionOutput>() {
         // evaluation of a coin whose depth call failed look like a balanced book.
         val bidRatio = (inputs.marketData["bidRatioPct"] as? Double)?.div(100.0)
         val netImbalance = (inputs.marketData["netImbalanceUsdt"] as? Double) ?: 0.0
-        val orderBookSnapshot = buildMap {
-            bidRatio?.let { put("bidRatio", it.coerceIn(0.0, 1.0)) }
-            put("imbalance", netImbalance / max(1.0, lastPrice))
-        }
+        val orderBookSnapshot =
+            buildMap {
+                bidRatio?.let { put("bidRatio", it.coerceIn(0.0, 1.0)) }
+                put("imbalance", netImbalance / max(1.0, lastPrice))
+            }
 
         return IngestionOutput(
             symbol = inputs.symbol,
@@ -202,29 +210,29 @@ class IngestionAgent : BaseAgentImpl<IngestionInput, IngestionOutput>() {
             quoteVolume = quoteVolume,
             priceHistory = priceHistory,
             orderBookSnapshot = orderBookSnapshot,
-            currentRegime = determineRegime(priceChange)
+            currentRegime = determineRegime(priceChange),
         )
     }
 
-    override fun validateInputs(inputs: Any): Boolean =
-        inputs is IngestionInput && inputs.symbol.isNotBlank() && inputs.marketData.isNotEmpty()
+    override fun validateInputs(inputs: Any): Boolean = inputs is IngestionInput && inputs.symbol.isNotBlank() && inputs.marketData.isNotEmpty()
 
     /** Provisional regime label derived from the 24h move; refined by the Market-State Agent. */
-    private fun determineRegime(priceChange: Double): String = when {
-        priceChange > 0.5 -> "State 1: Momentum Burst"
-        priceChange < -0.5 -> "State 0: Mean-Reverting"
-        else -> "State 0: Mean-Reverting"
-    }
+    private fun determineRegime(priceChange: Double): String =
+        when {
+            priceChange > 0.5 -> "State 1: Momentum Burst"
+            priceChange < -0.5 -> "State 0: Mean-Reverting"
+            else -> "State 0: Mean-Reverting"
+        }
 }
 
-/* ------------------------------------------------------------------ */
-/* Agent 2: Market-State Agent                                         */
-/* ------------------------------------------------------------------ */
+// ------------------------------------------------------------------
+// Agent 2: Market-State Agent
+// ------------------------------------------------------------------
 
 data class MarketStateInput(
     val symbol: String,
     val priceData: Map<String, Double>,
-    val orderBookSnapshot: Map<String, Double>
+    val orderBookSnapshot: Map<String, Double>,
 )
 
 data class MarketStateOutput(
@@ -234,12 +242,11 @@ data class MarketStateOutput(
     val priceChange: Double,
     /** Null when the snapshot carried no order book (C-39). */
     val bidRatio: Double?,
-    val imbalance: Double
+    val imbalance: Double,
 )
 
 /** Market-State Agent - classifies the current Markov regime. */
 class MarketStateAgent : BaseAgentImpl<MarketStateInput, MarketStateOutput>() {
-
     override val agentId = "Market-State"
     override val version = "1.0"
     override val executionTimeoutMs = 3000L
@@ -252,11 +259,12 @@ class MarketStateAgent : BaseAgentImpl<MarketStateInput, MarketStateOutput>() {
         val bidRatio = inputs.orderBookSnapshot["bidRatio"]?.coerceIn(0.0, 1.0)
         val imbalance = inputs.orderBookSnapshot["imbalance"] ?: 0.0
 
-        val regime = when {
-            abs(priceChange) > 1.0 && (bidRatio ?: 0.0) > 0.6 -> "State 1: Momentum Burst"
-            abs(priceChange) < 0.3 && abs(imbalance) < 1.0 -> "State 0: Mean-Reverting"
-            else -> "State 1: Momentum Burst"
-        }
+        val regime =
+            when {
+                abs(priceChange) > 1.0 && (bidRatio ?: 0.0) > 0.6 -> "State 1: Momentum Burst"
+                abs(priceChange) < 0.3 && abs(imbalance) < 1.0 -> "State 0: Mean-Reverting"
+                else -> "State 1: Momentum Burst"
+            }
 
         // Confidence grows with the size of the move and with order-book directional bias.
         val moveStrength = (abs(priceChange) / 2.0).coerceIn(0.0, 1.0)
@@ -269,22 +277,22 @@ class MarketStateAgent : BaseAgentImpl<MarketStateInput, MarketStateOutput>() {
             regimeConfidence = regimeConfidence,
             priceChange = priceChange,
             bidRatio = bidRatio,
-            imbalance = imbalance
+            imbalance = imbalance,
         )
     }
 
     override fun validateInputs(inputs: Any): Boolean = inputs is MarketStateInput
 }
 
-/* ------------------------------------------------------------------ */
-/* Agent 3: Quant Vector Agent                                         */
-/* ------------------------------------------------------------------ */
+// ------------------------------------------------------------------
+// Agent 3: Quant Vector Agent
+// ------------------------------------------------------------------
 
 data class QuantVectorInput(
     val symbol: String,
     val currentRegime: String,
     val priceHistory: List<Double>,
-    val depthSnapshot: Map<String, Double>
+    val depthSnapshot: Map<String, Double>,
 )
 
 data class QuantVectorOutput(
@@ -292,12 +300,11 @@ data class QuantVectorOutput(
     val triFactorForecast: Double,
     val liquidityPath: Double,
     val quantVectorRegime: String,
-    val disagreement: Double
+    val disagreement: Double,
 )
 
 /** Quant Vector Agent - produces the kinematic + liquidity vector bundle. */
 class QuantVectorAgent : BaseAgentImpl<QuantVectorInput, QuantVectorOutput>() {
-
     override val agentId = "Quant Vector"
     override val version = "1.0"
     override val executionTimeoutMs = 4000L
@@ -309,12 +316,13 @@ class QuantVectorAgent : BaseAgentImpl<QuantVectorInput, QuantVectorOutput>() {
         val momentumBurst = inputs.currentRegime.contains("Burst")
 
         // Kinematic drift: last observed return, amplified inside a momentum regime.
-        val lastReturn = if (prices.size >= 2) {
-            val previous = prices[prices.size - 2]
-            (prices.last() - previous) / previous
-        } else {
-            0.0
-        }
+        val lastReturn =
+            if (prices.size >= 2) {
+                val previous = prices[prices.size - 2]
+                (prices.last() - previous) / previous
+            } else {
+                0.0
+            }
         val kinematic = lastReturn * if (momentumBurst) 1.5 else 0.5
 
         // Liquidity drift: order-book imbalance bias around the neutral 50% mark.
@@ -328,36 +336,35 @@ class QuantVectorAgent : BaseAgentImpl<QuantVectorInput, QuantVectorOutput>() {
             triFactorForecast = kinematic,
             liquidityPath = liquidityPath,
             quantVectorRegime = inputs.currentRegime,
-            disagreement = disagreement
+            disagreement = disagreement,
         )
     }
 
     override fun validateInputs(inputs: Any): Boolean = inputs is QuantVectorInput
 }
 
-/* ------------------------------------------------------------------ */
-/* Agent 4: TSFM Agent                                                 */
-/* ------------------------------------------------------------------ */
+// ------------------------------------------------------------------
+// Agent 4: TSFM Agent
+// ------------------------------------------------------------------
 
 data class TsfmInput(
     val symbol: String,
     val currentPrice: Double,
     val regime: String,
-    val quantVector: Double
+    val quantVector: Double,
 )
 
 data class TsfmOutput(
     val symbol: String,
     val tsfmForecast: Double,
     val regime: String,
-    val confidence: Double
+    val confidence: Double,
 )
 
 /** TSFM Agent - time-series foundation model forecast.
  * Placeholder deterministic inference until the on-device runtime is wired in.
  */
 class TsfmAgent : BaseAgentImpl<TsfmInput, TsfmOutput>() {
-
     override val agentId = "TSFM"
     override val version = "1.0"
     override val executionTimeoutMs = 8000L
@@ -371,7 +378,7 @@ class TsfmAgent : BaseAgentImpl<TsfmInput, TsfmOutput>() {
             symbol = inputs.symbol,
             tsfmForecast = computeDeterministicForecast(inputs),
             regime = inputs.regime,
-            confidence = 0.75
+            confidence = 0.75,
         )
     }
 
@@ -380,20 +387,21 @@ class TsfmAgent : BaseAgentImpl<TsfmInput, TsfmOutput>() {
     /** Deterministic stand-in for neural/chronos inference. */
     private fun computeDeterministicForecast(inputs: TsfmInput): Double {
         val quantInfluence = inputs.quantVector * 0.6
-        val regimeAdjustment = when {
-            inputs.regime.contains("Burst") -> 0.3
-            inputs.regime.contains("Mean-Reverting") -> -0.2
-            else -> 0.0
-        }
+        val regimeAdjustment =
+            when {
+                inputs.regime.contains("Burst") -> 0.3
+                inputs.regime.contains("Mean-Reverting") -> -0.2
+                else -> 0.0
+            }
         // Tiny scale so price level does not dominate a percentage forecast.
         val priceTrend = inputs.currentPrice * 0.0001
         return quantInfluence + regimeAdjustment + priceTrend
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Agent 5: Decision Router Agent                                      */
-/* ------------------------------------------------------------------ */
+// ------------------------------------------------------------------
+// Agent 5: Decision Router Agent
+// ------------------------------------------------------------------
 
 data class DecisionRouterInput(
     val symbol: String,
@@ -405,7 +413,7 @@ data class DecisionRouterInput(
     val modelDisagreement: Double,
     val dataFreshness: Double,
     val coneBreaches: Int = 0,
-    val recentErrors: Double = 0.0
+    val recentErrors: Double = 0.0,
 )
 
 /**
@@ -422,9 +430,8 @@ data class DecisionRouterInput(
  * actually asked for.
  */
 class DecisionRouterAgent(
-    private val injectedRouter: DecisionRouter? = null
+    private val injectedRouter: DecisionRouter? = null,
 ) : BaseAgentImpl<DecisionRouterInput, DecisionState>() {
-
     override val agentId = "Decision Router"
     override val version = "1.0"
     override val executionTimeoutMs = 2000L
@@ -452,17 +459,17 @@ class DecisionRouterAgent(
                 modelDisagreement = inputs.modelDisagreement,
                 dataFreshness = inputs.dataFreshness,
                 coneBreaches = inputs.coneBreaches,
-                recentErrors = inputs.recentErrors
-            )
+                recentErrors = inputs.recentErrors,
+            ),
         )
     }
 
     override fun validateInputs(inputs: Any): Boolean = inputs is DecisionRouterInput
 }
 
-/* ------------------------------------------------------------------ */
-/* Agent 6: Risk/Confidence Agent                                      */
-/* ------------------------------------------------------------------ */
+// ------------------------------------------------------------------
+// Agent 6: Risk/Confidence Agent
+// ------------------------------------------------------------------
 
 data class RiskConfidenceInput(
     val symbol: String,
@@ -473,19 +480,18 @@ data class RiskConfidenceInput(
     val liquidityConfidence: Double,
     val regimeConfidence: Double,
     val modelDisagreement: Double,
-    val dataFreshness: Double
+    val dataFreshness: Double,
 )
 
 data class RiskConfidenceOutput(
     val symbol: String,
     val decisionState: DecisionState,
     val confidence: Double,
-    val riskMetrics: Map<String, Double>
+    val riskMetrics: Map<String, Double>,
 )
 
 /** Risk/Confidence Agent - scores conviction and exposes the risk metrics. */
 class RiskConfidenceAgent : BaseAgentImpl<RiskConfidenceInput, RiskConfidenceOutput>() {
-
     override val agentId = "Risk/Confidence"
     override val version = "1.0"
     override val executionTimeoutMs = 2000L
@@ -495,22 +501,23 @@ class RiskConfidenceAgent : BaseAgentImpl<RiskConfidenceInput, RiskConfidenceOut
 
         val confidence = computeConfidence(inputs)
 
-        val riskMetrics = mapOf(
-            "confidence" to confidence,
-            "triFactorForecast" to inputs.triFactorForecast,
-            "tsfmForecast" to inputs.tsfmForecast,
-            "lobConfidence" to inputs.lobConfidence,
-            "liquidityConfidence" to inputs.liquidityConfidence,
-            "regimeConfidence" to inputs.regimeConfidence,
-            "modelDisagreement" to inputs.modelDisagreement,
-            "dataFreshness" to inputs.dataFreshness
-        )
+        val riskMetrics =
+            mapOf(
+                "confidence" to confidence,
+                "triFactorForecast" to inputs.triFactorForecast,
+                "tsfmForecast" to inputs.tsfmForecast,
+                "lobConfidence" to inputs.lobConfidence,
+                "liquidityConfidence" to inputs.liquidityConfidence,
+                "regimeConfidence" to inputs.regimeConfidence,
+                "modelDisagreement" to inputs.modelDisagreement,
+                "dataFreshness" to inputs.dataFreshness,
+            )
 
         return RiskConfidenceOutput(
             symbol = inputs.symbol,
             decisionState = inputs.decisionState,
             confidence = confidence,
-            riskMetrics = riskMetrics
+            riskMetrics = riskMetrics,
         )
     }
 
@@ -524,10 +531,11 @@ class RiskConfidenceAgent : BaseAgentImpl<RiskConfidenceInput, RiskConfidenceOut
         val tsfmSign = inputs.tsfmForecast.compareTo(0.0)
         val directionAgreement = if (triSign == tsfmSign && triSign != 0) 1.0 else 0.0
 
-        val base = 0.35 * directionAgreement +
-            0.25 * inputs.lobConfidence.coerceIn(0.0, 1.0) +
-            0.20 * inputs.liquidityConfidence.coerceIn(0.0, 1.0) +
-            0.20 * inputs.regimeConfidence.coerceIn(0.0, 1.0)
+        val base =
+            0.35 * directionAgreement +
+                0.25 * inputs.lobConfidence.coerceIn(0.0, 1.0) +
+                0.20 * inputs.liquidityConfidence.coerceIn(0.0, 1.0) +
+                0.20 * inputs.regimeConfidence.coerceIn(0.0, 1.0)
 
         val disagreementPenalty = 0.30 * inputs.modelDisagreement.coerceIn(0.0, 1.0)
         val stalenessPenalty = 0.20 * (1.0 - inputs.dataFreshness.coerceIn(0.0, 1.0))
@@ -536,9 +544,9 @@ class RiskConfidenceAgent : BaseAgentImpl<RiskConfidenceInput, RiskConfidenceOut
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Agent 7: Narrator Agent                                             */
-/* ------------------------------------------------------------------ */
+// ------------------------------------------------------------------
+// Agent 7: Narrator Agent
+// ------------------------------------------------------------------
 
 data class NarratorInput(
     val symbol: String,
@@ -551,14 +559,13 @@ data class NarratorInput(
     val dataFreshness: Double,
     val coneBreaches: Int,
     val recentErrors: Double,
-    val riskMetrics: Map<String, Double>
+    val riskMetrics: Map<String, Double>,
 )
 
 /** Narrator Agent - renders a structured JSON explanation.
  * Every number is copied from the engine state; the agent never invents values.
  */
 class NarratorAgent : BaseAgentImpl<NarratorInput, String>() {
-
     override val agentId = "Narrator"
     override val version = "1.0"
     override val executionTimeoutMs = 3000L
@@ -566,9 +573,10 @@ class NarratorAgent : BaseAgentImpl<NarratorInput, String>() {
     override fun executeInternal(inputs: NarratorInput): String? {
         if (inputs.symbol.isBlank()) return null
 
-        val metrics = inputs.riskMetrics.entries.joinToString(",") { (key, value) ->
-            "\"${escape(key)}\":${number(value)}"
-        }
+        val metrics =
+            inputs.riskMetrics.entries.joinToString(",") { (key, value) ->
+                "\"${escape(key)}\":${number(value)}"
+            }
 
         return buildString {
             append("{")
@@ -590,11 +598,13 @@ class NarratorAgent : BaseAgentImpl<NarratorInput, String>() {
     override fun validateInputs(inputs: Any): Boolean = inputs is NarratorInput
 
     private fun number(value: Double): String =
-        if (value.isNaN() || value.isInfinite()) "null"
-        else String.format(java.util.Locale.US, "%.4f", value)
+        if (value.isNaN() || value.isInfinite()) {
+            "null"
+        } else {
+            String.format(java.util.Locale.US, "%.4f", value)
+        }
 
-    private fun escape(value: String): String =
-        value.replace("\\", "\\\\").replace("\"", "\\\"")
+    private fun escape(value: String): String = value.replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
 /** AgentDAG - The directed-acyclic-graph orchestrator that sequences the 7 agents.
@@ -607,7 +617,6 @@ class NarratorAgent : BaseAgentImpl<NarratorInput, String>() {
  * - Expose final output after all agents have executed
  */
 object AgentDAG {
-
     /** Execute the full 7-agent pipeline.
      * @param ingestion Inputs for the Ingestion Agent (market data, symbol)
      * @return The final DecisionState after all agents, or null if pipeline fails
@@ -628,77 +637,82 @@ object AgentDAG {
         recentErrors: Double = 0.0,
         priceHistory: List<Double> = emptyList(),
         // §29: on-device Needle 3 by default; callers and tests may substitute a router.
-        decisionRouter: DecisionRouter? = null
+        decisionRouter: DecisionRouter? = null,
     ): DecisionState? {
-
         // Agent 1: Ingestion Agent - validates and normalizes market data
-        val ingestionResult = IngestionAgent().execute(
-            IngestionInput(
-                symbol = symbol,
-                marketData = marketData,
-                priceHistory = priceHistory
-            )
-        ) ?: return null
+        val ingestionResult =
+            IngestionAgent().execute(
+                IngestionInput(
+                    symbol = symbol,
+                    marketData = marketData,
+                    priceHistory = priceHistory,
+                ),
+            ) ?: return null
 
         // Agent 2: Market-State Agent - determines current market regime
-        val marketStateResult = MarketStateAgent().execute(
-            MarketStateInput(
-                symbol = ingestionResult.symbol,
-                priceData = mapOf("priceChangePercent" to ingestionResult.priceChangePercent),
-                orderBookSnapshot = ingestionResult.orderBookSnapshot
-            )
-        ) ?: return null
+        val marketStateResult =
+            MarketStateAgent().execute(
+                MarketStateInput(
+                    symbol = ingestionResult.symbol,
+                    priceData = mapOf("priceChangePercent" to ingestionResult.priceChangePercent),
+                    orderBookSnapshot = ingestionResult.orderBookSnapshot,
+                ),
+            ) ?: return null
 
         // Agent 3: Quant Vector Agent - produces kinematic + liquidity vectors
-        val quantVectorResult = QuantVectorAgent().execute(
-            QuantVectorInput(
-                symbol = ingestionResult.symbol,
-                currentRegime = marketStateResult.currentRegime,
-                priceHistory = ingestionResult.priceHistory,
-                depthSnapshot = ingestionResult.orderBookSnapshot
-            )
-        ) ?: return null
+        val quantVectorResult =
+            QuantVectorAgent().execute(
+                QuantVectorInput(
+                    symbol = ingestionResult.symbol,
+                    currentRegime = marketStateResult.currentRegime,
+                    priceHistory = ingestionResult.priceHistory,
+                    depthSnapshot = ingestionResult.orderBookSnapshot,
+                ),
+            ) ?: return null
 
         // Agent 4: TSFM Agent - produces time-series foundation model forecast
-        val tsfmResult = TsfmAgent().execute(
-            TsfmInput(
-                symbol = ingestionResult.symbol,
-                currentPrice = ingestionResult.lastPrice,
-                regime = marketStateResult.currentRegime,
-                quantVector = quantVectorResult.triFactorForecast
-            )
-        ) ?: return null
+        val tsfmResult =
+            TsfmAgent().execute(
+                TsfmInput(
+                    symbol = ingestionResult.symbol,
+                    currentPrice = ingestionResult.lastPrice,
+                    regime = marketStateResult.currentRegime,
+                    quantVector = quantVectorResult.triFactorForecast,
+                ),
+            ) ?: return null
 
         // Agent 5: Decision Router - determines trade signal
-        val decisionResult = DecisionRouterAgent(decisionRouter).execute(
-            DecisionRouterInput(
-                symbol = ingestionResult.symbol,
-                triFactorForecast = quantVectorResult.triFactorForecast,
-                tsfmForecast = tsfmResult.tsfmForecast,
-                lobConfidence = lobConfidence,
-                liquidityConfidence = liquidityConfidence,
-                regimeConfidence = regimeConfidence,
-                modelDisagreement = modelDisagreement,
-                dataFreshness = dataFreshness,
-                coneBreaches = coneBreaches,
-                recentErrors = recentErrors
-            )
-        ) ?: return null
+        val decisionResult =
+            DecisionRouterAgent(decisionRouter).execute(
+                DecisionRouterInput(
+                    symbol = ingestionResult.symbol,
+                    triFactorForecast = quantVectorResult.triFactorForecast,
+                    tsfmForecast = tsfmResult.tsfmForecast,
+                    lobConfidence = lobConfidence,
+                    liquidityConfidence = liquidityConfidence,
+                    regimeConfidence = regimeConfidence,
+                    modelDisagreement = modelDisagreement,
+                    dataFreshness = dataFreshness,
+                    coneBreaches = coneBreaches,
+                    recentErrors = recentErrors,
+                ),
+            ) ?: return null
 
         // Agent 6: Risk/Confidence Agent - computes confidence score and risk metrics
-        val riskResult = RiskConfidenceAgent().execute(
-            RiskConfidenceInput(
-                symbol = ingestionResult.symbol,
-                decisionState = decisionResult,
-                triFactorForecast = quantVectorResult.triFactorForecast,
-                tsfmForecast = tsfmResult.tsfmForecast,
-                lobConfidence = lobConfidence,
-                liquidityConfidence = liquidityConfidence,
-                regimeConfidence = marketStateResult.regimeConfidence,
-                modelDisagreement = modelDisagreement,
-                dataFreshness = dataFreshness
-            )
-        ) ?: return null
+        val riskResult =
+            RiskConfidenceAgent().execute(
+                RiskConfidenceInput(
+                    symbol = ingestionResult.symbol,
+                    decisionState = decisionResult,
+                    triFactorForecast = quantVectorResult.triFactorForecast,
+                    tsfmForecast = tsfmResult.tsfmForecast,
+                    lobConfidence = lobConfidence,
+                    liquidityConfidence = liquidityConfidence,
+                    regimeConfidence = marketStateResult.regimeConfidence,
+                    modelDisagreement = modelDisagreement,
+                    dataFreshness = dataFreshness,
+                ),
+            ) ?: return null
 
         // Agent 7: Narrator Agent - structured explanation (JSON) without inventing numerical facts
         NarratorAgent().execute(
@@ -713,8 +727,8 @@ object AgentDAG {
                 dataFreshness = dataFreshness,
                 coneBreaches = coneBreaches,
                 recentErrors = recentErrors,
-                riskMetrics = riskResult.riskMetrics
-            )
+                riskMetrics = riskResult.riskMetrics,
+            ),
         ) ?: return null
 
         // Pipeline completed successfully - return the final decision state
@@ -722,13 +736,14 @@ object AgentDAG {
     }
 
     /** Pre-built agent set, useful for the engine and for health dashboards. */
-    val agents: List<BaseAgent<*, *>> = listOf(
-        IngestionAgent(),
-        MarketStateAgent(),
-        QuantVectorAgent(),
-        TsfmAgent(),
-        DecisionRouterAgent(),
-        RiskConfidenceAgent(),
-        NarratorAgent()
-    )
+    val agents: List<BaseAgent<*, *>> =
+        listOf(
+            IngestionAgent(),
+            MarketStateAgent(),
+            QuantVectorAgent(),
+            TsfmAgent(),
+            DecisionRouterAgent(),
+            RiskConfidenceAgent(),
+            NarratorAgent(),
+        )
 }

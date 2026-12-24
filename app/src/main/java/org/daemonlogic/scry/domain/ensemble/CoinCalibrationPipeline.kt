@@ -17,9 +17,8 @@ import kotlin.math.max
 class CoinCalibrationPipeline(
     private val forecaster: HorizonForecaster,
     private val maxOrigins: Int = EnsembleCalibration.MAX_EVALUATION_ORIGINS,
-    private val minContextBars: Int = EnsembleCalibration.MIN_CONTEXT_BARS
+    private val minContextBars: Int = EnsembleCalibration.MIN_CONTEXT_BARS,
 ) {
-
     /**
      * Evaluate every horizon the plan names over the supplied history.
      *
@@ -29,7 +28,7 @@ class CoinCalibrationPipeline(
      */
     suspend fun run(
         plan: CoinCalibrationPlan,
-        candles: Map<String, List<KlineData>>
+        candles: Map<String, List<KlineData>>,
     ): CoinCalibrationReport {
         val horizonResults = mutableListOf<HorizonCalibration>()
         val barsPerHorizon = mutableMapOf<String, Int>()
@@ -47,7 +46,7 @@ class CoinCalibrationPipeline(
             dispatchedBy = plan.dispatchedBy,
             planReason = plan.reason,
             horizons = horizonResults,
-            barsPerHorizon = barsPerHorizon
+            barsPerHorizon = barsPerHorizon,
         )
     }
 
@@ -55,7 +54,7 @@ class CoinCalibrationPipeline(
     private suspend fun evaluateHorizon(
         plan: CoinCalibrationPlan,
         horizon: CalibrationHorizon,
-        bars: List<KlineData>
+        bars: List<KlineData>,
     ): HorizonCalibration {
         val closes = bars.map { it.close }.toDoubleArray()
         val origins = originIndices(closes.size)
@@ -78,13 +77,14 @@ class CoinCalibrationPipeline(
                     references += closes[origin]
                 }
 
-                EnsembleCalibration.score(
-                    modelId = modelId,
-                    horizonId = horizon.id,
-                    predictions = predictions,
-                    actuals = actuals,
-                    references = references
-                )?.let { scores += it }
+                EnsembleCalibration
+                    .score(
+                        modelId = modelId,
+                        horizonId = horizon.id,
+                        predictions = predictions,
+                        actuals = actuals,
+                        references = references,
+                    )?.let { scores += it }
             }
         }
 
@@ -94,7 +94,7 @@ class CoinCalibrationPipeline(
             minutes = horizon.minutes,
             weights = EnsembleCalibration.weightsForHorizon(plan.modelIds, scores),
             scores = scores,
-            samples = samples
+            samples = samples,
         )
     }
 
@@ -125,12 +125,18 @@ class CoinCalibrationPipeline(
  * @return the predicted close, or null when this model cannot answer
  */
 fun interface HorizonForecaster {
-    suspend fun forecastCloseAhead(modelId: String, closes: DoubleArray, steps: Int): Double?
+    suspend fun forecastCloseAhead(
+        modelId: String,
+        closes: DoubleArray,
+        steps: Int,
+    ): Double?
 }
 
 /**
  * A calibrated horizon applied to a live state, for callers that only need the
  * weights without the evidence.
  */
-fun CoinCalibrationReport.applyTo(horizonId: String, fallback: ModelState): ModelState =
-    weightsFor(horizonId) ?: fallback
+fun CoinCalibrationReport.applyTo(
+    horizonId: String,
+    fallback: ModelState,
+): ModelState = weightsFor(horizonId) ?: fallback

@@ -21,14 +21,13 @@ data class ScreenedUniverseSnapshot(
     /** USDT perpetuals the venue's ticker returned for the run that produced [coins]. */
     val screenedPairs: Int,
     /** How many of them cleared the gate; equals the size of [coins] for a fresh run. */
-    val admittedPairs: Int
+    val admittedPairs: Int,
 ) {
     /** Age in milliseconds, never negative even if the clock stepped backwards. */
     fun ageMillis(nowMillis: Long): Long = (nowMillis - fetchedAtMillis).coerceAtLeast(0L)
 
     /** True while the universe is young enough that a warm launch can reuse it as-is. */
-    fun isFresh(nowMillis: Long): Boolean =
-        ScreenedUniverseRevalidation.isFresh(nowMillis - fetchedAtMillis)
+    fun isFresh(nowMillis: Long): Boolean = ScreenedUniverseRevalidation.isFresh(nowMillis - fetchedAtMillis)
 
     /**
      * The age as the UI states it: `just now`, `4m ago`, `3h ago`, `2d ago`.
@@ -58,7 +57,6 @@ data class ScreenedUniverseSnapshot(
  * coin's own proven price evidence (C-55) before anything can stage.
  */
 object ScreenedUniverseRetention {
-
     /** The published hold, in days. */
     const val RETAIN_DAYS = 10
 
@@ -69,8 +67,13 @@ object ScreenedUniverseRetention {
      * The admission instant to persist for [symbol]: its first admission, or [nowMs]
      * when this is the first time the coin is admitted.
      */
-    fun admittedAt(previous: List<ScreenedCoin>, symbol: String, nowMs: Long): Long =
-        previous.firstOrNull { it.symbol == symbol && it.firstAdmittedAtMillis > 0L }
+    fun admittedAt(
+        previous: List<ScreenedCoin>,
+        symbol: String,
+        nowMs: Long,
+    ): Long =
+        previous
+            .firstOrNull { it.symbol == symbol && it.firstAdmittedAtMillis > 0L }
             ?.firstAdmittedAtMillis ?: nowMs
 
     /**
@@ -80,7 +83,7 @@ object ScreenedUniverseRetention {
     fun carried(
         previous: List<ScreenedCoin>,
         admitted: List<ScreenedCoin>,
-        nowMs: Long
+        nowMs: Long,
     ): List<ScreenedCoin> {
         val admittedSymbols = admitted.mapTo(HashSet()) { it.symbol }
         return previous.filter { coin ->
@@ -116,7 +119,7 @@ enum class UniverseRefreshOutcome {
     NOTHING_QUALIFIED_NO_CACHE,
 
     /** The run read no ticker and there was nothing cached either: a failed refresh. */
-    NO_DATA
+    NO_DATA,
 }
 
 /**
@@ -133,7 +136,7 @@ data class ScreenedUniverseRefresh(
      * Every active USDT pair the run read before the quant screen, so `SHOW ALL` can
      * offer coins the screen rejected instead of re-reading the screened list.
      */
-    val activeCoins: List<ScreenedCoin> = emptyList()
+    val activeCoins: List<ScreenedCoin> = emptyList(),
 )
 
 /**
@@ -153,7 +156,6 @@ data class ScreenedUniverseRefresh(
  *    reject.
  */
 object ScreenedUniverseRevalidation {
-
     /**
      * How old a cached universe may be before a launch revalidates it.
      *
@@ -167,8 +169,7 @@ object ScreenedUniverseRevalidation {
     fun isFresh(ageMillis: Long): Boolean = ageMillis <= TTL_MILLIS
 
     /** Whether a just-finished run is a universe at all. */
-    fun isUsable(run: ScreenedUniverseSnapshot): Boolean =
-        run.screenedPairs > 0 && run.coins.isNotEmpty()
+    fun isUsable(run: ScreenedUniverseSnapshot): Boolean = run.screenedPairs > 0 && run.coins.isNotEmpty()
 
     /**
      * Chooses the universe to show after a refresh.
@@ -178,7 +179,7 @@ object ScreenedUniverseRevalidation {
      */
     fun decide(
         previous: ScreenedUniverseSnapshot?,
-        run: ScreenedUniverseSnapshot
+        run: ScreenedUniverseSnapshot,
     ): ScreenedUniverseRefresh {
         if (isUsable(run)) {
             return ScreenedUniverseRefresh(run, UniverseRefreshOutcome.REFRESHED)
@@ -187,17 +188,22 @@ object ScreenedUniverseRevalidation {
         // screened pairs and admitted none is a verdict on the gate, not a broken feed —
         // and that holds whether or not there was a cache to fall back on.
         val tickerSilent = run.screenedPairs == 0
-        val usablePrevious = previous?.takeIf { it.coins.isNotEmpty() }
-            ?: return ScreenedUniverseRefresh(
-                null,
-                if (tickerSilent) UniverseRefreshOutcome.NO_DATA
-                else UniverseRefreshOutcome.NOTHING_QUALIFIED_NO_CACHE
-            )
-        val outcome = if (tickerSilent) {
-            UniverseRefreshOutcome.KEPT_PREVIOUS
-        } else {
-            UniverseRefreshOutcome.NOTHING_QUALIFIED
-        }
+        val usablePrevious =
+            previous?.takeIf { it.coins.isNotEmpty() }
+                ?: return ScreenedUniverseRefresh(
+                    null,
+                    if (tickerSilent) {
+                        UniverseRefreshOutcome.NO_DATA
+                    } else {
+                        UniverseRefreshOutcome.NOTHING_QUALIFIED_NO_CACHE
+                    },
+                )
+        val outcome =
+            if (tickerSilent) {
+                UniverseRefreshOutcome.KEPT_PREVIOUS
+            } else {
+                UniverseRefreshOutcome.NOTHING_QUALIFIED
+            }
         return ScreenedUniverseRefresh(usablePrevious, outcome)
     }
 }

@@ -23,11 +23,13 @@ package org.daemonlogic.scry.domain.campaign
  */
 
 /** The four named components §22 requires before a campaign may stage. */
-enum class StagingComponent(val label: String) {
+enum class StagingComponent(
+    val label: String,
+) {
     TSFM("TSFM Ready"),
     NEURAL_LOB("Neural LOB Ready"),
     LIQUIDITY_HEATMAP("Liquidity Heatmap Ready"),
-    ENSEMBLE("Ensemble Ready")
+    ENSEMBLE("Ensemble Ready"),
 }
 
 /** What the pipeline observed for one component. Absence is never readiness. */
@@ -39,7 +41,7 @@ enum class ComponentAvailability {
     UNAVAILABLE,
 
     /** Never observed, or no evidence was supplied. */
-    UNOBSERVED
+    UNOBSERVED,
 }
 
 /**
@@ -57,7 +59,7 @@ data class StagingObservations(
     /** Sides of the live book with at least one level: 0, 1 or 2. */
     val bookSides: Int = 0,
     /** Timestamp of the newest persisted liquidation-heatmap row, or null if none. */
-    val heatmapObservedAtMs: Long? = null
+    val heatmapObservedAtMs: Long? = null,
 )
 
 /** The four-component verdict: permit staging, and name what was missing when not. */
@@ -66,12 +68,15 @@ data class StagingPreconditionVerdict(
     val unmet: List<StagingComponent>,
     val reasons: List<String>,
     /** What was observed for every component, so the UI can word the hold correctly. */
-    val states: Map<StagingComponent, ComponentAvailability> = emptyMap()
+    val states: Map<StagingComponent, ComponentAvailability> = emptyMap(),
 ) {
     /** The gate's note: a stable, component-named sentence for logs and the audit trail. */
     fun note(): String =
-        if (canStage) "Staging precondition met: all four readiness components observed"
-        else "Staging precondition unmet: ${reasons.joinToString(", ")}"
+        if (canStage) {
+            "Staging precondition met: all four readiness components observed"
+        } else {
+            "Staging precondition unmet: ${reasons.joinToString(", ")}"
+        }
 
     /**
      * The board card's copy: the same facts, in words a trader reads once and understands.
@@ -84,38 +89,42 @@ data class StagingPreconditionVerdict(
         if (canStage) {
             "All four readiness inputs observed"
         } else {
-            "Held as a plan — " + unmet.joinToString(", ") { component ->
-                val state = states[component] ?: ComponentAvailability.UNOBSERVED
-                val what = when (state) {
-                    ComponentAvailability.UNAVAILABLE -> "unavailable"
-                    else -> "not observed"
+            "Held as a plan — " +
+                unmet.joinToString(", ") { component ->
+                    val state = states[component] ?: ComponentAvailability.UNOBSERVED
+                    val what =
+                        when (state) {
+                            ComponentAvailability.UNAVAILABLE -> "unavailable"
+                            else -> "not observed"
+                        }
+                    "${component.label} $what"
                 }
-                "${component.label} $what"
-            }
         }
 }
 
 object StagingPrecondition {
-
     /** Every component must be `READY`; anything else blocks and is named. */
     fun evaluate(
-        availability: Map<StagingComponent, ComponentAvailability>
+        availability: Map<StagingComponent, ComponentAvailability>,
     ): StagingPreconditionVerdict {
-        val unmet = StagingComponent.entries.filter { component ->
-            availability[component] != ComponentAvailability.READY
-        }
-        val states = StagingComponent.entries.associateWith { component ->
-            availability[component] ?: ComponentAvailability.UNOBSERVED
-        }
-        val reasons = unmet.map { component ->
-            val state = states.getValue(component)
-            "${component.name}_${state.name}"
-        }
+        val unmet =
+            StagingComponent.entries.filter { component ->
+                availability[component] != ComponentAvailability.READY
+            }
+        val states =
+            StagingComponent.entries.associateWith { component ->
+                availability[component] ?: ComponentAvailability.UNOBSERVED
+            }
+        val reasons =
+            unmet.map { component ->
+                val state = states.getValue(component)
+                "${component.name}_${state.name}"
+            }
         return StagingPreconditionVerdict(
             canStage = unmet.isEmpty(),
             unmet = unmet,
             reasons = reasons,
-            states = states
+            states = states,
         )
     }
 
@@ -143,29 +152,31 @@ object StagingPrecondition {
         observations: StagingObservations,
         nowMs: Long,
         heatmapFreshnessMs: Long = HEATMAP_FRESHNESS_MS,
-        minEnsembleHorizons: Int = MIN_ENSEMBLE_HORIZONS
+        minEnsembleHorizons: Int = MIN_ENSEMBLE_HORIZONS,
     ): StagingPreconditionVerdict {
         val heatmapAge = observations.heatmapObservedAtMs?.let { nowMs - it }
-        val heatmap = when {
-            heatmapAge == null -> ComponentAvailability.UNOBSERVED
-            heatmapAge < -heatmapFreshnessMs -> ComponentAvailability.UNAVAILABLE
-            heatmapAge <= heatmapFreshnessMs -> ComponentAvailability.READY
-            else -> ComponentAvailability.UNAVAILABLE
-        }
+        val heatmap =
+            when {
+                heatmapAge == null -> ComponentAvailability.UNOBSERVED
+                heatmapAge < -heatmapFreshnessMs -> ComponentAvailability.UNAVAILABLE
+                heatmapAge <= heatmapFreshnessMs -> ComponentAvailability.READY
+                else -> ComponentAvailability.UNAVAILABLE
+            }
         return evaluate(
             mapOf(
-                StagingComponent.TSFM to availabilityOf(
-                    observations.forecastModelTypes.any { it in TSFM_MODEL_TYPES }
-                ),
+                StagingComponent.TSFM to
+                    availabilityOf(
+                        observations.forecastModelTypes.any { it in TSFM_MODEL_TYPES },
+                    ),
                 StagingComponent.NEURAL_LOB to availabilityOf(observations.bookSides >= 2),
                 StagingComponent.LIQUIDITY_HEATMAP to heatmap,
-                StagingComponent.ENSEMBLE to availabilityOf(
-                    observations.forecastHorizons.size >= minEnsembleHorizons
-                )
-            )
+                StagingComponent.ENSEMBLE to
+                    availabilityOf(
+                        observations.forecastHorizons.size >= minEnsembleHorizons,
+                    ),
+            ),
         )
     }
 
-    private fun availabilityOf(observed: Boolean): ComponentAvailability =
-        if (observed) ComponentAvailability.READY else ComponentAvailability.UNOBSERVED
+    private fun availabilityOf(observed: Boolean): ComponentAvailability = if (observed) ComponentAvailability.READY else ComponentAvailability.UNOBSERVED
 }

@@ -21,26 +21,33 @@ package org.daemonlogic.scry.domain.quant
 enum class PredictionStatus {
     /** Published and waiting for its horizon to end. */
     ISSUED,
+
     /** Horizon ended and the realised price is known. */
     SETTLED,
+
     /** The ensemble has been updated from this outcome. */
     LEARNED,
+
     /** The horizon passed with no usable price, so nothing can be learned. */
     EXPIRED,
+
     /** Inputs or bookkeeping were wrong; the row is kept but ignored. */
-    VOID
+    VOID,
 }
 
 /** Something that has happened to a prediction. */
 enum class PredictionEvent {
     /** The horizon ended and a realised price was recorded. */
     SETTLE,
+
     /** The ensemble took its optimiser step from the settled outcome. */
     LEARN,
+
     /** The horizon passed with no price; nothing to compare against. */
     EXPIRE,
+
     /** The row was found to be unusable. */
-    VOID
+    VOID,
 }
 
 /** The result of asking the machine to move. */
@@ -50,7 +57,10 @@ sealed class TransitionResult {
      * @property from state before the move
      * @property to state after the move
      */
-    data class Allowed(val from: PredictionStatus, val to: PredictionStatus) : TransitionResult()
+    data class Allowed(
+        val from: PredictionStatus,
+        val to: PredictionStatus,
+    ) : TransitionResult()
 
     /**
      * The move is not legal and must not be applied.
@@ -61,12 +71,11 @@ sealed class TransitionResult {
     data class Rejected(
         val from: PredictionStatus,
         val event: PredictionEvent,
-        val reason: String
+        val reason: String,
     ) : TransitionResult()
 }
 
 object PredictionStateMachine {
-
     /**
      * The whole state machine in one table: for each state, the events it accepts
      * and the state each event leads to.
@@ -75,25 +84,30 @@ object PredictionStateMachine {
      * settled one can be learned from or voided; a learned or expired one can only
      * be voided; and a void prediction is final.
      */
-    val transitions: Map<PredictionStatus, Map<PredictionEvent, PredictionStatus>> = mapOf(
-        PredictionStatus.ISSUED to mapOf(
-            PredictionEvent.SETTLE to PredictionStatus.SETTLED,
-            PredictionEvent.EXPIRE to PredictionStatus.EXPIRED,
-            PredictionEvent.VOID to PredictionStatus.VOID
-        ),
-        PredictionStatus.SETTLED to mapOf(
-            PredictionEvent.LEARN to PredictionStatus.LEARNED,
-            PredictionEvent.VOID to PredictionStatus.VOID
-        ),
-        PredictionStatus.LEARNED to mapOf(
-            PredictionEvent.VOID to PredictionStatus.VOID
-        ),
-        PredictionStatus.EXPIRED to mapOf(
-            PredictionEvent.VOID to PredictionStatus.VOID
-        ),
-        // VOID is terminal: once a row is void, nothing brings it back.
-        PredictionStatus.VOID to emptyMap()
-    )
+    val transitions: Map<PredictionStatus, Map<PredictionEvent, PredictionStatus>> =
+        mapOf(
+            PredictionStatus.ISSUED to
+                mapOf(
+                    PredictionEvent.SETTLE to PredictionStatus.SETTLED,
+                    PredictionEvent.EXPIRE to PredictionStatus.EXPIRED,
+                    PredictionEvent.VOID to PredictionStatus.VOID,
+                ),
+            PredictionStatus.SETTLED to
+                mapOf(
+                    PredictionEvent.LEARN to PredictionStatus.LEARNED,
+                    PredictionEvent.VOID to PredictionStatus.VOID,
+                ),
+            PredictionStatus.LEARNED to
+                mapOf(
+                    PredictionEvent.VOID to PredictionStatus.VOID,
+                ),
+            PredictionStatus.EXPIRED to
+                mapOf(
+                    PredictionEvent.VOID to PredictionStatus.VOID,
+                ),
+            // VOID is terminal: once a row is void, nothing brings it back.
+            PredictionStatus.VOID to emptyMap(),
+        )
 
     /**
      * Apply one event.
@@ -103,17 +117,21 @@ object PredictionStateMachine {
      * @return [TransitionResult.Allowed] with the new state, or
      *   [TransitionResult.Rejected] explaining why the move is impossible
      */
-    fun transition(from: PredictionStatus, event: PredictionEvent): TransitionResult {
+    fun transition(
+        from: PredictionStatus,
+        event: PredictionEvent,
+    ): TransitionResult {
         val destination = transitions[from]?.get(event)
 
         if (destination == null) {
             val allowed = transitions[from].orEmpty().keys.map { it.name.lowercase() }
-            val reason = if (allowed.isEmpty()) {
-                "A ${from.name.lowercase()} prediction is final and accepts no further events."
-            } else {
-                "A ${from.name.lowercase()} prediction cannot ${event.name.lowercase()}; " +
-                    "it only accepts ${allowed.joinToString(" or ")}."
-            }
+            val reason =
+                if (allowed.isEmpty()) {
+                    "A ${from.name.lowercase()} prediction is final and accepts no further events."
+                } else {
+                    "A ${from.name.lowercase()} prediction cannot ${event.name.lowercase()}; " +
+                        "it only accepts ${allowed.joinToString(" or ")}."
+                }
             return TransitionResult.Rejected(from, event, reason)
         }
 
@@ -121,12 +139,13 @@ object PredictionStateMachine {
     }
 
     /** True when the move is legal; a convenience wrapper for callers that only need a yes/no. */
-    fun canTransition(from: PredictionStatus, to: PredictionStatus): Boolean =
-        transitions[from]?.values?.any { it == to } == true
+    fun canTransition(
+        from: PredictionStatus,
+        to: PredictionStatus,
+    ): Boolean = transitions[from]?.values?.any { it == to } == true
 
     /** True when no event can move the prediction any further. */
-    fun isTerminal(status: PredictionStatus): Boolean =
-        transitions[status].orEmpty().isEmpty()
+    fun isTerminal(status: PredictionStatus): Boolean = transitions[status].orEmpty().isEmpty()
 
     /**
      * Map a stored row onto a state.
@@ -137,7 +156,10 @@ object PredictionStateMachine {
      * @param settled value of `PredictionEntity.settled`
      * @param learningAction value of `PredictionEntity.learningAction`
      */
-    fun statusOf(settled: Boolean, learningAction: String): PredictionStatus {
+    fun statusOf(
+        settled: Boolean,
+        learningAction: String,
+    ): PredictionStatus {
         if (!settled) return PredictionStatus.ISSUED
         return when {
             learningAction.startsWith(LEARNED_PREFIX) -> PredictionStatus.LEARNED
@@ -155,8 +177,7 @@ object PredictionStateMachine {
      *
      * @param inCone whether the realised price stayed inside the forecast cone
      */
-    fun learningActionFor(inCone: Boolean): String =
-        if (inCone) "Preserved: SGD Refined" else "Breach: SGD Tri-Update"
+    fun learningActionFor(inCone: Boolean): String = if (inCone) "Preserved: SGD Refined" else "Breach: SGD Tri-Update"
 
     /** Prefix used for rows the ensemble has already learned from. */
     const val LEARNED_PREFIX: String = "Learned"

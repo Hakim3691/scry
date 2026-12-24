@@ -17,16 +17,17 @@ import kotlin.math.sqrt
  * the middle is trending and the high-variance state is high_vol_chop. Labels
  * therefore never swap on a refit.
  */
-enum class MarketRegimeState(val label: String) {
+enum class MarketRegimeState(
+    val label: String,
+) {
     MEAN_REVERTING("mean_reverting"),
     TRENDING("trending"),
-    HIGH_VOL_CHOP("high_vol_chop")
+    HIGH_VOL_CHOP("high_vol_chop"),
 }
 
 class MarketRegimeEngine(
-    private val stateCount: Int = AdaptiveConfig.REGIME_STATES
+    private val stateCount: Int = AdaptiveConfig.REGIME_STATES,
 ) {
-
     private val means = DoubleArray(stateCount)
     private val variances = DoubleArray(stateCount) { 1.0 }
     private val counts = IntArray(stateCount)
@@ -75,8 +76,10 @@ class MarketRegimeEngine(
         for (state in 0 until stateCount) {
             val start = state * sortedByMagnitude.size / stateCount
             val end = max(start + 1, (state + 1) * sortedByMagnitude.size / stateCount)
-            val band = sortedByMagnitude.subList(start, end.coerceAtMost(sortedByMagnitude.size))
-                .ifEmpty { listOf(values.first()) }
+            val band =
+                sortedByMagnitude
+                    .subList(start, end.coerceAtMost(sortedByMagnitude.size))
+                    .ifEmpty { listOf(values.first()) }
             means[state] = 0.0
             variances[state] = max(1e-12, band.sumOf { it * it } / max(1, band.size))
             counts[state] = band.size
@@ -171,7 +174,10 @@ class MarketRegimeEngine(
     fun exportVariances(): DoubleArray = variances.copyOf()
 
     /** Restore fitted components saved by [exportMeans] / [exportVariances]. */
-    fun restore(restoredMeans: DoubleArray, restoredVariances: DoubleArray) {
+    fun restore(
+        restoredMeans: DoubleArray,
+        restoredVariances: DoubleArray,
+    ) {
         if (restoredMeans.size == stateCount && restoredVariances.size == stateCount) {
             for (i in 0 until stateCount) {
                 means[i] = restoredMeans[i]
@@ -179,6 +185,4 @@ class MarketRegimeEngine(
             }
         }
     }
-
 }
-

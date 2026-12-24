@@ -14,7 +14,6 @@ import org.junit.Test
  * Spec Ref: §14 New Fourth Forecasting Factor, Part III §10
  */
 class OnnxModelParityBddSpec {
-
     @Test
     fun `given a flat candle series when the Chronos-3 ONNX adapter is prepared then it forwards the raw window`() {
         val closes = DoubleArray(40) { 100.0 + it * 0.01 }
@@ -35,12 +34,13 @@ class OnnxModelParityBddSpec {
 
     @Test
     fun `given a Chronos forecast when its model id is read then it names the fourth factor`() {
-        val forecast = TsfmForecast(
-            modelId = "chronos",
-            median = doubleArrayOf(101.0),
-            lower = doubleArrayOf(100.0),
-            upper = doubleArrayOf(102.0)
-        )
+        val forecast =
+            TsfmForecast(
+                modelId = "chronos",
+                median = doubleArrayOf(101.0),
+                lower = doubleArrayOf(100.0),
+                upper = doubleArrayOf(102.0),
+            )
 
         assertEquals("chronos", forecast.modelId)
     }
@@ -57,18 +57,19 @@ class OnnxModelParityBddSpec {
         assertTrue(forecast.median[0].isFinite())
         assertTrue(
             "Median must be above the last observed close",
-            forecast.median[0] > closes.last()
+            forecast.median[0] > closes.last(),
         )
     }
 
     @Test
     fun `given a fourth-factor forecast when its drift per minute is derived then it is finite and sign-correct`() {
-        val forecast = TsfmForecast(
-            modelId = "chronos",
-            median = doubleArrayOf(101.0),
-            lower = doubleArrayOf(100.0),
-            upper = doubleArrayOf(102.0)
-        )
+        val forecast =
+            TsfmForecast(
+                modelId = "chronos",
+                median = doubleArrayOf(101.0),
+                lower = doubleArrayOf(100.0),
+                upper = doubleArrayOf(102.0),
+            )
 
         val drift = forecast.driftPerMinute(spot = 100.0, minutes = 1)
 

@@ -26,7 +26,6 @@ import kotlin.math.roundToInt
  * Spec Ref: Phase 1 D1 String Tokenization
  */
 object TokenizedReason {
-
     /** §29's calibrated-confidence gate; the ledger prints the number it compared. */
     const val GATE_THRESHOLD: Double = 0.70
 
@@ -47,31 +46,48 @@ object TokenizedReason {
      * full, which could push the score and gate outside the column - the exact defect
      * D1 exists to remove.
      */
-    fun modelOf(source: String): String = when (source) {
-        "NEEDLE3", "AI_DECISION_ENGINE" -> "N3"
-        "DETERMINISTIC" -> "RULES"
-        else -> source.trim().take(4).uppercase(Locale.US).ifBlank { "N3" }
-    }
+    fun modelOf(source: String): String =
+        when (source) {
+            "NEEDLE3", "AI_DECISION_ENGINE" -> "N3"
+            "DETERMINISTIC" -> "RULES"
+            else ->
+                source
+                    .trim()
+                    .take(4)
+                    .uppercase(Locale.US)
+                    .ifBlank { "N3" }
+        }
 
-    fun actionOf(state: String): String = when (state) {
-        "STRONG_LONG" -> "Strong Long"
-        "LONG" -> "Long"
-        "STRONG_SHORT" -> "Strong Short"
-        "SHORT" -> "Short"
-        "NEUTRAL" -> "Neutral"
-        "NO_TRADE" -> "No Trade"
-        else -> state.replace('_', ' ')
-    }
+    fun actionOf(state: String): String =
+        when (state) {
+            "STRONG_LONG" -> "Strong Long"
+            "LONG" -> "Long"
+            "STRONG_SHORT" -> "Strong Short"
+            "SHORT" -> "Short"
+            "NEUTRAL" -> "Neutral"
+            "NO_TRADE" -> "No Trade"
+            else -> state.replace('_', ' ')
+        }
 
     /** The fallback actually used once the gate refused the proposal. */
-    fun fallbackOf(source: String, state: String, confidence: Double): String {
-        val refusal = (source == "NEEDLE3" || source == "AI_DECISION_ENGINE") &&
-            state != "NEUTRAL" && state != "NO_TRADE" &&
-            confidence >= GATE_THRESHOLD
+    fun fallbackOf(
+        source: String,
+        state: String,
+        confidence: Double,
+    ): String {
+        val refusal =
+            (source == "NEEDLE3" || source == "AI_DECISION_ENGINE") &&
+                state != "NEUTRAL" &&
+                state != "NO_TRADE" &&
+                confidence >= GATE_THRESHOLD
         return if (refusal) "Needle 3" else "Rules"
     }
 
-    fun of(source: String, state: String, confidence: Double): String {
+    fun of(
+        source: String,
+        state: String,
+        confidence: Double,
+    ): String {
         val score = if (confidence > 0.0) String.format(Locale.US, "%.2f", confidence) else "--"
         return "[${modelOf(source)}: ${actionOf(state)} @ $score < " +
             "${String.format(Locale.US, "%.2f", GATE_THRESHOLD)}] " +
@@ -88,6 +104,7 @@ object TokenizedReason {
  *
  * Spec Ref: Phase 1 D2 Neutral Explanations
  */
+
 /**
  * C-89: the words behind a flat verdict, in the order a reader needs them — what happened,
  * why, and what would change it.
@@ -95,17 +112,21 @@ object TokenizedReason {
 data class NeutralExplanation(
     val headline: String,
     val why: String,
-    val nextStep: String
+    val nextStep: String,
 )
 
 object NeutralAttribution {
-
     fun isFlat(decision: DecisionReport?): Boolean =
-        decision == null || decision.state == DecisionState.NEUTRAL ||
+        decision == null ||
+            decision.state == DecisionState.NEUTRAL ||
             decision.state == DecisionState.NO_TRADE
 
     /** One explanatory sub-label, or null when the verdict is directional. */
-    fun of(decision: DecisionReport?, longCount: Int, shortCount: Int): String? {
+    fun of(
+        decision: DecisionReport?,
+        longCount: Int,
+        shortCount: Int,
+    ): String? {
         if (decision == null || !isFlat(decision)) return null
 
         if (longCount > 0 && shortCount > 0) {
@@ -141,25 +162,32 @@ object NeutralAttribution {
      * C-89: `Quorum Failure` read as an internal error. This expands it into what a trader
      * needs: no direction was taken, which vote was missing, and what supplies it.
      */
-    fun explain(decision: DecisionReport?, longCount: Int, shortCount: Int): NeutralExplanation? {
+    fun explain(
+        decision: DecisionReport?,
+        longCount: Int,
+        shortCount: Int,
+    ): NeutralExplanation? {
         if (decision == null || !isFlat(decision)) return null
 
         if (longCount > 0 && shortCount > 0) {
             return NeutralExplanation(
                 headline = "NO DIRECTION \u2014 STRATEGIES DISAGREE",
-                why = "$longCount long setups are fighting $shortCount short setups, so both " +
-                    "camps are held until one loses its invalidation.",
-                nextStep = "Inspect the tagged boards below; the first camp to invalidate " +
-                    "releases the other."
+                why =
+                    "$longCount long setups are fighting $shortCount short setups, so both " +
+                        "camps are held until one loses its invalidation.",
+                nextStep =
+                    "Inspect the tagged boards below; the first camp to invalidate " +
+                        "releases the other.",
             )
         }
 
         if (decision.isCalibrated && decision.confidence < TokenizedReason.GATE_THRESHOLD) {
             return NeutralExplanation(
                 headline = "NO DIRECTION \u2014 CONFIDENCE BELOW GATE",
-                why = "The router calibrated ${String.format(Locale.US, "%.2f", decision.confidence)} " +
-                    "against a ${String.format(Locale.US, "%.2f", TokenizedReason.GATE_THRESHOLD)} gate.",
-                nextStep = "A later evaluation that clears the gate will print a directional call."
+                why =
+                    "The router calibrated ${String.format(Locale.US, "%.2f", decision.confidence)} " +
+                        "against a ${String.format(Locale.US, "%.2f", TokenizedReason.GATE_THRESHOLD)} gate.",
+                nextStep = "A later evaluation that clears the gate will print a directional call.",
             )
         }
 
@@ -169,11 +197,13 @@ object NeutralAttribution {
         val reason = routerReason(decision)
         return NeutralExplanation(
             headline = "NO DIRECTION \u2014 NO MODEL ROUTE",
-            why = reason.replaceFirstChar { it.uppercase(Locale.US) } +
-                ". The deterministic rules ran instead of guessing a direction.",
-            nextStep = "The next evaluation re-runs AI Decision Engine; a route that clears the " +
-                String.format(Locale.US, "%.2f", TokenizedReason.GATE_THRESHOLD) +
-                " gate prints a directional call."
+            why =
+                reason.replaceFirstChar { it.uppercase(Locale.US) } +
+                    ". The deterministic rules ran instead of guessing a direction.",
+            nextStep =
+                "The next evaluation re-runs AI Decision Engine; a route that clears the " +
+                    String.format(Locale.US, "%.2f", TokenizedReason.GATE_THRESHOLD) +
+                    " gate prints a directional call.",
         )
     }
 }
@@ -186,7 +216,6 @@ object NeutralAttribution {
  * Spec Ref: Phase 1 D3 Strategy Conflict Tags
  */
 object StrategyConflicts {
-
     fun dominantDirection(signals: List<StrategySignal>): SignalDirection? {
         val active = signals.filter { it.isActive }
         if (active.isEmpty()) return null
@@ -200,25 +229,38 @@ object StrategyConflicts {
         }
     }
 
-    fun isConflict(signal: StrategySignal, dominant: SignalDirection?): Boolean =
-        signal.isActive && dominant != null &&
-            signal.direction != SignalDirection.NEUTRAL && signal.direction != dominant
+    fun isConflict(
+        signal: StrategySignal,
+        dominant: SignalDirection?,
+    ): Boolean =
+        signal.isActive &&
+            dominant != null &&
+            signal.direction != SignalDirection.NEUTRAL &&
+            signal.direction != dominant
 
     /** `[DOMINANT]`, `[WATCH: CONFLICT]`, or null for an abstaining card. */
-    fun tagOf(signal: StrategySignal, dominant: SignalDirection?): String? = when {
-        !signal.isActive -> null
-        signal.direction == dominant -> "[DOMINANT]"
-        isConflict(signal, dominant) -> "[WATCH: CONFLICT]"
-        else -> null
-    }
-
-    fun noteOf(signal: StrategySignal, dominant: SignalDirection?): String? {
-        if (!isConflict(signal, dominant)) return null
-        val lead = when (dominant) {
-            SignalDirection.BULLISH -> "bullish MTF drift"
-            SignalDirection.BEARISH -> "bearish MTF drift"
-            else -> "higher-timeframe drift"
+    fun tagOf(
+        signal: StrategySignal,
+        dominant: SignalDirection?,
+    ): String? =
+        when {
+            !signal.isActive -> null
+            signal.direction == dominant -> "[DOMINANT]"
+            isConflict(signal, dominant) -> "[WATCH: CONFLICT]"
+            else -> null
         }
+
+    fun noteOf(
+        signal: StrategySignal,
+        dominant: SignalDirection?,
+    ): String? {
+        if (!isConflict(signal, dominant)) return null
+        val lead =
+            when (dominant) {
+                SignalDirection.BULLISH -> "bullish MTF drift"
+                SignalDirection.BEARISH -> "bearish MTF drift"
+                else -> "higher-timeframe drift"
+            }
         return "Counter-trend setup against dominant $lead"
     }
 }
@@ -228,18 +270,25 @@ object StrategyConflicts {
  * zone is still fresh. `Dist: 0.3 ATR · Zone: Fresh (Touch 1/3)`.
  */
 object ZoneMetadata {
-
     const val MAX_TOUCHES: Int = 3
 
-    fun freshness(touches: Int): String = when {
-        touches <= 0 -> "Fresh"
-        touches < MAX_TOUCHES -> "Tested"
-        else -> "Exhausted"
-    }
+    fun freshness(touches: Int): String =
+        when {
+            touches <= 0 -> "Fresh"
+            touches < MAX_TOUCHES -> "Tested"
+            else -> "Exhausted"
+        }
 
-    fun format(distanceAtr: Double?, touches: Int): String {
-        val distance = if (distanceAtr == null || distanceAtr.isNaN()) "--"
-        else String.format(Locale.US, "%.1f", distanceAtr)
+    fun format(
+        distanceAtr: Double?,
+        touches: Int,
+    ): String {
+        val distance =
+            if (distanceAtr == null || distanceAtr.isNaN()) {
+                "--"
+            } else {
+                String.format(Locale.US, "%.1f", distanceAtr)
+            }
         return "Dist: $distance ATR \u00b7 Zone: ${freshness(touches)} " +
             "(Touch $touches/$MAX_TOUCHES)"
     }
@@ -251,16 +300,21 @@ object ZoneMetadata {
  * `[PENALTY: Loss 1.10]` plus the formation it was graded against.
  */
 object SgdActionTag {
-
     private val LOSS = Regex("""Loss:\s*([0-9]+(?:\.[0-9]+)?)""")
 
-    fun of(action: String, realizedPattern: String?): String {
+    fun of(
+        action: String,
+        realizedPattern: String?,
+    ): String {
         if (action.isBlank()) return action
         return when {
             action.startsWith("SGD Skip") -> {
                 val formation = realizedPattern?.takeIf { it.isNotBlank() }
-                if (formation != null) "[SKIP: False Alarm] $formation unconfirmed by tape"
-                else "[SKIP: False Alarm] unconfirmed by tape"
+                if (formation != null) {
+                    "[SKIP: False Alarm] $formation unconfirmed by tape"
+                } else {
+                    "[SKIP: False Alarm] unconfirmed by tape"
+                }
             }
             action.contains("+w_reinforce") ->
                 "[PRESERVED] Weights refined via SGD"
@@ -280,18 +334,19 @@ object SgdActionTag {
  * knows whether they are scalp-path plotting or reading macro drift.
  */
 object HorizonGroups {
+    fun groupOf(horizon: String): String? =
+        when (horizon) {
+            "1m", "5m", "15m" -> "TACTICAL"
+            "30m", "1h" -> "STRATEGIC"
+            else -> null
+        }
 
-    fun groupOf(horizon: String): String? = when (horizon) {
-        "1m", "5m", "15m" -> "TACTICAL"
-        "30m", "1h" -> "STRATEGIC"
-        else -> null
-    }
-
-    fun captionOf(group: String): String = when (group) {
-        "TACTICAL" -> "Tactical Horizons: scalp pathing, order-book absorption, local wick rejections"
-        "STRATEGIC" -> "Strategic Horizons: macro trend drift, funding squeeze, HTF value-area alignment"
-        else -> ""
-    }
+    fun captionOf(group: String): String =
+        when (group) {
+            "TACTICAL" -> "Tactical Horizons: scalp pathing, order-book absorption, local wick rejections"
+            "STRATEGIC" -> "Strategic Horizons: macro trend drift, funding squeeze, HTF value-area alignment"
+            else -> ""
+        }
 }
 
 /**
@@ -305,8 +360,11 @@ object HorizonGroups {
  * `Pain Path: Ascending Sweep to $23.85000 Overhead Stop Cluster (Pain Score: 78/100)`
  */
 object PainPathPrior {
-
-    fun of(spotPrice: Double, muPath: Double, confidence: Double): String? {
+    fun of(
+        spotPrice: Double,
+        muPath: Double,
+        confidence: Double,
+    ): String? {
         if (!spotPrice.isFinite() || spotPrice <= 0.0) return null
         if (!muPath.isFinite() || muPath == 0.0) return null
         val magnet = spotPrice * exp(muPath)
@@ -324,7 +382,10 @@ object PainPathPrior {
      * Bounded 0-100 pain score: how far the path can reach plus how convinced the
      * confluence engine is. Documented arithmetic rather than a tuned constant.
      */
-    fun painScore(muPath: Double, confidence: Double): Int {
+    fun painScore(
+        muPath: Double,
+        confidence: Double,
+    ): Int {
         val reach = (abs(muPath) * 10_000.0).coerceIn(0.0, 60.0)
         val conviction = confidence.coerceIn(0.0, 1.0) * 40.0
         return (reach + conviction).roundToInt().coerceIn(0, 100)
@@ -336,11 +397,16 @@ object PainPathPrior {
  * invent levels; it says so. A live card publishes the price that voids it.
  */
 object StrategyLevels {
-
     fun unavailableStatus(): String = "STATUS: Staging Suspended (Awaiting Trigger)"
 
-    fun invalidationLabel(invalidation: Double?, horizon: String = "1m"): String =
-        if (invalidation == null) "--"
-        else String.format(Locale.US, "%.4f", invalidation) +
-            " ($horizon Close Below Shelf)"
+    fun invalidationLabel(
+        invalidation: Double?,
+        horizon: String = "1m",
+    ): String =
+        if (invalidation == null) {
+            "--"
+        } else {
+            String.format(Locale.US, "%.4f", invalidation) +
+                " ($horizon Close Below Shelf)"
+        }
 }

@@ -33,7 +33,6 @@ import androidx.room.Query
  * Spec Ref: §71 25-Field Audit Ledger, §21.2, §19, C-22
  */
 object ProactiveAuditSchema {
-
     const val TABLE = "proactive_audit_ledger"
 
     /** The record key. Not one of the 25 audit fields; the ledger needs a stable id. */
@@ -44,65 +43,67 @@ object ProactiveAuditSchema {
      *
      * Order matters for the CSV/JSON exports, which are column-stable by contract.
      */
-    val AUDIT_FIELDS: List<String> = listOf(
-        "timestamp",                    // 1  Timestamp
-        "asset",                        // 2  Asset
-        "positionDirection",            // 3  LONG / SHORT
-        "entryPrice",                   // 4  Entry price
-        "currentPrice",                 // 5  Current price
-        "initialRiskR",                 // 6  Initial risk ("1R")
-        "currentPnlR",                  // 7  Current P&L in R
-        "coneCentre",                   // 8  Cone centre
-        "coneBoundary",                 // 9  Cone boundary
-        "coneConfidencePct",            // 10 Cone confidence / significance level
-        "breachMagnitude",              // 11 Breach magnitude
-        "sgdRankBefore",                // 12 SGD ranking before trigger
-        "sgdRankAfter",                 // 13 SGD ranking after trigger
-        "rerankingMagnitude",           // 14 Re-ranking magnitude
-        "triggerType",                  // 15 Trigger type
-        "proactiveThresholdR",          // 16 ProactiveMS_MaxLoss_R
-        "actionTaken",                  // 17 Action taken
-        "exitBeforeHalfR",              // 18 Exit occurred before 0.5R
-        "exitBeforeOneR",               // 19 Exit occurred before 1R
-        "subsequentlyReachedMinus2R",   // 20 Shadow: reached -2R after the exit
-        "finalOutcome",                 // 21 Final trade outcome
-        "walkForwardCycleId",           // 22 Walk-forward cycle id
-        "trainingWindowId",             // 23 Training-window id
-        "outOfSampleWindowId",          // 24 Out-of-sample-window id
-        "parameterSetVersion"           // 25 Parameter set / version
-    )
+    val AUDIT_FIELDS: List<String> =
+        listOf(
+            "timestamp", // 1  Timestamp
+            "asset", // 2  Asset
+            "positionDirection", // 3  LONG / SHORT
+            "entryPrice", // 4  Entry price
+            "currentPrice", // 5  Current price
+            "initialRiskR", // 6  Initial risk ("1R")
+            "currentPnlR", // 7  Current P&L in R
+            "coneCentre", // 8  Cone centre
+            "coneBoundary", // 9  Cone boundary
+            "coneConfidencePct", // 10 Cone confidence / significance level
+            "breachMagnitude", // 11 Breach magnitude
+            "sgdRankBefore", // 12 SGD ranking before trigger
+            "sgdRankAfter", // 13 SGD ranking after trigger
+            "rerankingMagnitude", // 14 Re-ranking magnitude
+            "triggerType", // 15 Trigger type
+            "proactiveThresholdR", // 16 ProactiveMS_MaxLoss_R
+            "actionTaken", // 17 Action taken
+            "exitBeforeHalfR", // 18 Exit occurred before 0.5R
+            "exitBeforeOneR", // 19 Exit occurred before 1R
+            "subsequentlyReachedMinus2R", // 20 Shadow: reached -2R after the exit
+            "finalOutcome", // 21 Final trade outcome
+            "walkForwardCycleId", // 22 Walk-forward cycle id
+            "trainingWindowId", // 23 Training-window id
+            "outOfSampleWindowId", // 24 Out-of-sample-window id
+            "parameterSetVersion", // 25 Parameter set / version
+        )
 
     /** The production 6 -> 7 schema statement, shared with the migration and its guard. */
-    val DDL: String = buildString {
-        append("CREATE TABLE IF NOT EXISTS `").append(TABLE).append("` (")
-        append("`").append(KEY_COLUMN).append("` TEXT NOT NULL, ")
-        append("`timestamp` INTEGER NOT NULL, ")
-        append("`asset` TEXT NOT NULL, ")
-        append("`positionDirection` TEXT NOT NULL, ")
-        append("`entryPrice` REAL NOT NULL, ")
-        append("`currentPrice` REAL NOT NULL, ")
-        append("`initialRiskR` REAL NOT NULL, ")
-        append("`currentPnlR` REAL NOT NULL, ")
-        append("`coneCentre` REAL NOT NULL, ")
-        append("`coneBoundary` REAL NOT NULL, ")
-        append("`coneConfidencePct` REAL NOT NULL, ")
-        append("`breachMagnitude` REAL NOT NULL, ")
-        append("`sgdRankBefore` INTEGER NOT NULL, ")
-        append("`sgdRankAfter` INTEGER NOT NULL, ")
-        append("`rerankingMagnitude` INTEGER NOT NULL, ")
-        append("`triggerType` TEXT NOT NULL, ")
-        append("`proactiveThresholdR` REAL NOT NULL, ")
-        append("`actionTaken` TEXT NOT NULL, ")
-        append("`exitBeforeHalfR` INTEGER NOT NULL, ")
-        append("`exitBeforeOneR` INTEGER NOT NULL, ")
-        append("`subsequentlyReachedMinus2R` INTEGER NOT NULL, ")
-        append("`finalOutcome` TEXT NOT NULL, ")
-        append("`walkForwardCycleId` TEXT NOT NULL, ")
-        append("`trainingWindowId` TEXT NOT NULL, ")
-        append("`outOfSampleWindowId` TEXT NOT NULL, ")
-        append("`parameterSetVersion` TEXT NOT NULL, ")
-        append("PRIMARY KEY(`").append(KEY_COLUMN).append("`))")
-    }
+    val DDL: String =
+        buildString {
+            append("CREATE TABLE IF NOT EXISTS `").append(TABLE).append("` (")
+            append("`").append(KEY_COLUMN).append("` TEXT NOT NULL, ")
+            append("`timestamp` INTEGER NOT NULL, ")
+            append("`asset` TEXT NOT NULL, ")
+            append("`positionDirection` TEXT NOT NULL, ")
+            append("`entryPrice` REAL NOT NULL, ")
+            append("`currentPrice` REAL NOT NULL, ")
+            append("`initialRiskR` REAL NOT NULL, ")
+            append("`currentPnlR` REAL NOT NULL, ")
+            append("`coneCentre` REAL NOT NULL, ")
+            append("`coneBoundary` REAL NOT NULL, ")
+            append("`coneConfidencePct` REAL NOT NULL, ")
+            append("`breachMagnitude` REAL NOT NULL, ")
+            append("`sgdRankBefore` INTEGER NOT NULL, ")
+            append("`sgdRankAfter` INTEGER NOT NULL, ")
+            append("`rerankingMagnitude` INTEGER NOT NULL, ")
+            append("`triggerType` TEXT NOT NULL, ")
+            append("`proactiveThresholdR` REAL NOT NULL, ")
+            append("`actionTaken` TEXT NOT NULL, ")
+            append("`exitBeforeHalfR` INTEGER NOT NULL, ")
+            append("`exitBeforeOneR` INTEGER NOT NULL, ")
+            append("`subsequentlyReachedMinus2R` INTEGER NOT NULL, ")
+            append("`finalOutcome` TEXT NOT NULL, ")
+            append("`walkForwardCycleId` TEXT NOT NULL, ")
+            append("`trainingWindowId` TEXT NOT NULL, ")
+            append("`outOfSampleWindowId` TEXT NOT NULL, ")
+            append("`parameterSetVersion` TEXT NOT NULL, ")
+            append("PRIMARY KEY(`").append(KEY_COLUMN).append("`))")
+        }
 }
 
 /**
@@ -138,13 +139,12 @@ data class ProactiveAuditLedgerEntity(
     val walkForwardCycleId: String,
     val trainingWindowId: String,
     val outOfSampleWindowId: String,
-    val parameterSetVersion: String
+    val parameterSetVersion: String,
 )
 
 /** The ledger is append-only: a decision is never edited after it is written. */
 @Dao
 interface ProactiveAuditLedgerDao {
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: ProactiveAuditLedgerEntity)
 

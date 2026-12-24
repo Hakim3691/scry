@@ -2,11 +2,11 @@ package org.daemonlogic.scry.domain.ensemble
 
 import org.daemonlogic.scry.domain.adaptive.AdaptiveConfig
 import org.daemonlogic.scry.domain.quant.ModelState
+import java.lang.Math
+import java.lang.Math.sqrt
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max as kotlinMax
-import java.lang.Math
-import java.lang.Math.sqrt
 
 /** One member of the live forecast ensemble. The three core members are always
  * active; the mounted TSFM members (W4–W6) join once their weights are downloaded.
@@ -15,12 +15,12 @@ data class EnsembleMember(
     val id: String,
     val weightSymbol: String,
     val modelLabel: String,
-    val term: String
+    val term: String,
 )
 
 data class WeightedMember(
     val member: EnsembleMember,
-    val weight: Double
+    val weight: Double,
 )
 
 /** Single source of truth for the ensemble size contract (3 -> 4 -> 5 -> 6 models).
@@ -30,12 +30,12 @@ data class WeightedMember(
  * scaled down proportionally into the remaining budget.
  */
 object EnsembleWeighting {
-
     const val CORE_MODEL_COUNT = 3
     const val MAX_MODEL_COUNT = 6
 
     /** Share of the ensemble handed to each newly mounted TSFM model. */
     const val MOUNTED_MEMBER_WEIGHT = 0.10
+
     /** AdamW optimizer for numerically stable online ensemble learning.
      * SPEC §20 replaces the legacy 10^5 gradient multiplier with AdamW,
      * which adapts per-parameter learning rates and maintains inverse
@@ -99,17 +99,19 @@ object EnsembleWeighting {
     const val NEWS_CATALYST_ENGINE = "News Catalyst Engine"
     const val LIQUIDITY_EXECUTION_ENGINE = "Liquidity Execution Engine"
 
-    private val CORE_MEMBERS = listOf(
-        EnsembleMember(MOMENTUM_ID, "W1", "Momentum Engine", "M1(t)"),
-        EnsembleMember(TRANSFORMER_ID, "W2", "Context Engine", "M2(t)"),
-        EnsembleMember(ALPHA_ID, "W3", "Anomaly Engine", "M3(t)")
-    )
+    private val CORE_MEMBERS =
+        listOf(
+            EnsembleMember(MOMENTUM_ID, "W1", "Momentum Engine", "M1(t)"),
+            EnsembleMember(TRANSFORMER_ID, "W2", "Context Engine", "M2(t)"),
+            EnsembleMember(ALPHA_ID, "W3", "Anomaly Engine", "M3(t)"),
+        )
 
-    private val MOUNTED_MEMBERS = listOf(
-        EnsembleMember(CHRONOS_ID, "W4", "Price Engine", "M4(t)"),
-        EnsembleMember(TIMESFM_ID, "W5", "Trajectory Engine", "M5(t)"),
-        EnsembleMember(KRONOS_ID, "W6", "Candlestick Engine", "M6(t)")
-    )
+    private val MOUNTED_MEMBERS =
+        listOf(
+            EnsembleMember(CHRONOS_ID, "W4", "Price Engine", "M4(t)"),
+            EnsembleMember(TIMESFM_ID, "W5", "Trajectory Engine", "M5(t)"),
+            EnsembleMember(KRONOS_ID, "W6", "Candlestick Engine", "M6(t)"),
+        )
 
     /** Mounted TSFM ids in canonical W4/W5/W6 order, tolerant of case and duplicates. */
     fun mountedExtraIds(extraModelIds: Collection<String>): List<String> =
@@ -117,34 +119,44 @@ object EnsembleWeighting {
             .map { it.id }
             .filter { id -> extraModelIds.any { it.equals(id, ignoreCase = true) } }
 
-    fun activeModelCount(extraModelIds: Collection<String>): Int =
-        CORE_MODEL_COUNT + mountedExtraIds(extraModelIds).size
+    fun activeModelCount(extraModelIds: Collection<String>): Int = CORE_MODEL_COUNT + mountedExtraIds(extraModelIds).size
 
     fun activeMembers(extraModelIds: Collection<String>): List<EnsembleMember> {
         val mounted = mountedExtraIds(extraModelIds).toSet()
         return CORE_MEMBERS + MOUNTED_MEMBERS.filter { it.id in mounted }
     }
 
-    fun weightOf(state: ModelState, memberId: String): Double = when (memberId) {
-        MOMENTUM_ID -> state.weightK
-        TRANSFORMER_ID -> state.weightP
-        ALPHA_ID -> state.weightAlpha
-        CHRONOS_ID -> state.weight4
-        TIMESFM_ID -> state.weight5
-        KRONOS_ID -> state.weight6
-        else -> 0.0
-    }
+    fun weightOf(
+        state: ModelState,
+        memberId: String,
+    ): Double =
+        when (memberId) {
+            MOMENTUM_ID -> state.weightK
+            TRANSFORMER_ID -> state.weightP
+            ALPHA_ID -> state.weightAlpha
+            CHRONOS_ID -> state.weight4
+            TIMESFM_ID -> state.weight5
+            KRONOS_ID -> state.weight6
+            else -> 0.0
+        }
 
-    fun weightVector(state: ModelState, extraModelIds: Collection<String>): List<WeightedMember> =
-        activeMembers(extraModelIds).map { WeightedMember(it, weightOf(state, it.id)) }
+    fun weightVector(
+        state: ModelState,
+        extraModelIds: Collection<String>,
+    ): List<WeightedMember> = activeMembers(extraModelIds).map { WeightedMember(it, weightOf(state, it.id)) }
 
-    fun totalWeight(state: ModelState, extraModelIds: Collection<String>): Double =
-        weightVector(state, extraModelIds).sumOf { it.weight }
+    fun totalWeight(
+        state: ModelState,
+        extraModelIds: Collection<String>,
+    ): Double = weightVector(state, extraModelIds).sumOf { it.weight }
 
     /** Rebalance [state] in place so the active members sum to 1.000.
      * Core weights keep their relative split inside the remaining budget.
      */
-    fun rebalanceForMountedModels(state: ModelState, extraModelIds: Collection<String>) {
+    fun rebalanceForMountedModels(
+        state: ModelState,
+        extraModelIds: Collection<String>,
+    ) {
         val mounted = mountedExtraIds(extraModelIds)
         val mountedBudget = (MOUNTED_MEMBER_WEIGHT * mounted.size).coerceAtMost(1.0)
         val coreBudget = (1.0 - mountedBudget).coerceAtLeast(0.0)
@@ -180,7 +192,7 @@ object EnsembleWeighting {
         muW4: Double,
         muW5: Double,
         step: Int,
-        muW6: Double = 0.0
+        muW6: Double = 0.0,
     ) {
         if (!errorMu.isFinite()) return
 
@@ -191,14 +203,17 @@ object EnsembleWeighting {
         for (i in gradients.indices) {
             val gradient = gradients[i]
             val absError = abs(gradient.coerceAtLeast(0.0))
-            val penalty = if (absError > ALLOWABLE_ERROR) {
-                Math.exp(-PENALTY_STEEPNESS * (absError - ALLOWABLE_ERROR))
-            } else {
-                1.0
-            }
-            moments[i][i] = (ADAMW_BETA2 * moments[i][i] +
-                (1.0 - ADAMW_BETA2) * gradient * gradient * penalty)
-                .coerceAtLeast(ADAMW_EPSILON)
+            val penalty =
+                if (absError > ALLOWABLE_ERROR) {
+                    Math.exp(-PENALTY_STEEPNESS * (absError - ALLOWABLE_ERROR))
+                } else {
+                    1.0
+                }
+            moments[i][i] =
+                (
+                    ADAMW_BETA2 * moments[i][i] +
+                        (1.0 - ADAMW_BETA2) * gradient * gradient * penalty
+                ).coerceAtLeast(ADAMW_EPSILON)
         }
 
         // Bias-corrected learning rate
@@ -234,13 +249,14 @@ object EnsembleWeighting {
         state: ModelState,
         squaredErrors: Map<String, Double>,
         learningRate: Double = AdaptiveConfig.ENSEMBLE_LEARNING_RATE,
-        minWeight: Double = AdaptiveConfig.ENSEMBLE_MIN_WEIGHT
+        minWeight: Double = AdaptiveConfig.ENSEMBLE_MIN_WEIGHT,
     ) {
-        val mounted = buildList {
-            if (state.weight4 > 0.0) add(CHRONOS_ID)
-            if (state.weight5 > 0.0) add(TIMESFM_ID)
-            if (state.weight6 > 0.0) add(KRONOS_ID)
-        }
+        val mounted =
+            buildList {
+                if (state.weight4 > 0.0) add(CHRONOS_ID)
+                if (state.weight5 > 0.0) add(TIMESFM_ID)
+                if (state.weight6 > 0.0) add(KRONOS_ID)
+            }
         val members = activeMembers(mounted)
         if (members.isEmpty()) return
 
@@ -249,10 +265,11 @@ object EnsembleWeighting {
         for ((index, member) in members.withIndex()) {
             val share = abs(weightOf(state, member.id))
             current[index] = share
-            val error = squaredErrors[member.id]
-                ?.takeIf { it.isFinite() }
-                ?.coerceAtLeast(0.0)
-                ?: 0.0
+            val error =
+                squaredErrors[member.id]
+                    ?.takeIf { it.isFinite() }
+                    ?.coerceAtLeast(0.0)
+                    ?: 0.0
             val base = if (share > 0.0) share else minWeight
             scaled[index] = base * exp(-learningRate * error)
         }
@@ -291,7 +308,10 @@ object EnsembleWeighting {
     }
 
     /** Normalise shares to 1.000 while nobody falls below [floor]. */
-    private fun normaliseWithFloor(values: DoubleArray, floor: Double): DoubleArray {
+    private fun normaliseWithFloor(
+        values: DoubleArray,
+        floor: Double,
+    ): DoubleArray {
         if (values.isEmpty()) return values
         val effectiveFloor = floor.coerceIn(0.0, 1.0 / values.size)
         var weights = values.map { kotlinMax(it, 0.0) }.toDoubleArray()
@@ -323,21 +343,23 @@ object EnsembleWeighting {
         return weights
     }
 
-    fun factorLabel(modelCount: Int): String = when (modelCount) {
-        CORE_MODEL_COUNT -> "TRI-FACTOR"
-        4 -> "QUAD-FACTOR"
-        5 -> "PENTA-FACTOR"
-        6 -> "HEXA-FACTOR"
-        else -> "MULTI-FACTOR"
-    }
+    fun factorLabel(modelCount: Int): String =
+        when (modelCount) {
+            CORE_MODEL_COUNT -> "TRI-FACTOR"
+            4 -> "QUAD-FACTOR"
+            5 -> "PENTA-FACTOR"
+            6 -> "HEXA-FACTOR"
+            else -> "MULTI-FACTOR"
+        }
 
-    fun modelTypeLabel(modelCount: Int): String = when (modelCount) {
-        CORE_MODEL_COUNT -> "Tri-Factor"
-        4 -> "Quad-Factor"
-        5 -> "Penta-Factor"
-        6 -> "Hexa-Factor"
-        else -> "Multi-Factor"
-    }
+    fun modelTypeLabel(modelCount: Int): String =
+        when (modelCount) {
+            CORE_MODEL_COUNT -> "Tri-Factor"
+            4 -> "Quad-Factor"
+            5 -> "Penta-Factor"
+            6 -> "Hexa-Factor"
+            else -> "Multi-Factor"
+        }
 
     fun applySettledSgdStep(
         state: ModelState,
@@ -347,7 +369,7 @@ object EnsembleWeighting {
         muAlpha: Double,
         muW4: Double,
         muW5: Double,
-        muW6: Double = 0.0
+        muW6: Double = 0.0,
     ) {
         if (!errorMu.isFinite()) return
 
@@ -371,8 +393,9 @@ object EnsembleWeighting {
 
     /** Live formula subheader, e.g. `Ensemble_t = W1·M1(t) + W2·M2(t) [ΣW = 1.000]`. */
     fun formula(modelCount: Int): String {
-        val terms = (1..modelCount.coerceIn(CORE_MODEL_COUNT, MAX_MODEL_COUNT))
-            .joinToString(" + ") { "W$it·M$it(t)" }
+        val terms =
+            (1..modelCount.coerceIn(CORE_MODEL_COUNT, MAX_MODEL_COUNT))
+                .joinToString(" + ") { "W$it·M$it(t)" }
         return "Ensemble_t = $terms  [ΣW = 1.000]"
     }
 }

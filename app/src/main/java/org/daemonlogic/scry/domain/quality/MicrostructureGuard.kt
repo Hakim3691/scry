@@ -23,14 +23,18 @@ import kotlin.math.min
 enum class BookHealth {
     /** Deep, fresh, uncrossed: the reading may be quoted. */
     LIVE,
+
     /** No depth arrived, or the book cannot be dated. */
     ABSENT,
+
     /** The newest depth message is older than the freshness limit. */
     STALE,
+
     /** Best bid at or above the best ask: the reconstruction is wrong. */
     CROSSED,
+
     /** Fewer levels than the L2 reconstruction needs to mean anything. */
-    SHALLOW
+    SHALLOW,
 }
 
 /**
@@ -52,7 +56,7 @@ data class BookReading(
     val bidNotionalUsdt: Double,
     val askNotionalUsdt: Double,
     val spreadBps: Double,
-    val levels: Int
+    val levels: Int,
 ) {
     /** True only when the reading describes a book that could actually be trusted. */
     val isUsable: Boolean
@@ -60,7 +64,6 @@ data class BookReading(
 }
 
 object MicrostructureGuard {
-
     /**
      * A 250 ms depth stream is fresh to within a cycle; 30 s is three missed evaluation
      * cycles, beyond which a keep-alive socket that stopped delivering would still look
@@ -88,19 +91,20 @@ object MicrostructureGuard {
         bookTimestampMs: Long,
         nowMs: Long,
         maxAgeMs: Long = MAX_BOOK_AGE_MS,
-        minLevels: Int = MIN_BOOK_LEVELS
+        minLevels: Int = MIN_BOOK_LEVELS,
     ): BookReading {
         val levels = min(MAX_LEVELS_PER_SIDE, min(bids.size, asks.size))
 
-        fun refused(health: BookHealth) = BookReading(
-            health = health,
-            bidRatioPct = null,
-            netImbalanceUsdt = 0.0,
-            bidNotionalUsdt = 0.0,
-            askNotionalUsdt = 0.0,
-            spreadBps = 0.0,
-            levels = levels
-        )
+        fun refused(health: BookHealth) =
+            BookReading(
+                health = health,
+                bidRatioPct = null,
+                netImbalanceUsdt = 0.0,
+                bidNotionalUsdt = 0.0,
+                askNotionalUsdt = 0.0,
+                spreadBps = 0.0,
+                levels = levels,
+            )
 
         if (bids.isEmpty() || asks.isEmpty() || bookTimestampMs <= 0L) {
             return refused(BookHealth.ABSENT)
@@ -135,7 +139,7 @@ object MicrostructureGuard {
             bidNotionalUsdt = bidNotional,
             askNotionalUsdt = askNotional,
             spreadBps = spreadBps,
-            levels = levels
+            levels = levels,
         )
     }
 }

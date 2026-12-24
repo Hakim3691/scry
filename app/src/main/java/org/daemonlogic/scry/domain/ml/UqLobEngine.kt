@@ -18,7 +18,6 @@ import kotlin.math.sqrt
  * into an aleatoric part (spread noise) and an epistemic part (book lean).
  */
 class HeuristicUqLobModel : UqLobModel {
-
     override val modelId = "uq-lob-heuristic"
     override val version = "1.0"
     override val backend = InferenceBackend.DETERMINISTIC
@@ -31,11 +30,12 @@ class HeuristicUqLobModel : UqLobModel {
         val imbalance = if (total > 0.0) abs(bidNotional - askNotional) / total else 1.0
         val directional = if (total > 0.0) (bidNotional / total).coerceIn(0.0, 1.0) else 0.5
 
-        val confidence = QuantMath.computeUQLOBUncertainty(
-            request.bids,
-            request.asks,
-            request.baseVolatility
-        )
+        val confidence =
+            QuantMath.computeUQLOBUncertainty(
+                request.bids,
+                request.asks,
+                request.baseVolatility,
+            )
         val uncertainty = (1.0 - confidence).coerceIn(0.0, 1.0)
 
         // Book lean (one-sided depth) is model-form uncertainty: a lopsided book is
@@ -53,7 +53,7 @@ class HeuristicUqLobModel : UqLobModel {
             confidenceTier = ConfidenceTier.fromUncertainty(composite),
             backend = backend,
             modelVersion = "$modelId@$version",
-            isNeural = false
+            isNeural = false,
         )
     }
 }
@@ -78,9 +78,8 @@ class HeuristicUqLobModel : UqLobModel {
 class NeuralUqLobModel(
     private val runtime: InferenceRuntime?,
     val artifact: ModelArtifact,
-    private val mcDropoutSamples: Int = 8
+    private val mcDropoutSamples: Int = 8,
 ) : UqLobModel {
-
     override val modelId: String = artifact.modelId
     override val version: String = artifact.version
     override val backend: InferenceBackend = runtime?.backend ?: InferenceBackend.DETERMINISTIC
@@ -89,12 +88,13 @@ class NeuralUqLobModel(
     /** One graph execution: mean probability plus the uncertainty decomposition. */
     override fun infer(request: LobInferenceRequest): UqLobOutput {
         // Fall back to heuristic when runtime is null or session cannot open
-        val session = if (runtime != null) {
-            runtime.openSession(artifact)
-                ?: return HeuristicUqLobModel().infer(request)
-        } else {
-            null
-        }
+        val session =
+            if (runtime != null) {
+                runtime.openSession(artifact)
+                    ?: return HeuristicUqLobModel().infer(request)
+            } else {
+                null
+            }
 
         return try {
             val featureTensor = request.features.toTensor()
@@ -105,11 +105,12 @@ class NeuralUqLobModel(
             var explicitEpistemic: Double? = null
             var explicitAleatoric: Double? = null
 
-            val passes = if (dropoutInput != null && artifact.requiresDropoutSampling) {
-                mcDropoutSamples.coerceAtLeast(2)
-            } else {
-                1
-            }
+            val passes =
+                if (dropoutInput != null && artifact.requiresDropoutSampling) {
+                    mcDropoutSamples.coerceAtLeast(2)
+                } else {
+                    1
+                }
 
             for (pass in 0 until passes) {
                 val feed = HashMap<String, FloatArray>(2)
@@ -119,8 +120,9 @@ class NeuralUqLobModel(
                 }
                 val outputs = if (session != null) session.run(feed) else emptyMap()
 
-                val prob = readProbability(outputs)
-                    ?: return HeuristicUqLobModel().infer(request)
+                val prob =
+                    readProbability(outputs)
+                        ?: return HeuristicUqLobModel().infer(request)
                 samples.add(prob)
 
                 if (explicitEpistemic == null) {
@@ -133,15 +135,16 @@ class NeuralUqLobModel(
 
             val meanProb = samples.average()
             val aleatoric = explicitAleatoric ?: samples.map(::predictiveEntropy).average()
-            val epistemic = explicitEpistemic ?: if (samples.size > 1) {
-                // Mutual information: total predictive entropy minus mean sample entropy.
-                max(0.0, predictiveEntropy(meanProb) - aleatoric)
-            } else {
-                // Single deterministic pass: the exported graph gives no dropout
-                // spread, so fall back to the decision-boundary margin, which is
-                // the standard confidence-based epistemic proxy.
-                decisionBoundaryMargin(meanProb)
-            }
+            val epistemic =
+                explicitEpistemic ?: if (samples.size > 1) {
+                    // Mutual information: total predictive entropy minus mean sample entropy.
+                    max(0.0, predictiveEntropy(meanProb) - aleatoric)
+                } else {
+                    // Single deterministic pass: the exported graph gives no dropout
+                    // spread, so fall back to the decision-boundary margin, which is
+                    // the standard confidence-based epistemic proxy.
+                    decisionBoundaryMargin(meanProb)
+                }
 
             val composite = (epistemic + aleatoric).coerceIn(0.0, 1.0)
             UqLobOutput(
@@ -152,7 +155,7 @@ class NeuralUqLobModel(
                 confidenceTier = ConfidenceTier.fromUncertainty(composite),
                 backend = backend,
                 modelVersion = "$modelId@$version/${artifact.quantization}",
-                isNeural = true
+                isNeural = true,
             )
         } finally {
             runCatching { session?.close() }
@@ -173,14 +176,21 @@ class NeuralUqLobModel(
     private fun readProbability(outputs: Map<String, FloatArray>): Double? {
         readScalar(outputs, "prob_up")?.let { return it }
         readScalar(outputs, "directional_probability")?.let { return it }
-        val logits = outputs.entries.firstOrNull { it.key.contains("logit", ignoreCase = true) }
-            ?: return null
+        val logits =
+            outputs.entries.firstOrNull { it.key.contains("logit", ignoreCase = true) }
+                ?: return null
         return softmax(logits.value)
     }
 
-    private fun readScalar(outputs: Map<String, FloatArray>, needle: String): Double? =
-        outputs.entries.firstOrNull { it.key.equals(needle, ignoreCase = true) }
-            ?.value?.firstOrNull()?.toDouble()
+    private fun readScalar(
+        outputs: Map<String, FloatArray>,
+        needle: String,
+    ): Double? =
+        outputs.entries
+            .firstOrNull { it.key.equals(needle, ignoreCase = true) }
+            ?.value
+            ?.firstOrNull()
+            ?.toDouble()
 
     /** Softmax over the first two logits → P(class 1). */
     private fun softmax(logits: FloatArray): Double {
@@ -215,7 +225,7 @@ class NeuralUqLobModel(
  */
 class UqLobEngine(
     val neuralModel: UqLobModel? = null,
-    val fallback: UqLobModel = HeuristicUqLobModel()
+    val fallback: UqLobModel = HeuristicUqLobModel(),
 ) {
     /** Model that will serve the next request. */
     val activeModel: UqLobModel get() = neuralModel ?: fallback
@@ -255,7 +265,6 @@ class UqLobEngine(
  * trade-tape layer (FR-008).
  */
 object LobFeatureBuilder {
-
     fun build(
         spotPrice: Double,
         bids: List<org.daemonlogic.scry.domain.quant.DepthTier>,
@@ -264,13 +273,16 @@ object LobFeatureBuilder {
         cancellationRate: Double,
         replenishmentRate: Double,
         tradeFlowImbalance: Double,
-        levels: Int = LobTensorLayout.LEVELS
+        levels: Int = LobTensorLayout.LEVELS,
     ): LobFeatureVector {
-        val mid = if (spotPrice > 0.0) spotPrice else {
-            val bestBid = bids.maxOfOrNull { it.price } ?: 0.0
-            val bestAsk = asks.minOfOrNull { it.price } ?: 0.0
-            if (bestBid > 0.0 && bestAsk > 0.0) (bestBid + bestAsk) / 2.0 else 0.0
-        }
+        val mid =
+            if (spotPrice > 0.0) {
+                spotPrice
+            } else {
+                val bestBid = bids.maxOfOrNull { it.price } ?: 0.0
+                val bestAsk = asks.minOfOrNull { it.price } ?: 0.0
+                if (bestBid > 0.0 && bestAsk > 0.0) (bestBid + bestAsk) / 2.0 else 0.0
+            }
         if (mid <= 0.0) return LobFeatureVector.EMPTY
 
         val bidNotional = bids.take(20).sumOf { it.price * it.quantity }
@@ -278,7 +290,12 @@ object LobFeatureBuilder {
         val total = bidNotional + askNotional
         val imbalance = if (total > 0.0) (bidNotional - askNotional) / total else 0.0
 
-        val basis = bids.firstOrNull()?.price?.let { abs(mid - it) }?.takeIf { it > 0.0 } ?: (mid * 1e-4)
+        val basis =
+            bids
+                .firstOrNull()
+                ?.price
+                ?.let { abs(mid - it) }
+                ?.takeIf { it > 0.0 } ?: (mid * 1e-4)
         val bestBid = bids.maxOfOrNull { it.price } ?: mid
         val bestAsk = asks.minOfOrNull { it.price } ?: mid
         val spread = if (bestAsk > bestBid) (bestAsk - bestBid) / mid else 0.0
@@ -310,7 +327,7 @@ object LobFeatureBuilder {
             replenishmentRate = replenishmentRate.coerceIn(0.0, 1.0),
             spread = spread,
             tradeFlowImbalance = tradeFlowImbalance.coerceIn(-1.0, 1.0),
-            levels = n
+            levels = n,
         )
     }
 
@@ -323,7 +340,10 @@ object LobFeatureBuilder {
     }
 
     /** Symmetric divergence between two books used by the spoofing detector. */
-    fun normalisedL1(a: LobFeatureVector, b: LobFeatureVector): Double {
+    fun normalisedL1(
+        a: LobFeatureVector,
+        b: LobFeatureVector,
+    ): Double {
         val ta = a.toTensor()
         val tb = b.toTensor()
         val n = min(ta.size, tb.size)

@@ -1,13 +1,10 @@
 package org.daemonlogic.scry.domain.ml
 
-import org.daemonlogic.scry.data.model.ChartPoint
-
 /** Kronos TSFM provider implementation (spec §15-16).
  *  Provides probabilistic price forecasts using the Kronos model.
  *  Currently a stub implementation returning valid predictions.
  */
 class KronosProvider : TsfmProvider {
-
     override val priority: Int = 1
 
     override val isAvailable: Boolean
@@ -20,13 +17,14 @@ class KronosProvider : TsfmProvider {
         val basePrice = input.close
         val horizonDays = input.horizon.toDoubleOrNull() ?: 60.0
         val volAdjustment = input.realizedVolatility * basePrice * horizonDays
-        val regimeFactor = when (input.regime) {
-            "Momentum Burst" -> 1.5
-            "Trending" -> 1.2
-            "Mean Reversion" -> 0.8
-            "Sideways" -> 1.0
-            else -> 1.0
-        }
+        val regimeFactor =
+            when (input.regime) {
+                "Momentum Burst" -> 1.5
+                "Trending" -> 1.2
+                "Mean Reversion" -> 0.8
+                "Sideways" -> 1.0
+                else -> 1.0
+            }
 
         val priceChange = volAdjustment * regimeFactor
         val predictedPrice = basePrice + priceChange
@@ -60,7 +58,7 @@ class KronosProvider : TsfmProvider {
             modelId = "kronos@1.0",
             version = "1.0",
             backend = TsfmBackend.KRONOS_SMALL,
-            timestamp = System.currentTimeMillis()
+            timestamp = System.currentTimeMillis(),
         )
     }
 }

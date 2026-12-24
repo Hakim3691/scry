@@ -16,7 +16,6 @@ import java.security.MessageDigest
  * Spec Ref: §47 Model Download Architecture, §52 Testing Requirements
  */
 internal fun interface BundledAssetSource {
-
     /** @return the asset's bytes, or null when [path] is not bundled */
     fun open(path: String): InputStream?
 }
@@ -44,20 +43,24 @@ internal fun interface BundledAssetSource {
  * Spec Ref: §30 Needle / Agent Orchestration, §47 Model Download Architecture
  */
 internal object BundledModelInstaller {
-
     /** Asset locations a bundled artifact may use, most specific first. */
-    private fun candidates(source: ModelArtifactSource): List<String> = listOf(
-        "models/${source.modelId}/${source.fileName}",
-        source.fileName
-    )
+    private fun candidates(source: ModelArtifactSource): List<String> =
+        listOf(
+            "models/${source.modelId}/${source.fileName}",
+            source.fileName,
+        )
 
     /** The asset path this artifact is bundled at, or null when it is not shipped. */
-    fun bundledAssetPath(context: Context, source: ModelArtifactSource): String? =
-        bundledAssetPath(source, ContextAssetSource(context.assets))
+    fun bundledAssetPath(
+        context: Context,
+        source: ModelArtifactSource,
+    ): String? = bundledAssetPath(source, ContextAssetSource(context.assets))
 
     /** [bundledAssetPath] over an explicit asset source. */
-    fun bundledAssetPath(source: ModelArtifactSource, assets: BundledAssetSource): String? =
-        candidates(source).firstOrNull { path -> assets.open(path)?.use { } != null }
+    fun bundledAssetPath(
+        source: ModelArtifactSource,
+        assets: BundledAssetSource,
+    ): String? = candidates(source).firstOrNull { path -> assets.open(path)?.use { } != null }
 
     /**
      * Copy the bundled artifact to [target] and verify it.
@@ -67,11 +70,18 @@ internal object BundledModelInstaller {
      *   `false` is the actionable failure: the caller keeps the network download
      *   as the fallback, and nothing partial is left on disk.
      */
-    fun install(context: Context, source: ModelArtifactSource, target: File): Boolean =
-        install(ContextAssetSource(context.assets), source, target)
+    fun install(
+        context: Context,
+        source: ModelArtifactSource,
+        target: File,
+    ): Boolean = install(ContextAssetSource(context.assets), source, target)
 
     /** [install] over an explicit asset source. */
-    fun install(assets: BundledAssetSource, source: ModelArtifactSource, target: File): Boolean {
+    fun install(
+        assets: BundledAssetSource,
+        source: ModelArtifactSource,
+        target: File,
+    ): Boolean {
         val assetPath = bundledAssetPath(source, assets) ?: return false
 
         // Already mounted from the same bytes: length is the cheap check, and the
@@ -82,13 +92,14 @@ internal object BundledModelInstaller {
         directory.mkdirs()
         val staging = File(directory, "${source.fileName}.part")
 
-        val copied = runCatching {
-            val input = assets.open(assetPath) ?: return@runCatching false
-            input.use { stream ->
-                staging.outputStream().use { output -> stream.copyTo(output) }
-            }
-            staging.length() == source.sizeBytes && sha256(staging) == source.sha256
-        }.getOrDefault(false)
+        val copied =
+            runCatching {
+                val input = assets.open(assetPath) ?: return@runCatching false
+                input.use { stream ->
+                    staging.outputStream().use { output -> stream.copyTo(output) }
+                }
+                staging.length() == source.sizeBytes && sha256(staging) == source.sha256
+            }.getOrDefault(false)
 
         if (!copied) {
             staging.delete()
@@ -122,8 +133,9 @@ internal object BundledModelInstaller {
      * not carry, which is the normal case for a model that was never bundled; it is
      * reported as absence, never as a crash.
      */
-    private class ContextAssetSource(private val assets: AssetManager) : BundledAssetSource {
-        override fun open(path: String): InputStream? =
-            runCatching { assets.open(path) }.getOrNull()
+    private class ContextAssetSource(
+        private val assets: AssetManager,
+    ) : BundledAssetSource {
+        override fun open(path: String): InputStream? = runCatching { assets.open(path) }.getOrNull()
     }
 }

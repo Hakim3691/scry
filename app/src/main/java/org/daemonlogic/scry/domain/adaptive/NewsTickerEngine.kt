@@ -5,7 +5,7 @@ data class NewsHeadline(
     val title: String,
     val source: String,
     val link: String = "",
-    val publishedAt: Long = 0L
+    val publishedAt: Long = 0L,
 )
 
 /** One large aggregate trade observed on the active symbol's tape. */
@@ -14,7 +14,7 @@ data class WhaleTrade(
     val notionalUsd: Double,
     val price: Double,
     val quantity: Double,
-    val isBuy: Boolean
+    val isBuy: Boolean,
 )
 
 /**
@@ -26,30 +26,53 @@ data class WhaleTrade(
  * without a network; the HTTP fetcher lives in [org.daemonlogic.scry.data.remote.NewsTickerFetcher].
  */
 object NewsTickerEngine {
-
     /** Public RSS wires polled by the ticker, in display order. */
-    val FEEDS: List<Pair<String, String>> = listOf(
-        "CoinDesk" to "https://www.coindesk.com/arc/outboundfeeds/rss/",
-        "Cointelegraph" to "https://cointelegraph.com/rss",
-        "The Block" to "https://www.theblock.co/rss.xml",
-        "CryptoSlate" to "https://cryptoslate.com/feed/"
-    )
+    val FEEDS: List<Pair<String, String>> =
+        listOf(
+            "CoinDesk" to "https://www.coindesk.com/arc/outboundfeeds/rss/",
+            "Cointelegraph" to "https://cointelegraph.com/rss",
+            "The Block" to "https://www.theblock.co/rss.xml",
+            "CryptoSlate" to "https://cryptoslate.com/feed/",
+        )
 
     /** Free Binance Square news page, parsed lightly and tagged SQUARE. */
     const val SQUARE_URL: String = "https://www.binance.com/en-BT/square/news/all"
 
     /** Macro terms that make a headline relevant to every active coin. */
-    val MARKET_TERMS: List<String> = listOf(
-        "bitcoin", "btc", "crypto", "market", "fed", "fomc",
-        "cpi", "inflation", "rate", "sec", "etf", "liquidation", "whale"
-    )
+    val MARKET_TERMS: List<String> =
+        listOf(
+            "bitcoin",
+            "btc",
+            "crypto",
+            "market",
+            "fed",
+            "fomc",
+            "cpi",
+            "inflation",
+            "rate",
+            "sec",
+            "etf",
+            "liquidation",
+            "whale",
+        )
 
     /** Whale / institutional terms promoted to the front of the ticker. */
-    val BOOST_KEYWORDS: List<String> = listOf(
-        "whale", "institutional", "accumulation", "treasury", "etf",
-        "exchange inflow", "exchange outflow", "mint", "burn",
-        "liquidation", "hack", "fomc", "cpi"
-    )
+    val BOOST_KEYWORDS: List<String> =
+        listOf(
+            "whale",
+            "institutional",
+            "accumulation",
+            "treasury",
+            "etf",
+            "exchange inflow",
+            "exchange outflow",
+            "mint",
+            "burn",
+            "liquidation",
+            "hack",
+            "fomc",
+            "cpi",
+        )
 
     /** Number of boost terms in [title]; higher ranks first on the ticker. */
     fun boostScore(title: String): Int {
@@ -62,7 +85,10 @@ object NewsTickerEngine {
      * The page mixes HTML and embedded JSON, so both title shapes are read; a JS-blocked
      * or rate-limited response simply yields no headlines (silent fallback).
      */
-    fun parseSquareNews(payload: String, limit: Int = 8): List<NewsHeadline> {
+    fun parseSquareNews(
+        payload: String,
+        limit: Int = 8,
+    ): List<NewsHeadline> {
         if (payload.isBlank()) return emptyList()
         val out = mutableListOf<NewsHeadline>()
         val jsonTitle = Regex("\\\"title\\\"\\s*:\\s*\\\"((?:\\\\.|[^\\\"\\\\])+)\\\"")
@@ -90,26 +116,44 @@ object NewsTickerEngine {
     private val HTML_TAG_PATTERN = Regex("<[^>]+>")
 
     /** Parse an RSS document to at most [limit] headlines. Never throws. */
-    fun parseRss(xml: String, source: String, limit: Int = 8): List<NewsHeadline> {
+    fun parseRss(
+        xml: String,
+        source: String,
+        limit: Int = 8,
+    ): List<NewsHeadline> {
         if (xml.isBlank()) return emptyList()
         val items = ITEM_PATTERN.findAll(xml).map { it.groupValues[1] }
         // Some feeds use <entry> (Atom); treat each entry as an item too.
-        val entries = if (items.any()) items else Regex("<entry>(.*?)</entry>", setOf(RegexOption.DOT_MATCHES_ALL))
-            .findAll(xml).map { it.groupValues[1] }
-        return entries.take(limit).mapNotNull { block ->
-            val rawTitle = TITLE_PATTERN.find(block)?.groupValues?.get(1)
-                ?: TITLE_BLOCK_PATTERN.find(block)?.groupValues?.get(1)
-                ?: return@mapNotNull null
-            val title = clean(rawTitle)
-            if (title.isBlank()) return@mapNotNull null
-            val link = LINK_PATTERN.find(block)?.groupValues?.get(1)?.trim().orEmpty()
-            NewsHeadline(title = title, source = source, link = link)
-        }.toList()
+        val entries =
+            if (items.any()) {
+                items
+            } else {
+                Regex("<entry>(.*?)</entry>", setOf(RegexOption.DOT_MATCHES_ALL))
+                    .findAll(xml)
+                    .map { it.groupValues[1] }
+            }
+        return entries
+            .take(limit)
+            .mapNotNull { block ->
+                val rawTitle =
+                    TITLE_PATTERN.find(block)?.groupValues?.get(1)
+                        ?: TITLE_BLOCK_PATTERN.find(block)?.groupValues?.get(1)
+                        ?: return@mapNotNull null
+                val title = clean(rawTitle)
+                if (title.isBlank()) return@mapNotNull null
+                val link =
+                    LINK_PATTERN
+                        .find(block)
+                        ?.groupValues
+                        ?.get(1)
+                        ?.trim()
+                        .orEmpty()
+                NewsHeadline(title = title, source = source, link = link)
+            }.toList()
     }
 
     /** Base ticker for a symbol: `BTCUSDT` -> `BTC`. */
-    fun baseAsset(symbol: String): String =
-        symbol.uppercase().removeSuffix("USDT").ifBlank { symbol.uppercase() }
+    fun baseAsset(symbol: String): String = symbol.uppercase().removeSuffix("USDT").ifBlank { symbol.uppercase() }
 
     /**
      * Keep headlines that name the active coin or a market-wide macro term.
@@ -119,16 +163,19 @@ object NewsTickerEngine {
     fun headlinesForSymbol(
         headlines: List<NewsHeadline>,
         symbol: String,
-        limit: Int = 5
+        limit: Int = 5,
     ): List<NewsHeadline> {
         val base = baseAsset(symbol).lowercase()
-        val direct = headlines.filter { item ->
-            base.isNotBlank() && item.title.lowercase().contains(base)
-        }
-        val market = headlines.filter { item ->
-            val title = item.title.lowercase()
-            !(base.isNotBlank() && title.contains(base)) && MARKET_TERMS.any { title.contains(it) }
-        }.map { item -> item.copy(source = "MARKET") }
+        val direct =
+            headlines.filter { item ->
+                base.isNotBlank() && item.title.lowercase().contains(base)
+            }
+        val market =
+            headlines
+                .filter { item ->
+                    val title = item.title.lowercase()
+                    !(base.isNotBlank() && title.contains(base)) && MARKET_TERMS.any { title.contains(it) }
+                }.map { item -> item.copy(source = "MARKET") }
         val combined = (direct + market).distinctBy { it.title.lowercase() }
         val boosted = combined.filter { boostScore(it.title) > 0 }
         val rest = combined.filter { boostScore(it.title) == 0 }
@@ -143,7 +190,7 @@ object NewsTickerEngine {
     fun detectWhales(
         trades: List<WhaleTrade>,
         thresholdUsd: Double = AdaptiveConfig.WHALE_TRADE_USD_THRESHOLD,
-        zThreshold: Double = 3.0
+        zThreshold: Double = 3.0,
     ): List<WhaleTrade> {
         val valid = trades.filter { it.notionalUsd.isFinite() && it.notionalUsd > 0.0 }
         if (valid.isEmpty()) return emptyList()
@@ -164,23 +211,26 @@ object NewsTickerEngine {
     fun parseAggTradeWhales(
         json: String,
         symbol: String,
-        thresholdUsd: Double = AdaptiveConfig.WHALE_TRADE_USD_THRESHOLD
+        thresholdUsd: Double = AdaptiveConfig.WHALE_TRADE_USD_THRESHOLD,
     ): List<WhaleTrade> {
         if (json.isBlank()) return emptyList()
         val pattern = Regex("\"p\"\\s*:\\s*\"([0-9.]+)\"[^}]*\"q\"\\s*:\\s*\"([0-9.]+)\"[^}]*\"m\"\\s*:\\s*(true|false)")
-        val trades = pattern.findAll(json).mapNotNull { match ->
-            val price = match.groupValues[1].toDoubleOrNull() ?: return@mapNotNull null
-            val qty = match.groupValues[2].toDoubleOrNull() ?: return@mapNotNull null
-            val buyerIsMaker = match.groupValues[3].toBooleanStrictOrNull() ?: return@mapNotNull null
-            WhaleTrade(
-                symbol = symbol.uppercase(),
-                notionalUsd = price * qty,
-                price = price,
-                quantity = qty,
-                // Buyer-is-maker means the taker sold into the bid: a sell print.
-                isBuy = !buyerIsMaker
-            )
-        }.toList()
+        val trades =
+            pattern
+                .findAll(json)
+                .mapNotNull { match ->
+                    val price = match.groupValues[1].toDoubleOrNull() ?: return@mapNotNull null
+                    val qty = match.groupValues[2].toDoubleOrNull() ?: return@mapNotNull null
+                    val buyerIsMaker = match.groupValues[3].toBooleanStrictOrNull() ?: return@mapNotNull null
+                    WhaleTrade(
+                        symbol = symbol.uppercase(),
+                        notionalUsd = price * qty,
+                        price = price,
+                        quantity = qty,
+                        // Buyer-is-maker means the taker sold into the bid: a sell print.
+                        isBuy = !buyerIsMaker,
+                    )
+                }.toList()
         return detectWhales(trades, thresholdUsd)
     }
 
@@ -188,27 +238,29 @@ object NewsTickerEngine {
     fun tickerText(
         headlines: List<NewsHeadline>,
         whales: List<WhaleTrade> = emptyList(),
-        symbol: String = ""
+        symbol: String = "",
     ): String {
-        val parts = buildList {
-            whales.take(2).forEach { whale ->
-                val side = if (whale.isBuy) "BUY" else "SELL"
-                add("WHALE ${baseAsset(whale.symbol)} $side ${"%.0fk".format(whale.notionalUsd / 1000.0)}")
+        val parts =
+            buildList {
+                whales.take(2).forEach { whale ->
+                    val side = if (whale.isBuy) "BUY" else "SELL"
+                    add("WHALE ${baseAsset(whale.symbol)} $side ${"%.0fk".format(whale.notionalUsd / 1000.0)}")
+                }
+                headlines.forEach { headline ->
+                    add("${headline.source}: ${headline.title}")
+                }
             }
-            headlines.forEach { headline ->
-                add("${headline.source}: ${headline.title}")
-            }
-        }
         return parts.joinToString("  ·  ")
     }
 
-    private fun clean(raw: String): String = raw
-        .replace(CDATA_PATTERN, "$1")
-        .replace(HTML_TAG_PATTERN, "")
-        .replace("&amp;", "&")
-        .replace("&#39;", "'")
-        .replace("&quot;", "\"")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .trim()
+    private fun clean(raw: String): String =
+        raw
+            .replace(CDATA_PATTERN, "$1")
+            .replace(HTML_TAG_PATTERN, "")
+            .replace("&amp;", "&")
+            .replace("&#39;", "'")
+            .replace("&quot;", "\"")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .trim()
 }

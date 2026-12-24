@@ -16,12 +16,10 @@ import org.junit.Test
  * export can cross adjacent bands, which `decode` repairs monotonically.
  */
 class TimesFmAdapterBddSpec {
-
     private fun quantiles(
         steps: Int = TimesFmAdapter.MAX_HORIZON,
-        values: FloatArray = FloatArray(9)
-    ): Array<Array<Array<FloatArray>>> =
-        Array(1) { Array(1) { Array(steps) { values.copyOf() } } }
+        values: FloatArray = FloatArray(9),
+    ): Array<Array<Array<FloatArray>>> = Array(1) { Array(1) { Array(steps) { values.copyOf() } } }
 
     @Test
     fun `given a long history when prepared then only the trailing context is kept`() {

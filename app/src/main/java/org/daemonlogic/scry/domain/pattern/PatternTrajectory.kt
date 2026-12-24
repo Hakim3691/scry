@@ -40,7 +40,6 @@ import kotlin.math.max
  * Spec Ref: §16 Model Strategy, C-73
  */
 object PatternTrajectory {
-
     /** A band narrower than this is not a real opinion; it must not divide by ~0. */
     const val MIN_SCALE = 0.0002
 
@@ -60,7 +59,7 @@ object PatternTrajectory {
         /** Contributing share against the nominal mounted share, in [0, 1]. */
         val weightHealth: Double?,
         /** `chronos+timesfm`, `chronos`, `timesfm` or empty. */
-        val provider: String
+        val provider: String,
     ) {
         companion object {
             val NONE = Result(null, null, null, null, "")
@@ -80,7 +79,7 @@ object PatternTrajectory {
         horizon: PatternHorizon,
         stage: PatternStage,
         nowMs: Long,
-        spot: Double
+        spot: Double,
     ): Result {
         if (stage.remainingSlots <= 0) return Result.NONE
         if (spot <= 0.0) return Result.NONE
@@ -93,41 +92,45 @@ object PatternTrajectory {
         if (scored.isEmpty()) return Result.NONE
 
         val weight = scored.sumOf { max(0.0, it.share) }
-        val probability = if (weight > 1e-9) {
-            scored.sumOf { it.probability * max(0.0, it.share) } / weight
-        } else {
-            scored.map { it.probability }.average()
-        }
+        val probability =
+            if (weight > 1e-9) {
+                scored.sumOf { it.probability * max(0.0, it.share) } / weight
+            } else {
+                scored.map { it.probability }.average()
+            }
 
-        val agreement = if (scored.size == 2) {
-            1.0 - abs(scored[0].probability - scored[1].probability)
-        } else {
-            null
-        }
+        val agreement =
+            if (scored.size == 2) {
+                1.0 - abs(scored[0].probability - scored[1].probability)
+            } else {
+                null
+            }
 
         val staleness = nowMs - scored.minOf { it.generatedAt }
-        val health = (scored.sumOf { max(0.0, it.share) } / (NOMINAL_SHARE * scored.size))
-            .coerceIn(0.0, 1.0)
+        val health =
+            (scored.sumOf { max(0.0, it.share) } / (NOMINAL_SHARE * scored.size))
+                .coerceIn(0.0, 1.0)
 
-        val provider = when {
-            chronos != null && timesFm != null -> "chronos+timesfm"
-            chronos != null -> "chronos"
-            else -> "timesfm"
-        }
+        val provider =
+            when {
+                chronos != null && timesFm != null -> "chronos+timesfm"
+                chronos != null -> "chronos"
+                else -> "timesfm"
+            }
 
         return Result(
             probability = probability.coerceIn(0.0, 1.0),
             agreement = agreement?.coerceIn(0.0, 1.0),
             stalenessMs = staleness.coerceAtLeast(0L),
             weightHealth = health,
-            provider = provider
+            provider = provider,
         )
     }
 
     private data class ScoredModel(
         val probability: Double,
         val share: Double,
-        val generatedAt: Long
+        val generatedAt: Long,
     )
 
     private fun score(
@@ -136,7 +139,7 @@ object PatternTrajectory {
         state: ModelState,
         horizon: PatternHorizon,
         stage: PatternStage,
-        spot: Double
+        spot: Double,
     ): ScoredModel? {
         val forecast = forecasts[id] ?: return null
         val required = stage.totalSlots * horizon.minutes
@@ -158,23 +161,25 @@ object PatternTrajectory {
             val halfBand = (forecast.upper[index] - forecast.lower[index]) / 2.0 / spot
             val scale = max(halfBand, MIN_SCALE)
 
-            val probability = when (stage.expectationAt(slot)) {
-                SlotDirection.UP -> sigmoid(move / scale)
-                SlotDirection.DOWN -> 1.0 - sigmoid(move / scale)
-                SlotDirection.NEUTRAL -> 1.0 - (abs(move) / (2.0 * scale)).coerceIn(0.0, 1.0)
-            }
+            val probability =
+                when (stage.expectationAt(slot)) {
+                    SlotDirection.UP -> sigmoid(move / scale)
+                    SlotDirection.DOWN -> 1.0 - sigmoid(move / scale)
+                    SlotDirection.NEUTRAL -> 1.0 - (abs(move) / (2.0 * scale)).coerceIn(0.0, 1.0)
+                }
             logSum += ln(probability.coerceIn(PROBABILITY_FLOOR, 1.0))
             slots++
         }
         if (slots == 0) return null
 
         val probability = exp(logSum / slots)
-        val share = when (id) {
-            EnsembleWeighting.CHRONOS_ID -> state.weight4
-            EnsembleWeighting.TIMESFM_ID -> state.weight5
-            EnsembleWeighting.KRONOS_ID -> state.weight6
-            else -> 0.0
-        }
+        val share =
+            when (id) {
+                EnsembleWeighting.CHRONOS_ID -> state.weight4
+                EnsembleWeighting.TIMESFM_ID -> state.weight5
+                EnsembleWeighting.KRONOS_ID -> state.weight6
+                else -> 0.0
+            }
         return ScoredModel(probability, share, forecast.generatedAt)
     }
 

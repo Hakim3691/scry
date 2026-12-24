@@ -9,7 +9,7 @@ import kotlin.math.min
 data class CandlestickRead(
     val direction: Double,
     val confidence: Double,
-    val pattern: String
+    val pattern: String,
 )
 
 /**
@@ -23,7 +23,6 @@ data class CandlestickRead(
  * memory and never invents a forecast from missing candles.
  */
 object CandlestickPatternEngine {
-
     /** Scale applied to the realized volatility to turn a structure read into a per-minute drift. */
     const val DRIFT_SCALE: Double = 0.10
 
@@ -45,11 +44,15 @@ object CandlestickPatternEngine {
         val prevBodySize = abs(prevBody)
 
         return when {
-            prevBody < 0.0 && body > 0.0 &&
-                last.close >= previous.open && last.open <= previous.close &&
+            prevBody < 0.0 &&
+                body > 0.0 &&
+                last.close >= previous.open &&
+                last.open <= previous.close &&
                 bodySize > prevBodySize -> CandlestickRead(1.0, 0.80, "bullish_engulfing")
-            prevBody > 0.0 && body < 0.0 &&
-                last.open >= previous.close && last.close <= previous.open &&
+            prevBody > 0.0 &&
+                body < 0.0 &&
+                last.open >= previous.close &&
+                last.close <= previous.open &&
                 bodySize > prevBodySize -> CandlestickRead(-1.0, 0.80, "bearish_engulfing")
             lowerWick >= range * WICK_TO_RANGE && upperWick <= range * 0.20 && body >= 0.0 ->
                 CandlestickRead(1.0, 0.65, "hammer")
@@ -65,7 +68,10 @@ object CandlestickPatternEngine {
     }
 
     /** Per-minute drift contribution for the W6 ensemble member; 0.0 without a structure. */
-    fun driftPerMinute(klines: List<KlineData>, realizedVolatility: Double): Double {
+    fun driftPerMinute(
+        klines: List<KlineData>,
+        realizedVolatility: Double,
+    ): Double {
         val read = read(klines) ?: return 0.0
         val vol = if (realizedVolatility.isFinite() && realizedVolatility > 0.0) realizedVolatility else 0.0
         return read.direction * read.confidence * vol * DRIFT_SCALE

@@ -55,20 +55,19 @@ data class CandidateAssetInput(
     val orderBookSpreadPct: Double,
     val hasBinanceSpotAndFutures: Boolean,
     val hasCoinGlassFuturesFeed: Boolean,
-    val hasActiveFundingHistory: Boolean
+    val hasActiveFundingHistory: Boolean,
 ) {
     /** Return per unit of drawdown; -1.0 when there is no drawdown to divide by. */
     val calmarRatio1Y: Double
         get() = if (maxDrawdown1Y > 0.0) annualizedReturn1Y / maxDrawdown1Y else -1.0
 
     /** Excess return per unit of volatility; -1.0 when there is no volatility. */
-    fun sharpeRatio1Y(riskFreeRate: Double = 0.04): Double {
-        return if (annualizedVolatility1Y > 0.0) {
+    fun sharpeRatio1Y(riskFreeRate: Double = 0.04): Double =
+        if (annualizedVolatility1Y > 0.0) {
             (annualizedReturn1Y - riskFreeRate) / annualizedVolatility1Y
         } else {
             -1.0
         }
-    }
 }
 
 /** What the gate decided about one candidate. */
@@ -78,7 +77,7 @@ data class ScreenedAssetVerdict(
     val passesRiskAdjustedHurdle: Boolean,
     val passiveStagingEligible: Boolean,
     val calmar: Double,
-    val sharpe: Double
+    val sharpe: Double,
 )
 
 /**
@@ -92,49 +91,51 @@ data class ScreenedAssetVerdict(
  */
 class UnifiedUniverseScreener(
     private val riskFreeRate: Double = 0.04,
-    private val requireStrict8Of10PersistenceWhenTodayFails: Boolean = true
+    private val requireStrict8Of10PersistenceWhenTodayFails: Boolean = true,
 ) {
-
     /**
      * The desk's `+ BTC ONLY` switch is retired (C-22): it was a second universe list
      * beside AlphaPulse's screen, and a coin the gate rejects must never be admitted by
      * any override — so there is nothing left to override with.
      */
     fun screenUniverse(candidates: List<CandidateAssetInput>): List<ScreenedAssetVerdict> {
-        val filtered = candidates.mapNotNull { candidate ->
-            // Both venue feeds are inclusion requirements, not preferences: a coin the
-            // app cannot price on spot and futures cannot be hedged.
-            if (!candidate.hasBinanceSpotAndFutures || !candidate.hasCoinGlassFuturesFeed) {
-                return@mapNotNull null
+        val filtered =
+            candidates.mapNotNull { candidate ->
+                // Both venue feeds are inclusion requirements, not preferences: a coin the
+                // app cannot price on spot and futures cannot be hedged.
+                if (!candidate.hasBinanceSpotAndFutures || !candidate.hasCoinGlassFuturesFeed) {
+                    return@mapNotNull null
+                }
+
+                val assessment =
+                    ScreenedUniverseFilter.assess(
+                        today = candidate.todaySnapshot,
+                        last10Days = candidate.last10DaysSnapshots,
+                        requireStrict8Of10PersistenceWhenTodayFails =
+                        requireStrict8Of10PersistenceWhenTodayFails,
+                    )
+                val verifiedFlow = assessment.verified
+
+                val calmar = candidate.calmarRatio1Y
+                val sharpe = candidate.sharpeRatio1Y(riskFreeRate)
+                val passesRiskAdjusted = calmar > 0.0 && sharpe > 0.0
+
+                if (!verifiedFlow || !passesRiskAdjusted) {
+                    return@mapNotNull null
+                }
+
+                val stagingEligible =
+                    candidate.orderBookSpreadPct < MAX_PASSIVE_STAGING_SPREAD_PCT &&
+                        candidate.hasActiveFundingHistory
+                ScreenedAssetVerdict(
+                    symbol = candidate.symbol,
+                    verifiedInstitutionalFlow = true,
+                    passesRiskAdjustedHurdle = true,
+                    passiveStagingEligible = stagingEligible,
+                    calmar = calmar,
+                    sharpe = sharpe,
+                )
             }
-
-            val assessment = ScreenedUniverseFilter.assess(
-                today = candidate.todaySnapshot,
-                last10Days = candidate.last10DaysSnapshots,
-                requireStrict8Of10PersistenceWhenTodayFails =
-                    requireStrict8Of10PersistenceWhenTodayFails
-            )
-            val verifiedFlow = assessment.verified
-
-            val calmar = candidate.calmarRatio1Y
-            val sharpe = candidate.sharpeRatio1Y(riskFreeRate)
-            val passesRiskAdjusted = calmar > 0.0 && sharpe > 0.0
-
-            if (!verifiedFlow || !passesRiskAdjusted) {
-                return@mapNotNull null
-            }
-
-            val stagingEligible = candidate.orderBookSpreadPct < MAX_PASSIVE_STAGING_SPREAD_PCT &&
-                candidate.hasActiveFundingHistory
-            ScreenedAssetVerdict(
-                symbol = candidate.symbol,
-                verifiedInstitutionalFlow = true,
-                passesRiskAdjustedHurdle = true,
-                passiveStagingEligible = stagingEligible,
-                calmar = calmar,
-                sharpe = sharpe
-            )
-        }
 
         // Best risk-adjusted candidate first: the campaign queue is built in this order.
         return filtered.sortedByDescending { it.sharpe }

@@ -1,0 +1,105 @@
+complexity:
+  LongMethod:
+    active: false
+  CyclomaticComplexMethod:
+    active: false
+  LargeClass:
+    active: false
+  LongParameterList:
+    active: false
+  StringLiteralDuplication:
+    active: false
+  CognitiveComplexMethod:
+    active: false
+  TooManyFunctions:
+    allowedFunctionsPerFile: 80
+    allowedFunctionsPerClass: 80
+    allowedFunctionsPerInterface: 80
+    allowedFunctionsPerObject: 80
+    allowedFunctionsPerEnum: 80
+  ComplexCondition:
+    allowedConditions: 8
+  NestedBlockDepth:
+    allowedDepth: 8
+
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    active: false
+  ReturnCount:
+    active: false
+  WildcardImport:
+    active: false
+  ForbiddenComment:
+    active: false
+  UnusedParameter:
+    active: false
+  MaxChainedCallsOnSameLine:
+    active: false
+  StringShouldBeRawString:
+    active: false
+  DataClassContainsFunctions:
+    active: false
+  FunctionOnlyReturningConstant:
+    active: false
+  LoopWithTooManyJumpStatements:
+    active: false
+  NewLineAtEndOfFile:
+    active: false
+  SpacingAfterPackageAndImports:
+    active: false
+  TrailingWhitespace:
+    active: false
+  UnusedImport:
+    active: false
+  UnusedPrivateClass:
+    active: false
+  UnusedPrivateFunction:
+    active: false
+  UnusedPrivateProperty:
+    active: false
+  UnusedVariable:
+    active: false
+  OneTopLevelClassOrObjectPerFile:
+    active: false
+  ThrowsCount:
+    active: false
+
+empty-blocks:
+  EmptyInitBlock:
+    active: false
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: false
+  SwallowedException:
+    active: false
+  InstanceOfCheckForException:
+    active: false
+  ThrowingExceptionsWithoutMessageOrCause:
+    active: false
+  PrintStackTrace:
+    active: false
+
+naming:
+  VariableNaming:
+    active: false
+  FunctionNaming:
+    active: false
+  MatchingDeclarationName:
+    active: false
+
+potential-bugs:
+  UnreachableCode:
+    active: false
+  IgnoredReturnValue:
+    active: false
+  ImplicitDefaultLocale:
+    active: false
+  LateinitUsage:
+    active: false
+  UnsafeCallOnNullableType:
+    active: false
+  UnsafeCast:
+    active: false

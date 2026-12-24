@@ -40,7 +40,7 @@ enum class CampaignLifecycleState {
     STAGED,
 
     /** Held back on purpose, independent of readiness. */
-    SUPPRESSED
+    SUPPRESSED,
 }
 
 /**
@@ -72,7 +72,7 @@ data class AlphaPulseReadinessTelemetry(
     val horizonConeHitRatePct: Map<String, Double>,
     val componentAvailability: Map<StagingComponent, ComponentAvailability> = emptyMap(),
     /** When each governing horizon's cone rate was measured, epoch millis (C-61). */
-    val horizonConeMeasuredAt: Map<String, Long> = emptyMap()
+    val horizonConeMeasuredAt: Map<String, Long> = emptyMap(),
 ) {
     /** The fast structure needs two 1m closes and one 5m close before it is stable. */
     val isLtfReady: Boolean
@@ -103,7 +103,7 @@ data class AlphaPulseReadinessTelemetry(
 data class GateEvaluationResult(
     val nextState: CampaignLifecycleState,
     val canArmOrders: Boolean,
-    val rejectionReasons: List<String>
+    val rejectionReasons: List<String>,
 )
 
 /**
@@ -113,9 +113,8 @@ data class GateEvaluationResult(
  *   the configured floor the layered gate proves a price horizon against
  */
 class CampaignReadinessGate(
-    val minConeHitRateInclusivePct: Double = SignalEvidence.MIN_HIT_RATE_PCT
+    val minConeHitRateInclusivePct: Double = SignalEvidence.MIN_HIT_RATE_PCT,
 ) {
-
     /** The floor as it is written into a refusal, e.g. `85`. */
     private val floorLabel: String =
         if (minConeHitRateInclusivePct % 1.0 == 0.0) {
@@ -142,7 +141,7 @@ class CampaignReadinessGate(
     fun evaluate(
         telemetry: AlphaPulseReadinessTelemetry,
         governingHorizons: List<String>,
-        nowMs: Long = 0L
+        nowMs: Long = 0L,
     ): GateEvaluationResult {
         val reasons = mutableListOf<String>()
         if (!telemetry.isLtfReady) reasons.add("LTF_NOT_READY")
@@ -159,12 +158,13 @@ class CampaignReadinessGate(
             // C-61: the rate is only evidence while it is inside its in-force window. A
             // stale measurement is refused by name rather than compared, so a number that
             // has not been refreshed cannot pass by looking good.
-            val inForce = EvidenceInForce.status(
-                label = "HORIZON_${horizon}_CONE",
-                measuredAt = telemetry.horizonConeMeasuredAt[horizon] ?: 0L,
-                nowMs = nowMs,
-                windowMinutes = Thresholds.current().inForceWindowMinutes(horizon)
-            )
+            val inForce =
+                EvidenceInForce.status(
+                    label = "HORIZON_${horizon}_CONE",
+                    measuredAt = telemetry.horizonConeMeasuredAt[horizon] ?: 0L,
+                    nowMs = nowMs,
+                    windowMinutes = Thresholds.current().inForceWindowMinutes(horizon),
+                )
             if (!inForce.inForce) {
                 reasons.add(inForce.reason!!)
                 return@forEach
@@ -181,13 +181,13 @@ class CampaignReadinessGate(
             GateEvaluationResult(
                 nextState = CampaignLifecycleState.STAGED,
                 canArmOrders = true,
-                rejectionReasons = emptyList()
+                rejectionReasons = emptyList(),
             )
         } else {
             GateEvaluationResult(
                 nextState = CampaignLifecycleState.PLANNED,
                 canArmOrders = false,
-                rejectionReasons = reasons
+                rejectionReasons = reasons,
             )
         }
     }

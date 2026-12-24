@@ -15,7 +15,6 @@ import org.junit.Test
  * operator had been told would hold for at least ten days. These scenarios pin the hold.
  */
 class ScreenedUniverseRetentionBddSpec {
-
     private val now = 1_700_000_000_000L
 
     @Test
@@ -23,22 +22,24 @@ class ScreenedUniverseRetentionBddSpec {
         val admittedToday = coin("BTWUSDT", firstAdmittedAt = now - DAY)
         val run = listOf(coin("ETHUSDT", firstAdmittedAt = now))
 
-        val carried = ScreenedUniverseRetention.carried(
-            previous = listOf(admittedToday, coin("OLDUSDT", firstAdmittedAt = now - 11 * DAY)),
-            admitted = run,
-            nowMs = now
-        )
+        val carried =
+            ScreenedUniverseRetention.carried(
+                previous = listOf(admittedToday, coin("OLDUSDT", firstAdmittedAt = now - 11 * DAY)),
+                admitted = run,
+                nowMs = now,
+            )
 
         assertEquals(listOf("BTWUSDT"), carried.map { it.symbol })
     }
 
     @Test
     fun `given a coin whose ten days have elapsed when the next screen rejects it then it is not carried`() {
-        val carried = ScreenedUniverseRetention.carried(
-            previous = listOf(coin("OLDUSDT", firstAdmittedAt = now - 10 * DAY)),
-            admitted = emptyList(),
-            nowMs = now
-        )
+        val carried =
+            ScreenedUniverseRetention.carried(
+                previous = listOf(coin("OLDUSDT", firstAdmittedAt = now - 10 * DAY)),
+                admitted = emptyList(),
+                nowMs = now,
+            )
 
         assertTrue("the hold ends exactly at ten days", carried.isEmpty())
     }
@@ -47,22 +48,27 @@ class ScreenedUniverseRetentionBddSpec {
     fun `given a coin already in the cache when it is admitted again then its first admission is preserved`() {
         val first = now - 3 * DAY
 
-        val preserved = ScreenedUniverseRetention.admittedAt(
-            previous = listOf(coin("BTWUSDT", firstAdmittedAt = first)),
-            symbol = "BTWUSDT",
-            nowMs = now
-        )
-        val fresh = ScreenedUniverseRetention.admittedAt(
-            previous = emptyList(),
-            symbol = "NEWUSDT",
-            nowMs = now
-        )
+        val preserved =
+            ScreenedUniverseRetention.admittedAt(
+                previous = listOf(coin("BTWUSDT", firstAdmittedAt = first)),
+                symbol = "BTWUSDT",
+                nowMs = now,
+            )
+        val fresh =
+            ScreenedUniverseRetention.admittedAt(
+                previous = emptyList(),
+                symbol = "NEWUSDT",
+                nowMs = now,
+            )
 
         assertEquals("a re-admission must not restart the hold", first, preserved)
         assertEquals(now, fresh)
     }
 
-    private fun coin(symbol: String, firstAdmittedAt: Long) = ScreenedCoin(
+    private fun coin(
+        symbol: String,
+        firstAdmittedAt: Long,
+    ) = ScreenedCoin(
         symbol = symbol,
         lastPrice = 3.0,
         highPrice = 0.0,
@@ -85,7 +91,7 @@ class ScreenedUniverseRetentionBddSpec {
         filter2 = FilterBadgeData(true, ""),
         filter3 = FilterBadgeData(true, ""),
         filter4 = FilterBadgeData(true, ""),
-        firstAdmittedAtMillis = firstAdmittedAt
+        firstAdmittedAtMillis = firstAdmittedAt,
     )
 
     private companion object {

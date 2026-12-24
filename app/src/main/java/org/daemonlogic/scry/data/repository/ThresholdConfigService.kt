@@ -21,7 +21,6 @@ import org.daemonlogic.scry.domain.campaign.Thresholds
  * Spec Ref: Phase 2 C-60, C-29, §21, §34
  */
 object ThresholdAudit {
-
     /** One threshold change reads as its own kind of row, never as a trade verdict. */
     const val STATE: String = "CONFIG_UPDATE"
     const val SOURCE: String = "CONFIG"
@@ -35,33 +34,37 @@ object ThresholdAudit {
         field: ThresholdField,
         oldValue: String,
         newValue: String,
-        timestamp: Long
-    ): DecisionRecordEntity = DecisionRecordEntity(
-        id = id,
-        symbol = symbol,
-        issuedTimestamp = timestamp,
-        state = STATE,
-        confidence = 0.0,
-        source = SOURCE,
-        referenceHorizon = HORIZON,
-        reason = "scope=$scope · ${field.name} $oldValue → $newValue"
-    )
+        timestamp: Long,
+    ): DecisionRecordEntity =
+        DecisionRecordEntity(
+            id = id,
+            symbol = symbol,
+            issuedTimestamp = timestamp,
+            state = STATE,
+            confidence = 0.0,
+            source = SOURCE,
+            referenceHorizon = HORIZON,
+            reason = "scope=$scope · ${field.name} $oldValue → $newValue",
+        )
 }
 
 /** The result of an attempted change: what is in force now, and why not when rejected. */
 data class ThresholdOutcome(
     val accepted: Boolean,
     val config: ThresholdConfig,
-    val rejection: String? = null
+    val rejection: String? = null,
 )
 
 class ThresholdConfigService(
     private val store: ThresholdStore,
     private val writeLedger: suspend (DecisionRecordEntity) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
-    private val newId: () -> String = { java.util.UUID.randomUUID().toString() }
+    private val newId: () -> String = {
+        java.util.UUID
+            .randomUUID()
+            .toString()
+    },
 ) {
-
     fun current(): ThresholdConfig = Thresholds.current()
 
     /**
@@ -72,14 +75,14 @@ class ThresholdConfigService(
         candidate: ThresholdConfig,
         field: ThresholdField,
         scope: String,
-        symbol: String
+        symbol: String,
     ): ThresholdOutcome {
         val verdict = candidate.validate()
         if (!verdict.accepted) {
             return ThresholdOutcome(
                 accepted = false,
                 config = Thresholds.current(),
-                rejection = verdict.rejection
+                rejection = verdict.rejection,
             )
         }
 
@@ -94,13 +97,15 @@ class ThresholdConfigService(
                 field = field,
                 oldValue = previous.describeField(field),
                 newValue = candidate.describeField(field),
-                timestamp = now()
-            )
+                timestamp = now(),
+            ),
         )
         return ThresholdOutcome(accepted = true, config = candidate)
     }
 
     /** Returns the configuration to exactly 85.0% floor and 20 settled samples. */
-    suspend fun reset(scope: String, symbol: String): ThresholdOutcome =
-        apply(ThresholdConfig.DEFAULT, ThresholdField.RESET, scope, symbol)
+    suspend fun reset(
+        scope: String,
+        symbol: String,
+    ): ThresholdOutcome = apply(ThresholdConfig.DEFAULT, ThresholdField.RESET, scope, symbol)
 }

@@ -23,16 +23,18 @@ enum class ConfidenceTier {
     HIGH,
     MEDIUM,
     LOW,
-    UNCERTAIN;
+    UNCERTAIN,
+    ;
 
     companion object {
         /** Map a normalised uncertainty score in [0, 1] onto a tier. */
-        fun fromUncertainty(uncertainty: Double): ConfidenceTier = when {
-            uncertainty <= 0.15 -> HIGH
-            uncertainty <= 0.35 -> MEDIUM
-            uncertainty <= 0.55 -> LOW
-            else -> UNCERTAIN
-        }
+        fun fromUncertainty(uncertainty: Double): ConfidenceTier =
+            when {
+                uncertainty <= 0.15 -> HIGH
+                uncertainty <= 0.35 -> MEDIUM
+                uncertainty <= 0.55 -> LOW
+                else -> UNCERTAIN
+            }
     }
 }
 
@@ -41,7 +43,6 @@ enum class ConfidenceTier {
  * two never drift. Channel order is part of the model's I/O contract.
  */
 object LobTensorLayout {
-
     /** Number of book levels represented per side. */
     const val LEVELS = 100
 
@@ -85,13 +86,17 @@ data class LobFeatureVector(
     val replenishmentRate: Double,
     val spread: Double,
     val tradeFlowImbalance: Double,
-    val levels: Int = LobTensorLayout.LEVELS
+    val levels: Int = LobTensorLayout.LEVELS,
 ) {
     /** Flattened tensor in [LobTensorLayout] channel order. */
     fun toTensor(): FloatArray {
         val n = levels.coerceAtLeast(1)
         val out = FloatArray(LobTensorLayout.TENSOR_SIZE)
-        fun writeLevels(channel: Int, values: List<Double>) {
+
+        fun writeLevels(
+            channel: Int,
+            values: List<Double>,
+        ) {
             val base = channel * n
             val count = minOf(n, values.size)
             for (i in 0 until count) out[base + i] = values[i].toFloat()
@@ -101,10 +106,15 @@ data class LobFeatureVector(
         writeLevels(LobTensorLayout.CHANNEL_ASK_VOLUME, askVolume)
 
         val scalarBase = LobTensorLayout.PER_LEVEL_CHANNELS * n
-        val scalars = doubleArrayOf(
-            bidAskImbalance, depthVelocity, cancellationRate,
-            replenishmentRate, spread, tradeFlowImbalance
-        )
+        val scalars =
+            doubleArrayOf(
+                bidAskImbalance,
+                depthVelocity,
+                cancellationRate,
+                replenishmentRate,
+                spread,
+                tradeFlowImbalance,
+            )
         for (i in scalars.indices) {
             val index = scalarBase + i
             if (index < out.size) out[index] = scalars[i].toFloat()
@@ -113,17 +123,18 @@ data class LobFeatureVector(
     }
 
     companion object {
-        val EMPTY = LobFeatureVector(
-            priceDistance = emptyList(),
-            bidVolume = emptyList(),
-            askVolume = emptyList(),
-            bidAskImbalance = 0.0,
-            depthVelocity = 0.0,
-            cancellationRate = 0.0,
-            replenishmentRate = 0.0,
-            spread = 0.0,
-            tradeFlowImbalance = 0.0
-        )
+        val EMPTY =
+            LobFeatureVector(
+                priceDistance = emptyList(),
+                bidVolume = emptyList(),
+                askVolume = emptyList(),
+                bidAskImbalance = 0.0,
+                depthVelocity = 0.0,
+                cancellationRate = 0.0,
+                replenishmentRate = 0.0,
+                spread = 0.0,
+                tradeFlowImbalance = 0.0,
+            )
     }
 }
 
@@ -140,7 +151,7 @@ data class UqLobOutput(
     val confidenceTier: ConfidenceTier,
     val backend: InferenceBackend,
     val modelVersion: String,
-    val isNeural: Boolean
+    val isNeural: Boolean,
 ) {
     /** Legacy 0.1..1.0 "confidence" scale used by the confluence-α blend. */
     val confidence: Double get() = (1.0 - uncertaintyScore).coerceIn(0.1, 1.0)
@@ -156,7 +167,7 @@ data class LobInferenceRequest(
     val bids: List<DepthTier>,
     val asks: List<DepthTier>,
     val features: LobFeatureVector,
-    val baseVolatility: Double
+    val baseVolatility: Double,
 )
 
 /** A UQ-LOB implementation: neural graph or deterministic fallback. */

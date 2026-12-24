@@ -66,7 +66,7 @@ data class PatternLedgerEntry(
     /** C-73: age of the oldest contributing forecast, in millis. */
     val mlStalenessMs: Long? = null,
     /** C-73: contributing shares against the nominal mounted share. */
-    val weightHealth: Double? = null
+    val weightHealth: Double? = null,
 )
 
 /** Result of settling one entry. */
@@ -74,7 +74,7 @@ data class PatternSettlement(
     val entry: PatternLedgerEntry,
     val realized: PatternMatch?,
     val fitLoss: Double?,
-    val step: PatternSgdStep?
+    val step: PatternSgdStep?,
 )
 
 /**
@@ -95,7 +95,6 @@ data class PatternSettlement(
  * Spec Ref: Directive §1 Dual Ledger, §2 Horizon Mapping, §4 SGD Pipeline
  */
 object PatternLedgerEngine {
-
     const val STATUS_PENDING = "Pending"
     const val STATUS_EVALUATING = "Evaluating"
     const val STATUS_SETTLED = "Settled"
@@ -111,12 +110,17 @@ object PatternLedgerEngine {
     const val NO_MODEL = ""
 
     /** The phase-locked expiry the price ledger uses for the same horizon. */
-    fun targetTimestamp(nowMs: Long, horizon: PatternHorizon): Long =
-        ((nowMs / 60_000L) + horizon.minutes) * 60_000L
+    fun targetTimestamp(
+        nowMs: Long,
+        horizon: PatternHorizon,
+    ): Long = ((nowMs / 60_000L) + horizon.minutes) * 60_000L
 
     /** Deterministic key; a re-issue inside the same candle replaces rather than duplicates. */
-    fun idOf(symbol: String, horizon: PatternHorizon, targetTime: Long): String =
-        "$symbol-${horizon.id}-$targetTime"
+    fun idOf(
+        symbol: String,
+        horizon: PatternHorizon,
+        targetTime: Long,
+    ): String = "$symbol-${horizon.id}-$targetTime"
 
     /**
      * Roll [candles] into [horizon] bars.
@@ -124,7 +128,10 @@ object PatternLedgerEngine {
      * Buckets are aligned to the epoch, which is how exchanges align their own bars, so a
      * series already at the horizon's interval passes through unchanged.
      */
-    fun aggregate(candles: List<PatternCandle>, horizon: PatternHorizon): List<PatternCandle> {
+    fun aggregate(
+        candles: List<PatternCandle>,
+        horizon: PatternHorizon,
+    ): List<PatternCandle> {
         if (candles.isEmpty()) return emptyList()
         val bucketMs = horizon.durationMs
         val buckets = LinkedHashMap<Long, MutableList<PatternCandle>>()
@@ -139,7 +146,7 @@ object PatternLedgerEngine {
                 high = bars.maxOf { it.high },
                 low = bars.minOf { it.low },
                 close = bars.last().close,
-                volume = bars.sumOf { it.volume }
+                volume = bars.sumOf { it.volume },
             )
         }
     }
@@ -166,7 +173,7 @@ object PatternLedgerEngine {
         val entry: PatternLedgerEntry?,
         val stage: PatternStage?,
         val composite: PatternComposite.Result?,
-        val skip: String?
+        val skip: String?,
     ) {
         val issued: Boolean get() = entry != null
     }
@@ -185,7 +192,7 @@ object PatternLedgerEngine {
         nowMs: Long,
         forecast: PatternForecastEvidence = PatternForecastEvidence.NONE,
         /** C-72: a sequence already aligned by the caller; recomputed when omitted. */
-        stage: PatternStage? = null
+        stage: PatternStage? = null,
     ): PatternLedgerEntry? = attempt(symbol, candles, horizon, nowMs, forecast, stage).entry
 
     /**
@@ -201,7 +208,7 @@ object PatternLedgerEngine {
         horizon: PatternHorizon,
         nowMs: Long,
         forecast: PatternForecastEvidence = PatternForecastEvidence.NONE,
-        stage: PatternStage? = null
+        stage: PatternStage? = null,
     ): PatternIssueAttempt {
         val series = aggregate(candles, horizon)
         if (series.size < 2) {
@@ -212,31 +219,34 @@ object PatternLedgerEngine {
         // while a sequence that has not finished is read from its slots. Either way the row
         // is a composite of what has printed and what the models expect for the rest.
         val completed = PatternClassifier.classify(series, horizon).firstOrNull()
-        val chosen: Pair<PatternMatch, PatternStage> = if (completed != null) {
-            completed to PatternSequence.completedStage(completed.id, completed.confidence)
-        } else {
-            val active = stage ?: PatternSequence.align(series, horizon)
-                ?: return PatternIssueAttempt(null, null, null, SKIP_NO_FORMATION)
-            val definition = PatternTaxonomy.byId.getValue(active.patternId)
-            PatternMatch(
-                id = active.patternId,
-                name = definition.name,
-                category = definition.category,
-                confidence = active.fitScore
-            ) to active
-        }
+        val chosen: Pair<PatternMatch, PatternStage> =
+            if (completed != null) {
+                completed to PatternSequence.completedStage(completed.id, completed.confidence)
+            } else {
+                val active =
+                    stage ?: PatternSequence.align(series, horizon)
+                        ?: return PatternIssueAttempt(null, null, null, SKIP_NO_FORMATION)
+                val definition = PatternTaxonomy.byId.getValue(active.patternId)
+                PatternMatch(
+                    id = active.patternId,
+                    name = definition.name,
+                    category = definition.category,
+                    confidence = active.fitScore,
+                ) to active
+            }
         val candidate = chosen.first
         val sequence = chosen.second
         // The formation stays the classifier's; the models may only move the prior.
         val aligned = alignment(candidate, series, forecast)
-        val composite = PatternComposite.evaluate(
-            fit = candidate.confidence,
-            completedSlots = sequence.completedSlots,
-            totalSlots = sequence.totalSlots,
-            aligned = aligned,
-            forecast = forecast,
-            barMs = horizon.durationMs
-        )
+        val composite =
+            PatternComposite.evaluate(
+                fit = candidate.confidence,
+                completedSlots = sequence.completedSlots,
+                totalSlots = sequence.totalSlots,
+                aligned = aligned,
+                forecast = forecast,
+                barMs = horizon.durationMs,
+            )
         // A composite under the classifier's own floor is not a formation: no row is
         // issued rather than clamping a weak claim up to the floor. The refusal keeps the
         // sequence and the composite so the caller can log what was turned down.
@@ -245,39 +255,40 @@ object PatternLedgerEngine {
                 entry = null,
                 stage = sequence,
                 composite = composite,
-                skip = composite.refusal ?: PatternComposite.REFUSED_BELOW_FLOOR
+                skip = composite.refusal ?: PatternComposite.REFUSED_BELOW_FLOOR,
             )
         }
         val match = candidate.copy(confidence = composite.confidence)
         val target = targetTimestamp(nowMs, horizon)
 
-        val entry = PatternLedgerEntry(
-            id = idOf(symbol, horizon, target),
-            asset = symbol.removeSuffix("USDT"),
-            horizon = horizon.id,
-            targetTime = target,
-            issuedTimestamp = nowMs,
-            predictedPatternId = match.id,
-            predictedPatternName = match.name,
-            predictedCategory = match.category.label,
-            confidence = match.confidence,
-            realizedPattern = null,
-            fitLoss = null,
-            status = STATUS_PENDING,
-            sgdAction = "Pending Settlement",
-            settled = false,
-            tsfmProvider = if (forecast.available) forecast.provider else NO_MODEL,
-            tsfmDriftPct = if (forecast.available) forecast.driftPct else 0.0,
-            tsfmAligned = aligned,
-            // C-72/C-73: the row records the decision it actually made, so the §73 audit
-            // line cannot report a different stage than the one that was issued.
-            slotLabel = sequence.slotLabel,
-            slotFit = composite.geometryFit,
-            mlProbability = composite.mlProbability,
-            mlAgreement = composite.agreement,
-            mlStalenessMs = composite.stalenessMs,
-            weightHealth = composite.weightHealth
-        )
+        val entry =
+            PatternLedgerEntry(
+                id = idOf(symbol, horizon, target),
+                asset = symbol.removeSuffix("USDT"),
+                horizon = horizon.id,
+                targetTime = target,
+                issuedTimestamp = nowMs,
+                predictedPatternId = match.id,
+                predictedPatternName = match.name,
+                predictedCategory = match.category.label,
+                confidence = match.confidence,
+                realizedPattern = null,
+                fitLoss = null,
+                status = STATUS_PENDING,
+                sgdAction = "Pending Settlement",
+                settled = false,
+                tsfmProvider = if (forecast.available) forecast.provider else NO_MODEL,
+                tsfmDriftPct = if (forecast.available) forecast.driftPct else 0.0,
+                tsfmAligned = aligned,
+                // C-72/C-73: the row records the decision it actually made, so the §73 audit
+                // line cannot report a different stage than the one that was issued.
+                slotLabel = sequence.slotLabel,
+                slotFit = composite.geometryFit,
+                mlProbability = composite.mlProbability,
+                mlAgreement = composite.agreement,
+                mlStalenessMs = composite.stalenessMs,
+                weightHealth = composite.weightHealth,
+            )
         return PatternIssueAttempt(entry, sequence, composite, skip = null)
     }
 
@@ -292,15 +303,16 @@ object PatternLedgerEngine {
     fun alignment(
         match: PatternMatch,
         series: List<PatternCandle>,
-        forecast: PatternForecastEvidence
+        forecast: PatternForecastEvidence,
     ): Boolean? {
         if (!forecast.available) return null
         if (abs(forecast.driftPct) < PatternForecastEvidence.MIN_DRIFT_PCT) return null
-        val expected = when (match.category) {
-            PatternCategory.BULLISH_REVERSAL -> 1
-            PatternCategory.BEARISH_REVERSAL -> -1
-            PatternCategory.CONTINUATION -> trendSign(series)
-        }
+        val expected =
+            when (match.category) {
+                PatternCategory.BULLISH_REVERSAL -> 1
+                PatternCategory.BEARISH_REVERSAL -> -1
+                PatternCategory.CONTINUATION -> trendSign(series)
+            }
         if (expected == 0) return null
         return forecast.driftPct * expected > 0.0
     }
@@ -312,16 +324,21 @@ object PatternLedgerEngine {
      * one loses [PatternForecastEvidence.CONTRADICTION_PENALTY]. The result stays inside the
      * classifier's own confidence contract, and an undecided ensemble changes nothing.
      */
-    fun applyForecast(match: PatternMatch, aligned: Boolean?): PatternMatch {
+    fun applyForecast(
+        match: PatternMatch,
+        aligned: Boolean?,
+    ): PatternMatch {
         if (aligned == null) return match
-        val delta = if (aligned) {
-            PatternForecastEvidence.AGREEMENT_BONUS
-        } else {
-            -PatternForecastEvidence.CONTRADICTION_PENALTY
-        }
-        val confidence = round(
-            min(0.99, max(PatternClassifier.MIN_CONFIDENCE, match.confidence + delta)) * 100.0
-        ) / 100.0
+        val delta =
+            if (aligned) {
+                PatternForecastEvidence.AGREEMENT_BONUS
+            } else {
+                -PatternForecastEvidence.CONTRADICTION_PENALTY
+            }
+        val confidence =
+            round(
+                min(0.99, max(PatternClassifier.MIN_CONFIDENCE, match.confidence + delta)) * 100.0,
+            ) / 100.0
         return match.copy(confidence = confidence)
     }
 
@@ -348,7 +365,7 @@ object PatternLedgerEngine {
         candles: List<PatternCandle>,
         horizon: PatternHorizon,
         model: PatternSgdModel,
-        nowMs: Long = Long.MAX_VALUE
+        nowMs: Long = Long.MAX_VALUE,
     ): PatternSettlement {
         val series = aggregate(candles, horizon)
         // C-75: grade on the first horizon bar that CLOSES at or after the boundary.
@@ -360,14 +377,16 @@ object PatternLedgerEngine {
         // match a minute that a real series cannot have, so every row past 1m stayed
         // `Evaluating` until the two-bar expiry swept it away. The clock is untouched
         // (C-23 parity); only the bar that grades it is chosen honestly.
-        val settleIndex = series.indexOfFirst {
-            it.openTime + horizon.durationMs >= entry.targetTime
-        }
-        val settleBarClose = if (settleIndex >= 0) {
-            series[settleIndex].openTime + horizon.durationMs
-        } else {
-            Long.MAX_VALUE
-        }
+        val settleIndex =
+            series.indexOfFirst {
+                it.openTime + horizon.durationMs >= entry.targetTime
+            }
+        val settleBarClose =
+            if (settleIndex >= 0) {
+                series[settleIndex].openTime + horizon.durationMs
+            } else {
+                Long.MAX_VALUE
+            }
         val boundaryClosed = settleIndex >= 1 && settleBarClose <= nowMs
 
         if (!boundaryClosed) {
@@ -375,7 +394,7 @@ object PatternLedgerEngine {
                 entry = entry.copy(status = STATUS_EVALUATING),
                 realized = null,
                 fitLoss = null,
-                step = null
+                step = null,
             )
         }
 
@@ -383,43 +402,47 @@ object PatternLedgerEngine {
         val realized = PatternClassifier.classify(window, horizon).firstOrNull()
         if (realized == null) {
             return PatternSettlement(
-                entry = entry.copy(
-                    status = STATUS_SETTLED,
-                    realizedPattern = NO_PATTERN,
-                    sgdAction = SGD_SKIPPED,
-                    settled = true
-                ),
+                entry =
+                    entry.copy(
+                        status = STATUS_SETTLED,
+                        realizedPattern = NO_PATTERN,
+                        sgdAction = SGD_SKIPPED,
+                        settled = true,
+                    ),
                 realized = null,
                 fitLoss = null,
-                step = null
+                step = null,
             )
         }
 
-        val features = featuresFor(entry.predictedPatternId, model.classes)
-            ?: return PatternSettlement(
-                entry = entry.copy(
-                    status = STATUS_SETTLED,
-                    realizedPattern = realized.name,
-                    sgdAction = SGD_SKIPPED,
-                    settled = true
-                ),
-                realized = realized,
-                fitLoss = null,
-                step = null
-            )
+        val features =
+            featuresFor(entry.predictedPatternId, model.classes)
+                ?: return PatternSettlement(
+                    entry =
+                        entry.copy(
+                            status = STATUS_SETTLED,
+                            realizedPattern = realized.name,
+                            sgdAction = SGD_SKIPPED,
+                            settled = true,
+                        ),
+                    realized = realized,
+                    fitLoss = null,
+                    step = null,
+                )
 
         val step = model.step(features, realized.id)
         return PatternSettlement(
-            entry = entry.copy(
-                realizedPattern = realized.name,
-                fitLoss = step.loss,
-                status = STATUS_SETTLED,
-                sgdAction = step.action,
-                settled = true
-            ),
+            entry =
+                entry.copy(
+                    realizedPattern = realized.name,
+                    fitLoss = step.loss,
+                    status = STATUS_SETTLED,
+                    sgdAction = step.action,
+                    settled = true,
+                ),
             realized = realized,
             fitLoss = step.loss,
-            step = step
+            step = step,
         )
     }
 
@@ -436,21 +459,22 @@ object PatternLedgerEngine {
         candles: List<PatternCandle>,
         horizon: PatternHorizon,
         model: PatternSgdModel,
-        nowMs: Long = Long.MAX_VALUE
+        nowMs: Long = Long.MAX_VALUE,
     ): PatternSettlement {
         val settlement = settle(entry, candles, horizon, model, nowMs)
         if (settlement.entry.status == STATUS_SETTLED) return settlement
         if (nowMs - entry.targetTime > horizon.durationMs * EXPIRY_BARS) {
             return PatternSettlement(
-                entry = entry.copy(
-                    status = STATUS_SETTLED,
-                    realizedPattern = NO_PATTERN,
-                    sgdAction = SGD_SKIPPED,
-                    settled = true
-                ),
+                entry =
+                    entry.copy(
+                        status = STATUS_SETTLED,
+                        realizedPattern = NO_PATTERN,
+                        sgdAction = SGD_SKIPPED,
+                        settled = true,
+                    ),
                 realized = null,
                 fitLoss = null,
-                step = null
+                step = null,
             )
         }
         return settlement
@@ -460,19 +484,23 @@ object PatternLedgerEngine {
     const val EXPIRY_BARS: Int = 2
 
     /** `In mm:ss` before the boundary, `Evaluating` at it, `Settled` after a grading. */
-    fun statusLabel(entry: PatternLedgerEntry, nowMs: Long): String = when {
-        entry.status == STATUS_SETTLED -> STATUS_SETTLED
-        nowMs >= entry.targetTime -> STATUS_EVALUATING
-        else -> {
-            val remaining = max(0L, entry.targetTime - nowMs)
-            String.format(
-                Locale.US,
-                "In %02d:%02d",
-                remaining / 60_000L,
-                (remaining % 60_000L) / 1000L
-            )
+    fun statusLabel(
+        entry: PatternLedgerEntry,
+        nowMs: Long,
+    ): String =
+        when {
+            entry.status == STATUS_SETTLED -> STATUS_SETTLED
+            nowMs >= entry.targetTime -> STATUS_EVALUATING
+            else -> {
+                val remaining = max(0L, entry.targetTime - nowMs)
+                String.format(
+                    Locale.US,
+                    "In %02d:%02d",
+                    remaining / 60_000L,
+                    (remaining % 60_000L) / 1000L,
+                )
+            }
         }
-    }
 
     /**
      * The evidence the online step uses: the formation that was predicted, one-hot.
@@ -481,7 +509,10 @@ object PatternLedgerEngine {
      * formations per horizon — directly interpretable as "when I called a flag, what did
      * it actually turn out to be".
      */
-    fun featuresFor(predictedPatternId: String, classes: List<String>): DoubleArray? {
+    fun featuresFor(
+        predictedPatternId: String,
+        classes: List<String>,
+    ): DoubleArray? {
         val position = classes.indexOf(predictedPatternId)
         if (position < 0) return null
         return DoubleArray(classes.size).also { it[position] = 1.0 }

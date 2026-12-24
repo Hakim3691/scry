@@ -11,13 +11,17 @@ data class TsfmForecast(
     val median: DoubleArray,
     val lower: DoubleArray,
     val upper: DoubleArray,
-    val generatedAt: Long = System.currentTimeMillis()
+    val quantiles: Array<DoubleArray> = emptyArray(),
+    val generatedAt: Long = System.currentTimeMillis(),
 ) {
     /**
      * Log drift per minute implied by the median at [minutes] ahead, or null
      * when the forecast cannot be compared with [spot].
      */
-    fun driftPerMinute(spot: Double, minutes: Int): Double? {
+    fun driftPerMinute(
+        spot: Double,
+        minutes: Int,
+    ): Double? {
         if (spot <= 0.0 || minutes <= 0 || median.isEmpty()) return null
         val price = median[(minutes - 1).coerceAtMost(median.lastIndex)]
         if (!price.isFinite() || price <= 0.0) return null

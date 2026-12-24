@@ -26,6 +26,15 @@ On-device crypto price prediction for Android (`org.daemonlogic.scry`, arm64-v8a
 - `.github/workflows/android-release.yml` builds signed APK/AAB artifacts on `v*` tags
   and publishes them with a SHA-256 checksum to GitHub Releases.
 
+## Release secrets
+
+The release workflow needs these GitHub repository secrets (environment `release`):
+
+- `ANDROID_KEYSTORE_BASE64` - base64-encoded release keystore.
+- `ANDROID_KEYSTORE_PASSWORD` - keystore password.
+- `ANDROID_KEY_ALIAS` - signing key alias.
+- `ANDROID_KEY_PASSWORD` - signing key password.
+
 ## Offline guarantee
 
 Network access is used only to download the pinned model artifact and market candles.

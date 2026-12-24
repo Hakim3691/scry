@@ -18,7 +18,6 @@ import org.daemonlogic.scry.data.model.ModelArtifacts
  * than publishing a crossed band.
  */
 object Chronos3Adapter {
-
     /** Context the published graph was exported with (32 patches of 16). */
     const val CONTEXT_LENGTH = 512
 
@@ -37,7 +36,9 @@ object Chronos3Adapter {
     private const val Q90_INDEX = 8
 
     /** The trailing [CONTEXT_LENGTH] closes, ready to hand to the graph as-is. */
-    data class Prepared(val context: FloatArray)
+    data class Prepared(
+        val context: FloatArray,
+    )
 
     /**
      * Take the trailing [CONTEXT_LENGTH] closes, interpolate interior gaps and
@@ -51,11 +52,12 @@ object Chronos3Adapter {
         val context = FloatArray(CONTEXT_LENGTH)
         if (clean.isEmpty()) return Prepared(context)
 
-        val tail = if (clean.size > CONTEXT_LENGTH) {
-            clean.copyOfRange(clean.size - CONTEXT_LENGTH, clean.size)
-        } else {
-            clean
-        }
+        val tail =
+            if (clean.size > CONTEXT_LENGTH) {
+                clean.copyOfRange(clean.size - CONTEXT_LENGTH, clean.size)
+            } else {
+                clean
+            }
         val offset = CONTEXT_LENGTH - tail.size
         for (i in 0 until offset) context[i] = tail[0].toFloat()
         for (i in tail.indices) context[offset + i] = tail[i].toFloat()
@@ -70,7 +72,7 @@ object Chronos3Adapter {
      */
     fun decode(
         quantiles: Array<Array<FloatArray>>,
-        steps: Int
+        steps: Int,
     ): TsfmForecast {
         require(quantiles.isNotEmpty()) { "Chronos output has no batch" }
         val rows = quantiles[0]
@@ -85,6 +87,7 @@ object Chronos3Adapter {
         val median = DoubleArray(horizon)
         val lower = DoubleArray(horizon)
         val upper = DoubleArray(horizon)
+        val quantiles = Array(QUANTILE_COUNT) { DoubleArray(horizon) }
         for (step in 0 until horizon) {
             var running = Double.NEGATIVE_INFINITY
             val band = DoubleArray(QUANTILE_COUNT)
@@ -93,6 +96,7 @@ object Chronos3Adapter {
                 require(value.isFinite()) { "Chronos quantile $q at step $step is not finite" }
                 running = maxOf(running, value.toDouble())
                 band[q] = running
+                quantiles[q][step] = band[q]
             }
             lower[step] = band[Q10_INDEX]
             median[step] = band[MEDIAN_INDEX]
@@ -103,7 +107,8 @@ object Chronos3Adapter {
             modelId = ModelArtifacts.CHRONOS.modelId,
             median = median,
             lower = lower,
-            upper = upper
+            upper = upper,
+            quantiles = quantiles,
         )
     }
 
@@ -126,11 +131,12 @@ object Chronos3Adapter {
                 continue
             }
             val next = (i + 1 until out.size).firstOrNull { out[it].isFinite() }
-            out[i] = if (next != null) {
-                lastValid + (out[next] - lastValid) * (i - lastIndex) / (next - lastIndex)
-            } else {
-                lastValid
-            }
+            out[i] =
+                if (next != null) {
+                    lastValid + (out[next] - lastValid) * (i - lastIndex) / (next - lastIndex)
+                } else {
+                    lastValid
+                }
         }
         return out
     }

@@ -16,8 +16,6 @@
 
 package org.daemonlogic.scry.domain.decision
 
-import org.daemonlogic.scry.domain.quant.ModelState
-import org.daemonlogic.scry.domain.quant.MarkovRegimeResult
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -29,7 +27,7 @@ enum class DecisionState {
     NEUTRAL,
     SHORT,
     STRONG_SHORT,
-    NO_TRADE
+    NO_TRADE,
 }
 
 /**
@@ -44,7 +42,7 @@ enum class DecisionSource {
     AI_DECISION_ENGINE,
 
     /** The deterministic rules answered, by choice or as the fallback. */
-    DETERMINISTIC
+    DETERMINISTIC,
 }
 
 /** DecisionInputs - The structured inputs the DecisionRouter evaluates. */
@@ -65,7 +63,7 @@ data class DecisionInputs(
      * then decides on the snapshot alone instead of being told a candidate it cannot
      * check.
      */
-    val catalogueCandidates: List<String> = emptyList()
+    val catalogueCandidates: List<String> = emptyList(),
 )
 
 /**
@@ -89,7 +87,7 @@ data class DecisionReport(
     /** Liquidity Execution Engine recommendation for the evaluation bar (v1.1.0). */
     val executionMode: String = "",
     /** True only when the Market Regime Engine has completed a valid fit. */
-    val regimeFitted: Boolean = false
+    val regimeFitted: Boolean = false,
 ) {
     /** True when [confidence] is a calibrated probability rather than an absence of one. */
     val isCalibrated: Boolean get() = confidence > 0.0
@@ -129,16 +127,18 @@ internal fun decisionInputsFor(
     coneBreaches: Int,
     recentErrorPct: Double,
     dataAvailable: Boolean,
-    catalogueCandidates: List<String> = emptyList()
+    catalogueCandidates: List<String> = emptyList(),
 ): DecisionInputs {
     // A book that was never read is not a balanced book: it carries no directional
     // evidence either way, so the L2 leg contributes nothing instead of manufacturing
     // a 50/50 reading the app did not observe.
-    val bookBalance = bidRatioPct
-        ?.let { abs(it.coerceIn(0.0, 100.0) - 50.0) / 50.0 }
-        ?: 0.0
-    val sameDirection = (kinematicPct > 0.0 && tsfmPct > 0.0) ||
-        (kinematicPct < 0.0 && tsfmPct < 0.0)
+    val bookBalance =
+        bidRatioPct
+            ?.let { abs(it.coerceIn(0.0, 100.0) - 50.0) / 50.0 }
+            ?: 0.0
+    val sameDirection =
+        (kinematicPct > 0.0 && tsfmPct > 0.0) ||
+            (kinematicPct < 0.0 && tsfmPct < 0.0)
     val noDirection = kinematicPct == 0.0 || tsfmPct == 0.0
 
     return DecisionInputs(
@@ -152,13 +152,12 @@ internal fun decisionInputsFor(
         dataFreshness = if (dataAvailable) 1.0 else 0.0,
         coneBreaches = coneBreaches,
         recentErrors = recentErrorPct,
-        catalogueCandidates = catalogueCandidates
+        catalogueCandidates = catalogueCandidates,
     )
 }
 
 /** DecisionRouter - The replaceable interface for trade signal determination. */
 interface DecisionRouter {
-
     /** Apply the routing logic and return the resulting DecisionState. */
     fun router(inputs: DecisionInputs): DecisionState
 
@@ -183,7 +182,6 @@ interface DecisionRouter {
  * Uses configurable thresholds on model convergence, confidence, and disagreement.
  */
 class DeterministicDecisionRouter : DecisionRouter {
-
     // Thresholds (configurable via constructor or defaults)
     private val longConvergenceThreshold: Double = 0.60
     private val strongLongConvergenceThreshold: Double = 0.75
@@ -203,14 +201,15 @@ class DeterministicDecisionRouter : DecisionRouter {
         // inputs the rules score, not from a placeholder constant.
         val bullishConv = inputs.triFactorForecast > 0.0 && inputs.tsfmForecast > 0.0
         val bearishConv = inputs.triFactorForecast < 0.0 && inputs.tsfmForecast < 0.0
-        decisionConfidence = when {
-            inputs.dataFreshness < dataFreshnessMinimum -> 0.15
-            inputs.coneBreaches >= coneBreachMaximum -> 0.20
-            inputs.modelDisagreement > disagreementThreshold -> 0.35
-            bullishConv || bearishConv ->
-                (minOf(inputs.lobConfidence, inputs.liquidityConfidence) * 0.9 + 0.1).coerceIn(0.0, 1.0)
-            else -> 0.40
-        }.coerceIn(0.0, 1.0)
+        decisionConfidence =
+            when {
+                inputs.dataFreshness < dataFreshnessMinimum -> 0.15
+                inputs.coneBreaches >= coneBreachMaximum -> 0.20
+                inputs.modelDisagreement > disagreementThreshold -> 0.35
+                bullishConv || bearishConv ->
+                    (minOf(inputs.lobConfidence, inputs.liquidityConfidence) * 0.9 + 0.1).coerceIn(0.0, 1.0)
+                else -> 0.40
+            }.coerceIn(0.0, 1.0)
         // Rule 1: Data freshness guard — if data is stale, NO TRADE
         if (inputs.dataFreshness < dataFreshnessMinimum) {
             return DecisionState.NO_TRADE
@@ -233,7 +232,8 @@ class DeterministicDecisionRouter : DecisionRouter {
         val bearishConvergence = inputs.triFactorForecast < 0.0 && inputs.tsfmForecast < 0.0
 
         // Rule 5: High confidence strong direction
-        val highConfidence = inputs.lobConfidence >= strongLongConvergenceThreshold &&
+        val highConfidence =
+            inputs.lobConfidence >= strongLongConvergenceThreshold &&
                 inputs.liquidityConfidence >= strongLongConvergenceThreshold
 
         if (highConfidence && bullishConvergence) {
@@ -244,7 +244,8 @@ class DeterministicDecisionRouter : DecisionRouter {
         }
 
         // Rule 6: Moderate confidence direction
-        val moderateConfidence = inputs.lobConfidence >= longConvergenceThreshold &&
+        val moderateConfidence =
+            inputs.lobConfidence >= longConvergenceThreshold &&
                 inputs.liquidityConfidence >= longConvergenceThreshold
 
         if (moderateConfidence && bullishConvergence) {
@@ -264,7 +265,6 @@ class DeterministicDecisionRouter : DecisionRouter {
  * In production, this would use ExecuTorch/ONNX Runtime Mobile inference.
  */
 class NeuralDecisionRouter : DecisionRouter {
-
     // Placeholder learned thresholds (would be trained/calibrated in production)
     private val neuralLongThreshold: Double = 0.65
     private val neuralStrongThreshold: Double = 0.85
@@ -328,7 +328,8 @@ class NeuralDecisionRouter : DecisionRouter {
         val magnitude = (abs(inputs.triFactorForecast) + abs(inputs.tsfmForecast)) / 4.0
         val conviction = min(1.0, magnitude)
 
-        val score = 0.35 * directionAgreement +
+        val score =
+            0.35 * directionAgreement +
                 0.25 * inputs.lobConfidence +
                 0.15 * inputs.liquidityConfidence +
                 0.15 * inputs.regimeConfidence +
@@ -342,5 +343,12 @@ class NeuralDecisionRouter : DecisionRouter {
     }
 
     /** Helper: sign of a double, returning -1, 0, or 1. */
-    private fun sign(x: Double): Int = if (x > 0) 1 else if (x < 0) -1 else 0
+    private fun sign(x: Double): Int =
+        if (x > 0) {
+            1
+        } else if (x < 0) {
+            -1
+        } else {
+            0
+        }
 }

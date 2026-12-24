@@ -19,9 +19,7 @@ import kotlin.math.sqrt
  * price-space `quantiles` [1,9,64] back.
  */
 class Chronos3AdapterBddSpec {
-
-    private fun quantiles(steps: Int = Chronos3Adapter.MAX_HORIZON): Array<Array<FloatArray>> =
-        Array(1) { Array(9) { FloatArray(steps) } }
+    private fun quantiles(steps: Int = Chronos3Adapter.MAX_HORIZON): Array<Array<FloatArray>> = Array(1) { Array(9) { FloatArray(steps) } }
 
     @Test
     fun `given a long history when prepared then the trailing context is forwarded unscaled`() {
@@ -117,12 +115,13 @@ class Chronos3AdapterBddSpec {
 
     @Test
     fun `given a forecast when drift is derived then it is the log return per minute`() {
-        val forecast = TsfmForecast(
-            modelId = "chronos",
-            median = doubleArrayOf(110.0, 105.0),
-            lower = doubleArrayOf(100.0, 100.0),
-            upper = doubleArrayOf(120.0, 110.0)
-        )
+        val forecast =
+            TsfmForecast(
+                modelId = "chronos",
+                median = doubleArrayOf(110.0, 105.0),
+                lower = doubleArrayOf(100.0, 100.0),
+                upper = doubleArrayOf(120.0, 110.0),
+            )
 
         val drift = forecast.driftPerMinute(100.0, 2)
 
@@ -133,12 +132,13 @@ class Chronos3AdapterBddSpec {
 
     @Test
     fun `given an unusable spot price when drift is derived then no signal is returned`() {
-        val forecast = TsfmForecast(
-            modelId = "chronos",
-            median = doubleArrayOf(110.0),
-            lower = doubleArrayOf(100.0),
-            upper = doubleArrayOf(120.0)
-        )
+        val forecast =
+            TsfmForecast(
+                modelId = "chronos",
+                median = doubleArrayOf(110.0),
+                lower = doubleArrayOf(100.0),
+                upper = doubleArrayOf(120.0),
+            )
 
         assertEquals(null, forecast.driftPerMinute(0.0, 1))
         assertEquals(null, forecast.driftPerMinute(100.0, 0))
@@ -149,7 +149,7 @@ class Chronos3AdapterBddSpec {
         assertArrayEquals(
             doubleArrayOf(10.0, 20.0, 30.0, 40.0),
             Chronos3Adapter.interpolate(doubleArrayOf(10.0, Double.NaN, Double.NaN, 40.0)),
-            1e-9
+            1e-9,
         )
         assertEquals(0, Chronos3Adapter.interpolate(doubleArrayOf(Double.NaN)).size)
         assertTrue(Chronos3Adapter.prepare(DoubleArray(0)).context.all { it == 0f })

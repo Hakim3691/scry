@@ -25,87 +25,95 @@ import kotlin.coroutines.coroutineContext
  */
 class ModelArtifactInstaller(
     private val client: OkHttpClient = OkHttpClient(),
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-
     suspend fun install(
         source: ModelArtifactSource,
         target: File,
-        onProgress: (Float) -> Unit = {}
-    ): File = withContext(ioDispatcher) {
-        val parent = target.parentFile
-            ?: throw IOException("No parent directory for ${target.path}")
-        if (!parent.exists() && !parent.mkdirs()) {
-            throw IOException("Cannot create model directory ${parent.path}")
-        }
+        onProgress: (Float) -> Unit = {},
+    ): File =
+        withContext(ioDispatcher) {
+            val parent =
+                target.parentFile
+                    ?: throw IOException("No parent directory for ${target.path}")
+            if (!parent.exists() && !parent.mkdirs()) {
+                throw IOException("Cannot create model directory ${parent.path}")
+            }
 
-        val freeSpace = parent.usableSpace
-        if (freeSpace > 0 && freeSpace < source.sizeBytes) {
-            throw IOException(
-                "Not enough free storage: need ${source.sizeMb} MB, " +
-                    "have ${freeSpace / (1024L * 1024L)} MB"
-            )
-        }
+            val freeSpace = parent.usableSpace
+            if (freeSpace > 0 && freeSpace < source.sizeBytes) {
+                throw IOException(
+                    "Not enough free storage: need ${source.sizeMb} MB, " +
+                        "have ${freeSpace / (1024L * 1024L)} MB",
+                )
+            }
 
-        val partial = File(parent, "${target.name}.part")
-        partial.delete()
-        onProgress(0f)
+            val partial = File(parent, "${target.name}.part")
+            partial.delete()
+            onProgress(0f)
 
-        try {
-            val request = Request.Builder().url(source.downloadUrl).build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IOException("Artifact download failed with HTTP ${response.code}")
-                }
-                val body = response.body ?: throw IOException("Artifact response had no body")
-                val expectedBytes = source.sizeBytes
+            try {
+                val request = Request.Builder().url(source.downloadUrl).build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("Artifact download failed with HTTP ${response.code}")
+                    }
+                    val body = response.body ?: throw IOException("Artifact response had no body")
+                    val expectedBytes = source.sizeBytes
 
-                val digest = MessageDigest.getInstance("SHA-256")
-                var written = 0L
-                var lastPercent = -1
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var written = 0L
+                    var lastPercent = -1
 
-                body.byteStream().use { input ->
-                    FileOutputStream(partial).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
-                            written += read
-                            val percent = if (expectedBytes > 0) {
-                                (written * 100L / expectedBytes).toInt().coerceIn(0, 100)
-                            } else 0
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                onProgress(percent / 100f)
+                    body.byteStream().use { input ->
+                        FileOutputStream(partial).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
+                                written += read
+                                val percent =
+                                    if (expectedBytes > 0) {
+                                        (written * 100L / expectedBytes).toInt().coerceIn(0, 100)
+                                    } else {
+                                        0
+                                    }
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    onProgress(percent / 100f)
+                                }
                             }
                         }
                     }
+
+                    if (written != expectedBytes) {
+                        throw IOException(
+                            "Artifact size mismatch: expected $expectedBytes bytes, received $written",
+                        )
+                    }
+
+                    val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (!actualSha256.equals(source.sha256, ignoreCase = true)) {
+                        throw IOException("Artifact checksum mismatch for ${source.displayName}")
+                    }
                 }
 
-                if (written != expectedBytes) {
-                    throw IOException(
-                        "Artifact size mismatch: expected $expectedBytes bytes, received $written"
-                    )
+                // Mount atomically: the target either holds the fully verified
+                // artifact or nothing. Never copy into the target in place.
+                if (!partial.renameTo(target)) {
+                    target.delete()
+                    if (!partial.renameTo(target)) {
+                        throw IOException("Cannot mount ${source.displayName} at ${target.path}")
+                    }
                 }
-
-                val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!actualSha256.equals(source.sha256, ignoreCase = true)) {
-                    throw IOException("Artifact checksum mismatch for ${source.displayName}")
-                }
-            }
-
-            if (!partial.renameTo(target)) {
-                partial.copyTo(target, overwrite = true)
+                onProgress(1f)
+                target
+            } catch (t: Throwable) {
                 partial.delete()
+                throw t
             }
-            onProgress(1f)
-            target
-        } catch (t: Throwable) {
-            partial.delete()
-            throw t
         }
-    }
 }

@@ -44,14 +44,12 @@ data class PatternForecastEvidence(
     val weightHealth: Double? = null,
     /** C-74: Binance feed latency in millis at issue time; null when unknown. Used to dampen
      * confidence when the feed is degraded (>250ms) or unreachable (9999ms). */
-    val latencyMs: Long? = null
+    val latencyMs: Long? = null,
 ) {
-
     /** Whether a mounted model actually contributed to this row. */
     val available: Boolean get() = provider.isNotEmpty()
 
     companion object {
-
         /** A move smaller than this is noise; it must not re-rank a formation. */
         const val MIN_DRIFT_PCT = 0.005
 

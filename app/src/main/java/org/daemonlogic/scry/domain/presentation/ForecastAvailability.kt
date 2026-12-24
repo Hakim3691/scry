@@ -19,11 +19,10 @@ import kotlin.math.abs
  */
 data class ForecastAvailability(
     val available: Boolean,
-    val reason: String? = null
+    val reason: String? = null,
 )
 
 object ForecastAvailabilityPolicy {
-
     /**
      * v1.0.57 audit fix (item 3): compute the delta pill against the LIVE spot
      * that the header shows, not the spot stored at issue time. A target issued
@@ -33,7 +32,10 @@ object ForecastAvailabilityPolicy {
      * @return null when either price is non-finite or the live spot is not positive,
      *  so the caller can withhold the pill instead of printing NaN or a zero-divisor.
      */
-    fun deltaVsSpot(predictedPrice: Double, spotPrice: Double): Double? {
+    fun deltaVsSpot(
+        predictedPrice: Double,
+        spotPrice: Double,
+    ): Double? {
         if (!predictedPrice.isFinite() || !spotPrice.isFinite() || spotPrice <= 0.0) return null
         return (predictedPrice - spotPrice) / spotPrice * 100.0
     }
@@ -53,7 +55,10 @@ object ForecastAvailabilityPolicy {
      * A delta pill can only show a number. A non-finite percentage (the old `0/0`) is a
      * withheld reading, never `NaN%`.
      */
-    fun deltaLabel(deltaPct: Double, isBullish: Boolean): String {
+    fun deltaLabel(
+        deltaPct: Double,
+        isBullish: Boolean,
+    ): String {
         if (!deltaPct.isFinite()) return "—"
         val arrow = if (isBullish) "\u25B2" else "\u25BC"
         return "$arrow${String.format(Locale.US, "%.2f", abs(deltaPct))}%"

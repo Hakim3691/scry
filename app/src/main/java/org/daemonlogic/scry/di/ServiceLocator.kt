@@ -25,7 +25,6 @@ import java.io.File
  * Spec Ref: §61 Recommended Final Architecture
  */
 object ServiceLocator {
-
     @Volatile
     private var overridden: Graph? = null
 
@@ -33,14 +32,14 @@ object ServiceLocator {
     private var production: Graph? = null
 
 /** Immutable wiring of the app's long-lived dependencies. */
-class Graph(
-    val client: ResilientBinanceClient,
-    val database: AppDatabase,
-    val wsManager: BinanceWebSocketManager,
-    val repository: AlphaPulseRepository,
-    val cacheDir: File?,
-    val failoverProvider: FailoverExchangeProvider
-)
+    class Graph(
+        val client: ResilientBinanceClient,
+        val database: AppDatabase,
+        val wsManager: BinanceWebSocketManager,
+        val repository: AlphaPulseRepository,
+        val cacheDir: File?,
+        val failoverProvider: FailoverExchangeProvider,
+    )
 
     /**
      * Resolve the process-wide [Graph], building the production graph from
@@ -82,17 +81,21 @@ class Graph(
         val client = ResilientBinanceClient()
         val database = AppDatabase.getDatabase(appContext)
         val wsManager = BinanceWebSocketManager()
-        val repository = AlphaPulseRepository(
-            client = client,
-            database = database,
-            cacheDir = appContext.cacheDir,
-            wsManager = wsManager
-        )
-        val failoverProvider = FailoverExchangeProvider(
-            binanceProvider = org.daemonlogic.scry.data.network.BinanceProvider(client, wsManager),
-            bybitProvider = BybitProvider(),
-            hyperliquidProvider = HyperliquidProvider()
-        )
+        val repository =
+            AlphaPulseRepository(
+                client = client,
+                database = database,
+                cacheDir = appContext.cacheDir,
+                wsManager = wsManager,
+            )
+        val failoverProvider =
+            FailoverExchangeProvider(
+                binanceProvider =
+                    org.daemonlogic.scry.data.network
+                        .BinanceProvider(client, wsManager),
+                bybitProvider = BybitProvider(),
+                hyperliquidProvider = HyperliquidProvider(),
+            )
         return Graph(client, database, wsManager, repository, appContext.cacheDir, failoverProvider)
     }
 }

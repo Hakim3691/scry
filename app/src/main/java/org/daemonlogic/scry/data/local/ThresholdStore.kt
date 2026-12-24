@@ -15,14 +15,17 @@ import org.daemonlogic.scry.domain.campaign.ThresholdConfig
  */
 interface ThresholdStore {
     fun load(): ThresholdConfig
+
     fun save(config: ThresholdConfig)
 }
 
 /** The shipped store, in the same private-preferences idiom as the other small stores. */
-class SharedPreferencesThresholdStore(context: Context) : ThresholdStore {
-
-    private val prefs = context.applicationContext
-        .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+class SharedPreferencesThresholdStore(
+    context: Context,
+) : ThresholdStore {
+    private val prefs =
+        context.applicationContext
+            .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     /**
      * The persisted configuration, or the shipped defaults when nothing is stored or the
@@ -30,24 +33,27 @@ class SharedPreferencesThresholdStore(context: Context) : ThresholdStore {
      */
     override fun load(): ThresholdConfig {
         if (!prefs.contains(KEY_FLOOR_PCT)) return ThresholdConfig.DEFAULT
-        val candidate = ThresholdConfig(
-            floorPct = prefs.getFloat(KEY_FLOOR_PCT, Float.NaN).toDouble(),
-            minSettledFast = prefs.getInt(KEY_MIN_SETTLED_FAST, -1),
-            minSettledSlow = prefs.getInt(KEY_MIN_SETTLED_SLOW, -1),
-            minSettledStrategy = prefs.getInt(KEY_MIN_SETTLED_STRATEGY, -1),
-            // A payload written before the in-force window existed keeps every value it
-            // does carry and gets the shipped window; only an out-of-range window is
-            // treated as corruption.
-            evidenceTtlMinutes = prefs.getInt(
-                KEY_EVIDENCE_TTL_MINUTES,
-                ThresholdConfig.DEFAULT_EVIDENCE_TTL_MINUTES
+        val candidate =
+            ThresholdConfig(
+                floorPct = prefs.getFloat(KEY_FLOOR_PCT, Float.NaN).toDouble(),
+                minSettledFast = prefs.getInt(KEY_MIN_SETTLED_FAST, -1),
+                minSettledSlow = prefs.getInt(KEY_MIN_SETTLED_SLOW, -1),
+                minSettledStrategy = prefs.getInt(KEY_MIN_SETTLED_STRATEGY, -1),
+                // A payload written before the in-force window existed keeps every value it
+                // does carry and gets the shipped window; only an out-of-range window is
+                // treated as corruption.
+                evidenceTtlMinutes =
+                    prefs.getInt(
+                        KEY_EVIDENCE_TTL_MINUTES,
+                        ThresholdConfig.DEFAULT_EVIDENCE_TTL_MINUTES,
+                    ),
             )
-        )
         return if (candidate.validate().accepted) candidate else ThresholdConfig.DEFAULT
     }
 
     override fun save(config: ThresholdConfig) {
-        prefs.edit()
+        prefs
+            .edit()
             .putFloat(KEY_FLOOR_PCT, config.floorPct.toFloat())
             .putInt(KEY_MIN_SETTLED_FAST, config.minSettledFast)
             .putInt(KEY_MIN_SETTLED_SLOW, config.minSettledSlow)

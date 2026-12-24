@@ -51,14 +51,17 @@ data class ChartPoint(
     /** Prediction horizon */
     val horizon: String? = null,
     /** Additional metadata */
-    val metadata: Map<String, Any> = emptyMap()
+    val metadata: Map<String, Any> = emptyMap(),
 ) {
     /** Alias for close price (realized price at candle close) */
     val realizedPrice: Double get() = close
+
     /** Alias for close price (forecast/expected price) */
     val forecastPrice: Double get() = close
+
     /** Upper cone / resistance level (using high) */
     val upperCone: Double get() = high
+
     /** Lower cone / support level (using low) */
     val lowerCone: Double get() = low
 }

@@ -21,9 +21,11 @@ import java.security.MessageDigest
  * Spec Ref: §47 Model Download Architecture, C-36
  */
 internal object ModelArtifactsVerifier {
-
     /** True when [file] is exactly the bytes [source] pins, size and digest. */
-    fun matches(source: ModelArtifactSource, file: File): Boolean {
+    fun matches(
+        source: ModelArtifactSource,
+        file: File,
+    ): Boolean {
         if (!file.isFile) return false
         if (file.length() != source.sizeBytes) return false
         return sha256(file).equals(source.sha256, ignoreCase = true)

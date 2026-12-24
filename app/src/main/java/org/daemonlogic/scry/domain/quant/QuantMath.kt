@@ -9,7 +9,6 @@ import org.daemonlogic.scry.domain.quant.ModelState
 import org.daemonlogic.scry.domain.quant.TemporalAttentionResult
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -38,11 +37,10 @@ data class OrderBookAnalysis(
     val depthCollapseDetected: Boolean,
     val liquidityVoids: List<Pair<Double, Double>>,
     val depthVelocity: Double,
-    val analysisTimestamp: Long = System.currentTimeMillis()
+    val analysisTimestamp: Long = System.currentTimeMillis(),
 )
 
 object QuantMath {
-
     /** Regime labels shared by the engine, the agents and the UI. */
     const val STATE_0_MEAN_REVERTING = "State 0: Mean-Reverting"
     const val STATE_1_MOMENTUM_BURST = "State 1: Momentum Burst"
@@ -72,7 +70,7 @@ object QuantMath {
         /** 60 minutes (1 hour): macro liquidity / session high/low stop-run clusters */
         val muP60m: Double,
         /** Decay factor between consecutive horizons (empirical, not pure exponential) */
-        val decayFactor: Double
+        val decayFactor: Double,
     )
 
     /** Default horizon liquidity ranges computed from order-book and liquidity metrics */
@@ -85,7 +83,7 @@ object QuantMath {
         volatility5m: Double,
         volatility15m: Double,
         volatility30m: Double,
-        volatility60m: Double
+        volatility60m: Double,
     ): HorizonLiquidityRanges {
         // Compute base muPath from L2 order-book using existing logic
         val baseResult = computeLiquidityPainPath(bids, asks, spotPrice, empiricalShock)
@@ -114,12 +112,16 @@ object QuantMath {
             muP15m = muP15m,
             muP30m = muP30m,
             muP60m = muP60m,
-            decayFactor = decayFactor
+            decayFactor = decayFactor,
         )
     }
 
     /** Compute POC price from order-book depth tiers. */
-    private fun computePocPrice(bids: List<DepthTier>, asks: List<DepthTier>, spotPrice: Double): Double {
+    private fun computePocPrice(
+        bids: List<DepthTier>,
+        asks: List<DepthTier>,
+        spotPrice: Double,
+    ): Double {
         if (bids.isEmpty() || asks.isEmpty()) return spotPrice
         val tiers = min(20, min(bids.size, asks.size))
         var totalBidV = 0.0
@@ -147,7 +149,7 @@ object QuantMath {
         val muP30m: Double, // 30 minutes: broader liquidation bands
         val muP60m: Double, // 60 minutes: macro liquidity / session extremes
         val spreadSkew: Double, // skew factor (1.15 if bullish, 0.85 if bearish)
-        val source: String // e.g., "L2 Proxy", "POC/L2 Gravity", "80% VA Rotation", "Cluster Liquidity"
+        val source: String, // e.g., "L2 Proxy", "POC/L2 Gravity", "80% VA Rotation", "Cluster Liquidity"
     )
 
     /** Compute horizon-aware pain path results for all five analytical windows. */
@@ -161,19 +163,28 @@ object QuantMath {
         volatility5m: Double,
         volatility15m: Double,
         volatility30m: Double,
-        volatility60m: Double
+        volatility60m: Double,
     ): HorizonPainPathResults {
         // Compute default horizon ranges using order-book and shock data
-        val ranges = computeDefaultHorizonRanges(
-            bids, asks, spotPrice, empiricalShock,
-            volatility1m, volatility5m, volatility15m, volatility30m, volatility60m
-        )
+        val ranges =
+            computeDefaultHorizonRanges(
+                bids,
+                asks,
+                spotPrice,
+                empiricalShock,
+                volatility1m,
+                volatility5m,
+                volatility15m,
+                volatility30m,
+                volatility60m,
+            )
 
         // Determine spread skew from the 1m result (most immediate bias)
-        val spreadSkew = when {
-            ranges.muP1m >= 0 -> 1.15 // bullish skew
-            else -> 0.85 // bearish skew
-        }
+        val spreadSkew =
+            when {
+                ranges.muP1m >= 0 -> 1.15 // bullish skew
+                else -> 0.85 // bearish skew
+            }
 
         return HorizonPainPathResults(
             muP1m = ranges.muP1m,
@@ -182,7 +193,7 @@ object QuantMath {
             muP30m = ranges.muP30m,
             muP60m = ranges.muP60m,
             spreadSkew = spreadSkew,
-            source = "Horizon-Aware Pain Path Engine"
+            source = "Horizon-Aware Pain Path Engine",
         )
     }
 
@@ -199,7 +210,7 @@ object QuantMath {
     fun computeUQLOBUncertainty(
         bids: List<DepthTier>,
         asks: List<DepthTier>,
-        baseVol: Double
+        baseVol: Double,
     ): Double {
         if (bids.isEmpty() || asks.isEmpty()) return 0.5
 
@@ -216,11 +227,12 @@ object QuantMath {
         val bidNotional = bids.take(20).sumOf { it.price * it.quantity }
         val askNotional = asks.take(20).sumOf { it.price * it.quantity }
         val totalNotional = bidNotional + askNotional
-        val imbalance = if (totalNotional > 0.0) {
-            abs(bidNotional - askNotional) / totalNotional
-        } else {
-            1.0
-        }
+        val imbalance =
+            if (totalNotional > 0.0) {
+                abs(bidNotional - askNotional) / totalNotional
+            } else {
+                1.0
+            }
 
         val imbalancePenalty = 1.0 - 0.5 * imbalance
         return ((0.1 + 0.9 * spreadQuality) * imbalancePenalty).coerceIn(0.1, 1.0)
@@ -231,7 +243,7 @@ object QuantMath {
         bids: List<DepthTier>,
         asks: List<DepthTier>,
         spotPrice: Double,
-        empiricalShock: Double
+        empiricalShock: Double,
     ): LiquidityPainPathResult {
         if (bids.isEmpty() || asks.isEmpty() || spotPrice <= 0.0) {
             return LiquidityPainPathResult(0.0, 1.0, "L2 Proxy")
@@ -293,7 +305,7 @@ object QuantMath {
         currentSpot: Double,
         empiricalShock: Double,
         vp: VPResult,
-        klines: List<KlineData>
+        klines: List<KlineData>,
     ): LiquidityPainPathResult {
         // This legacy method now internally uses the new horizon-aware logic
         // but returns a single result for backward compatibility
@@ -314,7 +326,7 @@ object QuantMath {
                     LiquidityPainPathResult(
                         rotationDrift * 0.80,
                         if (rotationDrift >= 0) 1.25 else 0.75,
-                        "80% VA Rotation"
+                        "80% VA Rotation",
                     )
                 } else {
                     val highCluster = klines.maxOfOrNull { it.high } ?: currentSpot
@@ -325,7 +337,7 @@ object QuantMath {
                     LiquidityPainPathResult(
                         (clusterDrift * 0.50) + (baseL2.muPath * 0.50),
                         baseL2.spreadSkew,
-                        "Cluster Liquidity"
+                        "Cluster Liquidity",
                     )
                 }
             }
@@ -337,7 +349,7 @@ object QuantMath {
         klines: List<KlineData>,
         baseVol: Double,
         ltfMuPath: Double,
-        modelState: ModelState
+        modelState: ModelState,
     ) {
         if (klines.size < 25) return
 
@@ -412,7 +424,7 @@ object QuantMath {
     fun computeVolumeProfileAndVWAP(
         klines: List<KlineData>,
         spot: Double,
-        isMomentumBurst: Boolean
+        isMomentumBurst: Boolean,
     ): VPResult {
         if (klines.isEmpty()) {
             return VPResult(poc = 0.0, vwap = 0.0, vah = 0.0, valPrice = 0.0, signalVP = 0.0)
@@ -475,11 +487,12 @@ object QuantMath {
         val breakoutUp = recent.any { it.close > vah }
         val breakoutDown = recent.any { it.close < valPrice }
         val rotationRuleTriggered = breakoutUp || breakoutDown
-        val rotationTarget = when {
-            breakoutUp -> valPrice
-            breakoutDown -> vah
-            else -> null
-        }
+        val rotationTarget =
+            when {
+                breakoutUp -> valPrice
+                breakoutDown -> vah
+                else -> null
+            }
 
         // Directional profile signal relative to VWAP, bounded to [-1, 1].
         val lastClose = klines.last().close
@@ -492,12 +505,15 @@ object QuantMath {
             valPrice = valPrice,
             rotationTarget = rotationTarget,
             rotationRuleTriggered = rotationRuleTriggered,
-            signalVP = signalVP
+            signalVP = signalVP,
         )
     }
 
     /** Relative Strength Index over a fixed lookback period. */
-    fun computeRSI(closes: List<Double>, period: Int = 14): Double {
+    fun computeRSI(
+        closes: List<Double>,
+        period: Int = 14,
+    ): Double {
         if (closes.size < period + 1) return 50.0
         var gains = 0.0
         var losses = 0.0
@@ -513,7 +529,10 @@ object QuantMath {
     }
 
     /** Exponential moving average series for the given period. */
-    fun computeEMA(closes: List<Double>, period: Int): List<Double> {
+    fun computeEMA(
+        closes: List<Double>,
+        period: Int,
+    ): List<Double> {
         if (closes.isEmpty()) return emptyList()
         val k = 2.0 / (period + 1)
         val ema = ArrayList<Double>(closes.size)
@@ -535,7 +554,7 @@ object QuantMath {
         returns: List<Double>,
         kurtosisHistory: List<Double>,
         state1Returns: List<Double>,
-        state0Returns: List<Double>
+        state0Returns: List<Double>,
     ): MarkovRegimeResult {
         val mean = if (returns.isNotEmpty()) returns.average() else 0.0
         val kurtosis = kurtosisHistory.lastOrNull() ?: computeKurtosis(returns)
@@ -548,7 +567,7 @@ object QuantMath {
                 muKinematic = 0.0,
                 regimeVolScale = STATE_0_VOL_SCALE,
                 kurtosis = kurtosis,
-                cutoff = KURTOSIS_CUTOFF
+                cutoff = KURTOSIS_CUTOFF,
             )
         }
 
@@ -561,7 +580,7 @@ object QuantMath {
                 muKinematic = -driftMean * 0.5,
                 regimeVolScale = STATE_0_VOL_SCALE,
                 kurtosis = kurtosis,
-                cutoff = KURTOSIS_CUTOFF
+                cutoff = KURTOSIS_CUTOFF,
             )
         }
 
@@ -573,7 +592,7 @@ object QuantMath {
             muKinematic = burstMean * 1.5,
             regimeVolScale = burstScale,
             kurtosis = kurtosis,
-            cutoff = KURTOSIS_CUTOFF
+            cutoff = KURTOSIS_CUTOFF,
         )
     }
 
@@ -594,14 +613,19 @@ object QuantMath {
      * move earns more weight than a stale one. Fewer than 30 candles cannot form
      * a view: the result is a zero drift with symmetric cones.
      */
-    fun evaluateTemporalAttention(klines: List<KlineData>, baseVol: Double): TemporalAttentionResult {
+    fun evaluateTemporalAttention(
+        klines: List<KlineData>,
+        baseVol: Double,
+    ): TemporalAttentionResult {
         if (klines.size < MIN_ATTENTION_CANDLES) {
             return TemporalAttentionResult(0.0, 1.0, 1.0)
         }
 
         val window = klines.takeLast(MIN_ATTENTION_CANDLES)
-        val rets = (1 until window.size).map { ln(window[it].close / window[it - 1].close) }
-            .filter { it.isFinite() }
+        val rets =
+            (1 until window.size)
+                .map { ln(window[it].close / window[it - 1].close) }
+                .filter { it.isFinite() }
         if (rets.isEmpty()) return TemporalAttentionResult(0.0, 1.0, 1.0)
 
         val weightSum = rets.indices.sumOf { (it + 1).toDouble() }
@@ -619,7 +643,7 @@ object QuantMath {
         return TemporalAttentionResult(
             muKinematic = weightedDrift,
             upperConeSkew = 1.0 + asymmetry,
-            lowerConeSkew = 1.0 - asymmetry
+            lowerConeSkew = 1.0 - asymmetry,
         )
     }
 
@@ -629,19 +653,20 @@ object QuantMath {
         currentSpot: Double,
         depth: DepthSnapshot?,
         baseVol: Double,
-        isMomentumBurst: Boolean
+        isMomentumBurst: Boolean,
     ): ConfluenceAlphaResult {
         val vp = computeVolumeProfileAndVWAP(klines, currentSpot, isMomentumBurst)
         val muAlpha = vp.signalVP * baseVol
 
         // Without an order book the confluence signal keeps its baseline confidence;
         // with one, the UQ-LOB score is fused in at equal weight.
-        val confidence = if (depth == null) {
-            0.70
-        } else {
-            val uqLob = computeUQLOBUncertainty(depth.bids, depth.asks, baseVol)
-            (0.5 * 0.70 + 0.5 * uqLob).coerceIn(0.10, 1.0)
-        }
+        val confidence =
+            if (depth == null) {
+                0.70
+            } else {
+                val uqLob = computeUQLOBUncertainty(depth.bids, depth.asks, baseVol)
+                (0.5 * 0.70 + 0.5 * uqLob).coerceIn(0.10, 1.0)
+            }
 
         return ConfluenceAlphaResult(
             muAlpha = muAlpha,
@@ -651,7 +676,7 @@ object QuantMath {
             valPrice = vp.valPrice,
             rotationTarget = vp.rotationTarget,
             rotationRuleTriggered = vp.rotationRuleTriggered,
-            confidence = confidence
+            confidence = confidence,
         )
     }
 }

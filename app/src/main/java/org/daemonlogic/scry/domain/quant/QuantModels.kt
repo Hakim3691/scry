@@ -10,7 +10,7 @@ package org.daemonlogic.scry.domain.quant
 
 data class DepthTier(
     val price: Double,
-    val quantity: Double
+    val quantity: Double,
 )
 
 data class KlineData(
@@ -21,19 +21,19 @@ data class KlineData(
     val close: Double,
     val volume: Double,
     val quoteVolume: Double,
-    val takerBuyQuoteVolume: Double
+    val takerBuyQuoteVolume: Double,
 )
 
 data class DepthSnapshot(
     val bids: List<DepthTier>,
     val asks: List<DepthTier>,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
 )
 
 data class LiquidityPainPathResult(
     val muPath: Double,
     val spreadSkew: Double,
-    val source: String
+    val source: String,
 )
 
 data class MarkovRegimeResult(
@@ -41,13 +41,13 @@ data class MarkovRegimeResult(
     val muKinematic: Double,
     val regimeVolScale: Double,
     val kurtosis: Double,
-    val cutoff: Double
+    val cutoff: Double,
 )
 
 data class TemporalAttentionResult(
     val muKinematic: Double,
     val upperConeSkew: Double,
-    val lowerConeSkew: Double
+    val lowerConeSkew: Double,
 )
 
 /** Result of a volume-profile + VWAP computation over a set of klines. */
@@ -58,7 +58,7 @@ data class VPResult(
     val valPrice: Double = 0.0,
     val rotationTarget: Double? = null,
     val rotationRuleTriggered: Boolean = false,
-    val signalVP: Double = 0.0
+    val signalVP: Double = 0.0,
 )
 
 data class ConfluenceAlphaResult(
@@ -69,7 +69,7 @@ data class ConfluenceAlphaResult(
     val valPrice: Double = 0.0,
     val rotationTarget: Double? = null,
     val rotationRuleTriggered: Boolean = false,
-    val confidence: Double = 0.70
+    val confidence: Double = 0.70,
 )
 
 /**
@@ -101,5 +101,5 @@ data class ModelState(
      * Share of the mounted W6 Candlestick Engine (Kronos-small weights); 0.0
      * until downloaded, then adapted online with the other members.
      */
-    var weight6: Double = 0.0
+    var weight6: Double = 0.0,
 )

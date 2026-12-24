@@ -16,7 +16,7 @@ data class NewsAssessment(
     val severity: Double,
     val macroRiskVeto: Boolean,
     val modelReady: Boolean,
-    val status: String
+    val status: String,
 )
 
 /**
@@ -30,42 +30,86 @@ data class NewsAssessment(
  * keywords raise the severity and can raise the macro-risk veto flag.
  */
 object NewsCatalystEngine {
-
     const val MODEL_ID: String = AdaptiveConfig.NEWS_CATALYST_MODEL_ID
     const val STATUS_READY: String = "Ready"
     const val STATUS_NOT_DOWNLOADED: String = "Not Downloaded"
     const val STATUS_NO_HEADLINES: String = "No Headlines"
+
     // Compatibility aliases for callers/tests that name the unpopulated-input state differently.
     const val STATUS_NO_INPUT: String = STATUS_NO_HEADLINES
     const val STATUS_IDLE: String = STATUS_NO_HEADLINES
     const val STATUS_NOT_SCORED: String = STATUS_NO_HEADLINES
     const val STATUS_AWAITING_HEADLINES: String = STATUS_NO_HEADLINES
 
-    val MACRO_KEYWORDS: List<String> = listOf(
-        "fomc", "cpi", "hack", "exploit", "liquidation cascade", "rate hike",
-        "emergency", "bankruptcy", "black swan", "sec lawsuit", "war", "default"
-    )
+    val MACRO_KEYWORDS: List<String> =
+        listOf(
+            "fomc",
+            "cpi",
+            "hack",
+            "exploit",
+            "liquidation cascade",
+            "rate hike",
+            "emergency",
+            "bankruptcy",
+            "black swan",
+            "sec lawsuit",
+            "war",
+            "default",
+        )
 
-    val NEGATIVE_KEYWORDS: List<String> = listOf(
-        "crash", "plunge", "dump", "collapse", "ban", "fraud", "lawsuit", "fear",
-        "selloff", "sell-off", "panic", "recession", "downgrade", "breach", "stolen"
-    )
+    val NEGATIVE_KEYWORDS: List<String> =
+        listOf(
+            "crash",
+            "plunge",
+            "dump",
+            "collapse",
+            "ban",
+            "fraud",
+            "lawsuit",
+            "fear",
+            "selloff",
+            "sell-off",
+            "panic",
+            "recession",
+            "downgrade",
+            "breach",
+            "stolen",
+        )
 
-    val POSITIVE_KEYWORDS: List<String> = listOf(
-        "rally", "surge", "soar", "adoption", "approval", "inflow", "breakout",
-        "record high", "bullish", "institutional inflow", "upgrade", "buyback"
-    )
+    val POSITIVE_KEYWORDS: List<String> =
+        listOf(
+            "rally",
+            "surge",
+            "soar",
+            "adoption",
+            "approval",
+            "inflow",
+            "breakout",
+            "record high",
+            "bullish",
+            "institutional inflow",
+            "upgrade",
+            "buyback",
+        )
 
-    fun statusOf(modelReady: Boolean): String =
-        if (modelReady) STATUS_READY else STATUS_NOT_DOWNLOADED
+    fun statusOf(modelReady: Boolean): String = if (modelReady) STATUS_READY else STATUS_NOT_DOWNLOADED
 
-    fun statusOf(modelReady: Boolean, hasHeadlines: Boolean): String =
-        if (!modelReady) STATUS_NOT_DOWNLOADED
-        else if (!hasHeadlines) STATUS_NO_HEADLINES
-        else STATUS_READY
+    fun statusOf(
+        modelReady: Boolean,
+        hasHeadlines: Boolean,
+    ): String =
+        if (!modelReady) {
+            STATUS_NOT_DOWNLOADED
+        } else if (!hasHeadlines) {
+            STATUS_NO_HEADLINES
+        } else {
+            STATUS_READY
+        }
 
-    fun statusOf(modelReady: Boolean, headlines: List<String>): String =
-        statusOf(modelReady, headlines.any { it.isNotBlank() })
+    fun statusOf(
+        modelReady: Boolean,
+        headlines: List<String>,
+    ): String = statusOf(modelReady, headlines.any { it.isNotBlank() })
 
     /**
      * Score a batch of headlines.
@@ -74,14 +118,17 @@ object NewsCatalystEngine {
      * sentiment, zero severity, no veto, status `Not Downloaded`, and the caller
      * keeps trading normally.
      */
-    fun evaluate(headlines: List<String>, modelReady: Boolean): NewsAssessment {
+    fun evaluate(
+        headlines: List<String>,
+        modelReady: Boolean,
+    ): NewsAssessment {
         if (!modelReady) {
             return NewsAssessment(
                 sentiment = AdaptiveConfig.NEWS_NEUTRAL_SENTIMENT,
                 severity = 0.0,
                 macroRiskVeto = false,
                 modelReady = false,
-                status = STATUS_NOT_DOWNLOADED
+                status = STATUS_NOT_DOWNLOADED,
             )
         }
 
@@ -92,7 +139,7 @@ object NewsCatalystEngine {
                 severity = 0.0,
                 macroRiskVeto = false,
                 modelReady = true,
-                status = STATUS_NO_HEADLINES
+                status = STATUS_NO_HEADLINES,
             )
         }
 
@@ -110,17 +157,19 @@ object NewsCatalystEngine {
         val sentiment = (polaritySum / cleaned.size).coerceIn(-1.0, 1.0)
         val macroShare = macroHits.toDouble() / cleaned.size
         val negativeBoost = abs(minOf(sentiment, 0.0)) * 0.5
-        val severity = (macroShare * AdaptiveConfig.NEWS_KEYWORD_WEIGHT + negativeBoost)
-            .coerceIn(0.0, 1.0)
-        val veto = severity >= AdaptiveConfig.NEWS_MACRO_SEVERITY_THRESHOLD ||
-            sentiment <= AdaptiveConfig.NEWS_SENTIMENT_VETO_THRESHOLD
+        val severity =
+            (macroShare * AdaptiveConfig.NEWS_KEYWORD_WEIGHT + negativeBoost)
+                .coerceIn(0.0, 1.0)
+        val veto =
+            severity >= AdaptiveConfig.NEWS_MACRO_SEVERITY_THRESHOLD ||
+                sentiment <= AdaptiveConfig.NEWS_SENTIMENT_VETO_THRESHOLD
 
         return NewsAssessment(
             sentiment = sentiment,
             severity = severity,
             macroRiskVeto = veto,
             modelReady = true,
-            status = STATUS_READY
+            status = STATUS_READY,
         )
     }
 }

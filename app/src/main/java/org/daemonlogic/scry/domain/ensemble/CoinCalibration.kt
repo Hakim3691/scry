@@ -40,19 +40,19 @@ import kotlin.math.sqrt
 data class CalibrationHorizon(
     val id: String,
     val minutes: Int,
-    val interval: String
+    val interval: String,
 )
 
 /** The horizons the engine forecasts, in the same order the UI shows them. */
 object CalibrationHorizons {
-
-    val ALL: List<CalibrationHorizon> = listOf(
-        CalibrationHorizon("1m", 1, "1m"),
-        CalibrationHorizon("5m", 5, "5m"),
-        CalibrationHorizon("15m", 15, "15m"),
-        CalibrationHorizon("30m", 30, "30m"),
-        CalibrationHorizon("1h", 60, "1h")
-    )
+    val ALL: List<CalibrationHorizon> =
+        listOf(
+            CalibrationHorizon("1m", 1, "1m"),
+            CalibrationHorizon("5m", 5, "5m"),
+            CalibrationHorizon("15m", 15, "15m"),
+            CalibrationHorizon("30m", 30, "30m"),
+            CalibrationHorizon("1h", 60, "1h"),
+        )
 
     /** The short-end horizons a scalp desk calibrates together. */
     val INTRADAY: List<CalibrationHorizon> = ALL.filter { it.minutes <= 15 }
@@ -72,7 +72,7 @@ enum class CalibrationPlanSource {
     NEEDLE3,
 
     /** The deterministic plan ran because the engine could not. */
-    DETERMINISTIC
+    DETERMINISTIC,
 }
 
 /**
@@ -92,7 +92,7 @@ data class CoinCalibrationPlan(
     val horizons: List<CalibrationHorizon>,
     val modelIds: List<String>,
     val dispatchedBy: CalibrationPlanSource,
-    val reason: String
+    val reason: String,
 )
 
 /**
@@ -110,7 +110,7 @@ data class ModelHorizonScore(
     val mae: Double,
     val rmse: Double,
     val directionalAccuracy: Double,
-    val samples: Int
+    val samples: Int,
 )
 
 /** The calibrated weights and the evidence behind them for one horizon. */
@@ -119,7 +119,7 @@ data class HorizonCalibration(
     val minutes: Int,
     val weights: ModelState,
     val scores: List<ModelHorizonScore>,
-    val samples: Int
+    val samples: Int,
 )
 
 /**
@@ -136,16 +136,14 @@ data class CoinCalibrationReport(
     val dispatchedBy: CalibrationPlanSource,
     val planReason: String,
     val horizons: List<HorizonCalibration>,
-    val barsPerHorizon: Map<String, Int>
+    val barsPerHorizon: Map<String, Int>,
 ) {
     /** Calibrated weights for one horizon, or null when it was not evaluated. */
-    fun weightsFor(horizonId: String): ModelState? =
-        horizons.firstOrNull { it.horizonId.equals(horizonId, ignoreCase = true) }?.weights
+    fun weightsFor(horizonId: String): ModelState? = horizons.firstOrNull { it.horizonId.equals(horizonId, ignoreCase = true) }?.weights
 }
 
 /** The pure half of calibration: scoring and weight assignment. */
 object EnsembleCalibration {
-
     /** Days of history the pipeline evaluates by default. */
     const val WINDOW_DAYS: Int = 100
 
@@ -170,7 +168,7 @@ object EnsembleCalibration {
         horizonId: String,
         predictions: List<Double>,
         actuals: List<Double>,
-        references: List<Double>
+        references: List<Double>,
     ): ModelHorizonScore? {
         if (predictions.isEmpty() || predictions.size != actuals.size || actuals.size != references.size) {
             return null
@@ -207,7 +205,7 @@ object EnsembleCalibration {
             mae = absolute / scored,
             rmse = sqrt(squared / scored),
             directionalAccuracy = correctDirection.toDouble() / scored,
-            samples = scored
+            samples = scored,
         )
     }
 
@@ -221,19 +219,20 @@ object EnsembleCalibration {
      */
     fun weightsForHorizon(
         mountedModelIds: Collection<String>,
-        scores: List<ModelHorizonScore>
+        scores: List<ModelHorizonScore>,
     ): ModelState {
         val mounted = EnsembleWeighting.mountedExtraIds(mountedModelIds)
         val state = ModelState()
         EnsembleWeighting.rebalanceForMountedModels(state, mounted)
         if (mounted.isEmpty()) return state
 
-        val usable = scores.filter { score ->
-            score.modelId in mounted &&
-                score.samples > 0 &&
-                score.mae.isFinite() &&
-                score.mae > 0.0
-        }
+        val usable =
+            scores.filter { score ->
+                score.modelId in mounted &&
+                    score.samples > 0 &&
+                    score.mae.isFinite() &&
+                    score.mae > 0.0
+            }
         if (usable.isEmpty()) return state
 
         val inverse = usable.associate { it.modelId to 1.0 / it.mae }
@@ -245,21 +244,24 @@ object EnsembleCalibration {
         if (total <= 0.0 || !total.isFinite()) return state
 
         val budget = (EnsembleWeighting.MOUNTED_MEMBER_WEIGHT * mounted.size).coerceAtMost(1.0)
-        state.weight4 = if (EnsembleWeighting.CHRONOS_ID in mounted) {
-            budget * (shares[EnsembleWeighting.CHRONOS_ID] ?: 0.0) / total
-        } else {
-            0.0
-        }
-        state.weight5 = if (EnsembleWeighting.TIMESFM_ID in mounted) {
-            budget * (shares[EnsembleWeighting.TIMESFM_ID] ?: 0.0) / total
-        } else {
-            0.0
-        }
-        state.weight6 = if (EnsembleWeighting.KRONOS_ID in mounted) {
-            budget * (shares[EnsembleWeighting.KRONOS_ID] ?: 0.0) / total
-        } else {
-            0.0
-        }
+        state.weight4 =
+            if (EnsembleWeighting.CHRONOS_ID in mounted) {
+                budget * (shares[EnsembleWeighting.CHRONOS_ID] ?: 0.0) / total
+            } else {
+                0.0
+            }
+        state.weight5 =
+            if (EnsembleWeighting.TIMESFM_ID in mounted) {
+                budget * (shares[EnsembleWeighting.TIMESFM_ID] ?: 0.0) / total
+            } else {
+                0.0
+            }
+        state.weight6 =
+            if (EnsembleWeighting.KRONOS_ID in mounted) {
+                budget * (shares[EnsembleWeighting.KRONOS_ID] ?: 0.0) / total
+            } else {
+                0.0
+            }
         state.mode = CALIBRATED_MODE
         return state
     }

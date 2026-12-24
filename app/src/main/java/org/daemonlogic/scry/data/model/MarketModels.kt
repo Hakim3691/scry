@@ -11,7 +11,7 @@ package org.daemonlogic.scry.data.model
 
 data class FilterBadgeData(
     val passed: Boolean,
-    val valueStr: String
+    val valueStr: String,
 )
 
 data class ScreenedCoin(
@@ -38,7 +38,7 @@ data class ScreenedCoin(
     val filter3: FilterBadgeData,
     val filter4: FilterBadgeData,
     /** C-99: first admission instant; 0 when unknown (a pre-retention cache row). */
-    val firstAdmittedAtMillis: Long = 0L
+    val firstAdmittedAtMillis: Long = 0L,
 )
 
 data class HorizonConfig(
@@ -46,7 +46,7 @@ data class HorizonConfig(
     val label: String,
     val minutes: Int,
     val ms: Long,
-    val modelType: String
+    val modelType: String,
 )
 
 data class ForecastTarget(
@@ -58,7 +58,5 @@ data class ForecastTarget(
     val upperPrice: Double,
     val lowerPrice: Double,
     val deltaPct: Double,
-    val isBullish: Boolean
+    val isBullish: Boolean,
 )
-
-

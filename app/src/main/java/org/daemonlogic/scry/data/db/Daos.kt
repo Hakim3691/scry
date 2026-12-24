@@ -96,7 +96,10 @@ interface TradeBufferDao {
     suspend fun insertTrades(trades: List<TradeBufferEntity>)
 
     @Query("SELECT * FROM trade_buffer WHERE symbol = :symbol ORDER BY tradeId DESC LIMIT :limit")
-    suspend fun getLatestTrades(symbol: String, limit: Int): List<TradeBufferEntity>
+    suspend fun getLatestTrades(
+        symbol: String,
+        limit: Int,
+    ): List<TradeBufferEntity>
 
     @Query("DELETE FROM trade_buffer")
     suspend fun clearAll()
@@ -111,7 +114,10 @@ interface OrderBookDeltaDao {
     suspend fun insertOrderBookDelta(delta: OrderBookDeltaEntity)
 
     @Query("SELECT * FROM order_book_deltas WHERE symbol = :symbol ORDER BY updateId DESC LIMIT :limit")
-    suspend fun getLatestOrderBookDeltas(symbol: String, limit: Int): List<OrderBookDeltaEntity>
+    suspend fun getLatestOrderBookDeltas(
+        symbol: String,
+        limit: Int,
+    ): List<OrderBookDeltaEntity>
 
     @Query("DELETE FROM order_book_deltas")
     suspend fun clearAll()
@@ -123,7 +129,10 @@ interface LiquidationHeatmapDao {
     suspend fun insertLiquidationHeat(lh: LiquidationHeatmapEntity)
 
     @Query("SELECT * FROM liquidation_heatmap WHERE symbol = :symbol ORDER BY id DESC LIMIT :limit")
-    suspend fun getLatestLiquidationHeat(symbol: String, limit: Int): List<LiquidationHeatmapEntity>
+    suspend fun getLatestLiquidationHeat(
+        symbol: String,
+        limit: Int,
+    ): List<LiquidationHeatmapEntity>
 
     @Query("DELETE FROM liquidation_heatmap")
     suspend fun clearAll()
@@ -135,7 +144,10 @@ interface VolumeProfileSnapshotDao {
     suspend fun insertVolumeProfileSnapshot(vps: VolumeProfileSnapshotEntity)
 
     @Query("SELECT * FROM volume_profile_snapshots WHERE symbol = :symbol ORDER BY id DESC LIMIT :limit")
-    suspend fun getLatestVolumeProfileSnapshots(symbol: String, limit: Int): List<VolumeProfileSnapshotEntity>
+    suspend fun getLatestVolumeProfileSnapshots(
+        symbol: String,
+        limit: Int,
+    ): List<VolumeProfileSnapshotEntity>
 
     @Query("DELETE FROM volume_profile_snapshots")
     suspend fun clearAll()
@@ -196,14 +208,17 @@ interface DecisionRecordDao {
     /** The newest verdicts for one symbol, newest first, for the on-screen log. */
     @Query(
         "SELECT * FROM decision_records WHERE symbol = :symbol " +
-            "ORDER BY issuedTimestamp DESC LIMIT :limit"
+            "ORDER BY issuedTimestamp DESC LIMIT :limit",
     )
-    fun getDecisionHistoryFlow(symbol: String, limit: Int): Flow<List<DecisionRecordEntity>>
+    fun getDecisionHistoryFlow(
+        symbol: String,
+        limit: Int,
+    ): Flow<List<DecisionRecordEntity>>
 
     /** The newest verdict for one symbol, for the coalescing check (C-29). */
     @Query(
         "SELECT * FROM decision_records WHERE symbol = :symbol " +
-            "ORDER BY issuedTimestamp DESC LIMIT 1"
+            "ORDER BY issuedTimestamp DESC LIMIT 1",
     )
     suspend fun latest(symbol: String): DecisionRecordEntity?
 
@@ -219,9 +234,12 @@ interface DecisionRecordDao {
     @Query(
         "DELETE FROM decision_records WHERE symbol = :symbol AND id NOT IN " +
             "(SELECT id FROM decision_records WHERE symbol = :symbol " +
-            "ORDER BY issuedTimestamp DESC LIMIT :keep)"
+            "ORDER BY issuedTimestamp DESC LIMIT :keep)",
     )
-    suspend fun prune(symbol: String, keep: Int)
+    suspend fun prune(
+        symbol: String,
+        keep: Int,
+    )
 
     @Query("DELETE FROM decision_records")
     suspend fun clearAll()

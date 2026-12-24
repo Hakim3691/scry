@@ -1,9 +1,10 @@
 package org.daemonlogic.scry.domain.ml.onnx
 
+import kotlinx.coroutines.test.runTest
 import org.daemonlogic.scry.data.model.ModelArtifactInstaller
 import org.daemonlogic.scry.data.model.ModelArtifactSource
 import org.daemonlogic.scry.data.model.ModelArtifacts
-import kotlinx.coroutines.test.runTest
+import org.daemonlogic.scry.domain.ml.TsfmInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -14,7 +15,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import java.nio.file.Files
-import org.daemonlogic.scry.domain.ml.TsfmInput
 import kotlin.math.sin
 
 /**
@@ -27,13 +27,12 @@ import kotlin.math.sin
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class OnnxModelParityTest {
-
     @Test
     fun `given the published chronos artifact when forecast then finite quantiles are returned`() =
         runTest {
             assumeTrue(
                 "Set VERIFY_ARTIFACT_NETWORK=true to execute the real graphs",
-                System.getProperty("verifyArtifactNetwork") == "true"
+                System.getProperty("verifyArtifactNetwork") == "true",
             )
 
             val closes = syntheticCloses()
@@ -49,7 +48,7 @@ class OnnxModelParityTest {
                 assertTrue(
                     "Chronos bands must be finite prices",
                     forecast.lower.all { it.isFinite() && it > 0.0 } &&
-                        forecast.upper.all { it.isFinite() && it > 0.0 }
+                        forecast.upper.all { it.isFinite() && it > 0.0 },
                 )
                 assertNotNull(forecast.driftPerMinute(closes.last(), 5))
             }
@@ -60,7 +59,7 @@ class OnnxModelParityTest {
         runTest {
             assumeTrue(
                 "Set VERIFY_LARGE_MODEL=true to execute the 250 MB TimesFM graph",
-                System.getProperty("verifyLargeModel") == "true"
+                System.getProperty("verifyLargeModel") == "true",
             )
 
             val closes = syntheticCloses()
@@ -77,26 +76,31 @@ class OnnxModelParityTest {
             }
         }
 
-    private fun assertPlausible(forecast: TsfmForecast, spot: Double) {
+    private fun assertPlausible(
+        forecast: TsfmForecast,
+        spot: Double,
+    ) {
         assertEquals(60, forecast.median.size)
         assertTrue(
             "Forecast must stay finite and positive",
-            forecast.median.all { it.isFinite() && it > 0.0 }
+            forecast.median.all { it.isFinite() && it > 0.0 },
         )
         assertTrue(
             "De-normalized forecast drifted implausibly far from spot",
-            forecast.median.all { it > spot * 0.5 && it < spot * 1.5 }
+            forecast.median.all { it > spot * 0.5 && it < spot * 1.5 },
         )
     }
 
-    private fun forecasterFor(source: ModelArtifactSource, artifact: File) =
-        OnnxTsfmForecaster { requested ->
-            if (requested == source.modelId) artifact else null
-        }
+    private fun forecasterFor(
+        source: ModelArtifactSource,
+        artifact: File,
+    ) = OnnxTsfmForecaster { requested ->
+        if (requested == source.modelId) artifact else null
+    }
 
     private suspend fun withInstalled(
         source: ModelArtifactSource,
-        block: suspend (File) -> Unit
+        block: suspend (File) -> Unit,
     ) {
         val dir = Files.createTempDirectory("onnx-parity-${source.modelId}").toFile()
         try {
@@ -108,6 +112,5 @@ class OnnxModelParityTest {
     }
 
     /** 400 one-minute closes: mild uptrend plus a daily-ish sine. */
-    private fun syntheticCloses(): DoubleArray =
-        DoubleArray(400) { i -> 100.0 + i * 0.02 + sin(i / 9.0) * 0.6 }
+    private fun syntheticCloses(): DoubleArray = DoubleArray(400) { i -> 100.0 + i * 0.02 + sin(i / 9.0) * 0.6 }
 }

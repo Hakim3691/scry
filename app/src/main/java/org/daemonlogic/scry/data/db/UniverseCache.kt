@@ -26,7 +26,7 @@ data class ScreenedUniverseStateEntity(
     /** How many USDT perpetuals the venue's ticker returned for that run. */
     val screenedPairs: Int,
     /** How many of them cleared the §65 gate. */
-    val admittedPairs: Int
+    val admittedPairs: Int,
 ) {
     companion object {
         /** The row's key; there is exactly one cache state. */
@@ -42,13 +42,13 @@ data class ScreenedUniverseStateEntity(
  * the entity (which Room would reject only on the device).
  */
 object UniverseCacheSchema {
-
     const val TABLE = "screened_universe_state"
 
     val COLUMNS = listOf("id", "fetchedAtMillis", "screenedPairs", "admittedPairs")
 
-    const val DDL = "CREATE TABLE IF NOT EXISTS `$TABLE` (" +
-        "`id` INTEGER NOT NULL, `fetchedAtMillis` INTEGER NOT NULL, " +
-        "`screenedPairs` INTEGER NOT NULL, `admittedPairs` INTEGER NOT NULL, " +
-        "PRIMARY KEY(`id`))"
+    const val DDL =
+        "CREATE TABLE IF NOT EXISTS `$TABLE` (" +
+            "`id` INTEGER NOT NULL, `fetchedAtMillis` INTEGER NOT NULL, " +
+            "`screenedPairs` INTEGER NOT NULL, `admittedPairs` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`id`))"
 }

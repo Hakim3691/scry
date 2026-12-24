@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
  * Spec Ref: §24 Persistent Background Engine, C-77
  */
 object BackgroundEvaluationEngine {
-
     /** What the UI can honestly say about the loop. */
     data class Heartbeat(
         val cycleCount: Long = 0,
@@ -35,7 +34,7 @@ object BackgroundEvaluationEngine {
         val inFlight: Boolean = false,
         /** C-92: the last interruption longer than [EvaluationContinuity.GAP_THRESHOLD_MS]. */
         val lastGapMs: Long = 0,
-        val lastGapEndedAtMs: Long = 0
+        val lastGapEndedAtMs: Long = 0,
     ) {
         val hasRun: Boolean get() = cycleCount > 0
     }
@@ -69,11 +68,12 @@ object BackgroundEvaluationEngine {
      * Then:  exactly one evaluation runs; the other returns false without doing work.
      */
     suspend fun tick(nowMs: Long = System.currentTimeMillis()): Boolean {
-        val work = synchronized(lock) {
-            if (inFlight) return false
-            inFlight = true
-            worker
-        }
+        val work =
+            synchronized(lock) {
+                if (inFlight) return false
+                inFlight = true
+                worker
+            }
         if (work == null) {
             synchronized(lock) { inFlight = false }
             _heartbeat.value = _heartbeat.value.copy(inFlight = false, hasWorker = false)
@@ -81,34 +81,37 @@ object BackgroundEvaluationEngine {
         }
 
         val previous = _heartbeat.value
-        val gapMs = if (previous.lastCycleAtMs > 0L && nowMs > previous.lastCycleAtMs) {
-            nowMs - previous.lastCycleAtMs
-        } else {
-            0L
-        }
+        val gapMs =
+            if (previous.lastCycleAtMs > 0L && nowMs > previous.lastCycleAtMs) {
+                nowMs - previous.lastCycleAtMs
+            } else {
+                0L
+            }
         val interrupted = gapMs >= EvaluationContinuity.GAP_THRESHOLD_MS
 
         _heartbeat.value = _heartbeat.value.copy(inFlight = true, hasWorker = true)
         return try {
             work()
-            _heartbeat.value = Heartbeat(
-                cycleCount = _heartbeat.value.cycleCount + 1,
-                lastCycleAtMs = nowMs,
-                lastError = null,
-                hasWorker = true,
-                inFlight = false,
-                lastGapMs = if (interrupted) gapMs else previous.lastGapMs,
-                lastGapEndedAtMs = if (interrupted) nowMs else previous.lastGapEndedAtMs
-            )
+            _heartbeat.value =
+                Heartbeat(
+                    cycleCount = _heartbeat.value.cycleCount + 1,
+                    lastCycleAtMs = nowMs,
+                    lastError = null,
+                    hasWorker = true,
+                    inFlight = false,
+                    lastGapMs = if (interrupted) gapMs else previous.lastGapMs,
+                    lastGapEndedAtMs = if (interrupted) nowMs else previous.lastGapEndedAtMs,
+                )
             true
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Throwable) {
-            _heartbeat.value = _heartbeat.value.copy(
-                lastError = error.message ?: error.javaClass.simpleName,
-                hasWorker = true,
-                inFlight = false
-            )
+            _heartbeat.value =
+                _heartbeat.value.copy(
+                    lastError = error.message ?: error.javaClass.simpleName,
+                    hasWorker = true,
+                    inFlight = false,
+                )
             false
         } finally {
             synchronized(lock) { inFlight = false }

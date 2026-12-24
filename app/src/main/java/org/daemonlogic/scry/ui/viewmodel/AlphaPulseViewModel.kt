@@ -14,42 +14,6 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import org.daemonlogic.scry.data.db.DecisionRecordEntity
-import org.daemonlogic.scry.data.local.SessionClock
-import org.daemonlogic.scry.data.local.SessionStartStore
-import org.daemonlogic.scry.data.db.PredictionEntity
-import org.daemonlogic.scry.data.model.ChartPoint
-import org.daemonlogic.scry.data.model.ForecastTarget
-import org.daemonlogic.scry.data.model.ModelArtifacts
-import org.daemonlogic.scry.data.model.ModelDownloadState
-import org.daemonlogic.scry.data.model.ModelDownloadStore
-import org.daemonlogic.scry.data.model.ModelFileLocator
-import org.daemonlogic.scry.data.model.ModelLoadStatus
-import org.daemonlogic.scry.data.remote.NewsTickerFetcher
-import org.daemonlogic.scry.data.remote.NewsTickerSnapshot
-import org.daemonlogic.scry.domain.adaptive.AdaptiveConfig
-import org.daemonlogic.scry.domain.adaptive.AdaptiveRuntime
-import org.daemonlogic.scry.domain.decision.DecisionReport
-import org.daemonlogic.scry.domain.ensemble.EnsembleWeighting
-import org.daemonlogic.scry.domain.quant.MarkovRegimeResult
-import org.daemonlogic.scry.domain.quality.MicrostructureGuard
-import org.daemonlogic.scry.domain.quant.ModelState
-import org.daemonlogic.scry.data.model.ScreenedCoin
-import org.daemonlogic.scry.domain.screener.ScreenedUniverseRevalidation
-import org.daemonlogic.scry.domain.screener.UniverseCatalog
-import org.daemonlogic.scry.domain.screener.UniverseRefreshOutcome
-import org.daemonlogic.scry.ui.WorkspaceSelection
-import org.daemonlogic.scry.ui.WorkspaceSelectionStore
-import org.daemonlogic.scry.ui.model.AppMode
-import org.daemonlogic.scry.data.repository.AlphaPulseRepository
-import org.daemonlogic.scry.engine.BackgroundEvaluationEngine
-import org.daemonlogic.scry.engine.EvaluationContinuity
-import org.daemonlogic.scry.data.repository.DecisionLedgerJoin
-import org.daemonlogic.scry.data.repository.DecisionLedgerRow
-import org.daemonlogic.scry.di.ServiceLocator
-import org.daemonlogic.scry.domain.pattern.PatternLedgerEntry
-import org.daemonlogic.scry.domain.strategy.ScreenerSignal
-import org.daemonlogic.scry.domain.strategy.StrategySignal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,9 +25,45 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import java.util.Locale
 import kotlinx.coroutines.launch
+import org.daemonlogic.scry.data.db.DecisionRecordEntity
+import org.daemonlogic.scry.data.db.PredictionEntity
+import org.daemonlogic.scry.data.local.SessionClock
+import org.daemonlogic.scry.data.local.SessionStartStore
+import org.daemonlogic.scry.data.model.ChartPoint
+import org.daemonlogic.scry.data.model.ForecastTarget
+import org.daemonlogic.scry.data.model.ModelArtifacts
+import org.daemonlogic.scry.data.model.ModelDownloadState
+import org.daemonlogic.scry.data.model.ModelDownloadStore
+import org.daemonlogic.scry.data.model.ModelFileLocator
+import org.daemonlogic.scry.data.model.ModelLoadStatus
+import org.daemonlogic.scry.data.model.ScreenedCoin
+import org.daemonlogic.scry.data.remote.NewsTickerFetcher
+import org.daemonlogic.scry.data.remote.NewsTickerSnapshot
+import org.daemonlogic.scry.data.repository.AlphaPulseRepository
+import org.daemonlogic.scry.data.repository.DecisionLedgerJoin
+import org.daemonlogic.scry.data.repository.DecisionLedgerRow
+import org.daemonlogic.scry.di.ServiceLocator
+import org.daemonlogic.scry.domain.adaptive.AdaptiveConfig
+import org.daemonlogic.scry.domain.adaptive.AdaptiveRuntime
+import org.daemonlogic.scry.domain.decision.DecisionReport
+import org.daemonlogic.scry.domain.ensemble.EnsembleWeighting
+import org.daemonlogic.scry.domain.pattern.PatternLedgerEntry
+import org.daemonlogic.scry.domain.quality.MicrostructureGuard
+import org.daemonlogic.scry.domain.quant.MarkovRegimeResult
+import org.daemonlogic.scry.domain.quant.ModelState
+import org.daemonlogic.scry.domain.screener.ReferenceCoins
+import org.daemonlogic.scry.domain.screener.ScreenedUniverseRevalidation
+import org.daemonlogic.scry.domain.screener.UniverseCatalog
+import org.daemonlogic.scry.domain.screener.UniverseRefreshOutcome
+import org.daemonlogic.scry.domain.strategy.ScreenerSignal
+import org.daemonlogic.scry.domain.strategy.StrategySignal
+import org.daemonlogic.scry.engine.BackgroundEvaluationEngine
+import org.daemonlogic.scry.engine.EvaluationContinuity
+import org.daemonlogic.scry.ui.WorkspaceSelectionStore
+import org.daemonlogic.scry.ui.model.AppMode
 import java.io.File
+import java.util.Locale
 
 /** Horizon whose calibrated weights feed the live ensemble (the §29 reference horizon). */
 private const val CALIBRATION_REFERENCE_HORIZON = "15m"
@@ -104,7 +104,6 @@ data class AlphaPulseUiState(
     val macdSignal: String = "--",
     val markovRegime: MarkovRegimeResult? = null,
     val netImbalanceUsdt: Double = 0.0,
-
     /**
      * Share of quoted notional on the bid, or null when no book has been read.
      *
@@ -123,15 +122,12 @@ data class AlphaPulseUiState(
     val forecastTargets: List<ForecastTarget> = emptyList(),
     val chartPoints: List<ChartPoint> = emptyList(),
     val executiveBrief: String = "",
-
     /** §29 verdict for the selected asset: null until the first evaluation completes. */
     val decision: DecisionReport? = null,
-
     /** True while an evaluation triggered by the current selection is in flight. */
     val isEvaluating: Boolean = false,
     /** Last error from a selection-triggered evaluation, if any. */
     val evaluationError: String? = null,
-
     /**
      * The newest recorded §29 verdicts for the selected asset, newest first.
      *
@@ -139,7 +135,6 @@ data class AlphaPulseUiState(
      * a CSV row attribute their decision to the same record.
      */
     val decisionHistory: List<DecisionRecordEntity> = emptyList(),
-
     /**
      * The same verdicts, graded against the price ledger's settlement (C-29).
      *
@@ -161,7 +156,6 @@ data class AlphaPulseUiState(
     val htfSettled: Int = 0,
     val horizonFilter: String = "ALL",
     val predictions: List<PredictionEntity> = emptyList(),
-
     /**
      * §73: the selected asset's pattern predictions, in boundary order.
      *
@@ -169,14 +163,12 @@ data class AlphaPulseUiState(
      * baseline, so the secondary table must never be merged into it.
      */
     val patternLedger: List<PatternLedgerEntry> = emptyList(),
-
     /**
      * §74 auxiliary confluence screeners and quantitative strategy verdicts for the
      * snapshot on screen. Computed once per evaluation on the same bars as the ledgers.
      */
     val screenerSignals: List<ScreenerSignal> = emptyList(),
     val strategySignals: List<StrategySignal> = emptyList(),
-
     /**
      * §3: the liquidity magnet the order-book path points at, rendered under the
      * spot price. Null when the path has no measurable direction.
@@ -186,15 +178,16 @@ data class AlphaPulseUiState(
     val appMode: AppMode = AppMode.ALPHA_PULSE,
     val snackbarMessage: String? = null,
     val modelDownloads: Map<String, ModelDownloadState> = emptyMap(),
+    /** Last first-load Chronos-3 download failure, or null while retrying/succeeded. */
+    val chronosDownloadError: String? = null,
     val mountedModelIds: List<String> = emptyList(),
-
     /**
      * The mounted Cactus Needle 3 checkpoint, or null when it is not downloaded.
      *
      * The on-device engine (§30) cannot run without this file, so the screen asks the
      * engine whether it can run *this* path rather than assuming a download worked.
      */
-    val needle3WeightsPath: String? = null
+    val needle3WeightsPath: String? = null,
 )
 
 /**
@@ -208,50 +201,52 @@ data class AlphaPulseUiState(
  */
 internal fun AlphaPulseUiState.withSelection(
     symbol: String,
-    coin: ScreenedCoin
-): AlphaPulseUiState = copy(
-    selectedSymbol = symbol,
-    spotPrice = coin.lastPrice,
-    spotChange = coin.priceChangePercent,
-    high24h = coin.highPrice,
-    low24h = coin.lowPrice,
-    // Per-asset readings are cleared, not carried over under a new symbol.
-    rsi = 50.0,
-    macdSignal = "--",
-    markovRegime = null,
-    netImbalanceUsdt = 0.0,
-    bidRatioPct = null,
-    heatmapSource = "--",
-    alphaPoc = 0.0,
-    alphaVah = 0.0,
-    alphaVal = 0.0,
-    forecastTargets = emptyList(),
-    chartPoints = emptyList(),
-    executiveBrief = "",
-    decision = null,
-    painPathPrior = null,
-    screenerSignals = emptyList(),
-    strategySignals = emptyList(),
-    // Readiness and cone accuracy are earned per coin.
-    totalSettledForCoin = 0,
-    coneHitRateForCoin = null,
-    ltfHitRate = null,
-    mtfHitRate = null,
-    htfHitRate = null,
-    isLTFReady = false,
-    isMTFReady = false,
-    isHTFReady = false,
-    predictions = emptyList(),
-    newsHeadlines = emptyList(),
-    newsHeadlinesSymbol = "",
-    decisionHistory = emptyList(),
-    decisionLedger = emptyList(),
-    patternLedger = emptyList(),
-    // Reset per asset, then re-establish the mounted-member split.
-    modelState = ModelState().also {
-        EnsembleWeighting.rebalanceForMountedModels(it, ModelDownloadStore.readyModelIds())
-    }
-)
+    coin: ScreenedCoin,
+): AlphaPulseUiState =
+    copy(
+        selectedSymbol = symbol,
+        spotPrice = coin.lastPrice,
+        spotChange = coin.priceChangePercent,
+        high24h = coin.highPrice,
+        low24h = coin.lowPrice,
+        // Per-asset readings are cleared, not carried over under a new symbol.
+        rsi = 50.0,
+        macdSignal = "--",
+        markovRegime = null,
+        netImbalanceUsdt = 0.0,
+        bidRatioPct = null,
+        heatmapSource = "--",
+        alphaPoc = 0.0,
+        alphaVah = 0.0,
+        alphaVal = 0.0,
+        forecastTargets = emptyList(),
+        chartPoints = emptyList(),
+        executiveBrief = "",
+        decision = null,
+        painPathPrior = null,
+        screenerSignals = emptyList(),
+        strategySignals = emptyList(),
+        // Readiness and cone accuracy are earned per coin.
+        totalSettledForCoin = 0,
+        coneHitRateForCoin = null,
+        ltfHitRate = null,
+        mtfHitRate = null,
+        htfHitRate = null,
+        isLTFReady = false,
+        isMTFReady = false,
+        isHTFReady = false,
+        predictions = emptyList(),
+        newsHeadlines = emptyList(),
+        newsHeadlinesSymbol = "",
+        decisionHistory = emptyList(),
+        decisionLedger = emptyList(),
+        patternLedger = emptyList(),
+        // Reset per asset, then re-establish the mounted-member split.
+        modelState =
+            ModelState().also {
+                EnsembleWeighting.rebalanceForMountedModels(it, ModelDownloadStore.readyModelIds())
+            },
+    )
 
 /**
  * True when a completed evaluation still describes what the user has selected.
@@ -260,19 +255,18 @@ internal fun AlphaPulseUiState.withSelection(
  * check a BTCUSDT evaluation that finished after an ETHUSDT selection replaced the new
  * coin's numbers with the old coin's.
  */
-internal fun AlphaPulseUiState.acceptsEvaluation(evaluatedSymbol: String): Boolean =
-    evaluatedSymbol.isNotBlank() && selectedSymbol == evaluatedSymbol
+internal fun AlphaPulseUiState.acceptsEvaluation(evaluatedSymbol: String): Boolean = evaluatedSymbol.isNotBlank() && selectedSymbol == evaluatedSymbol
 
 /** Attach the latest ticker refresh, but only while it still belongs to the selected coin. */
 internal fun AlphaPulseUiState.withLiveNews(
     symbol: String,
-    snapshot: NewsTickerSnapshot
+    snapshot: NewsTickerSnapshot,
 ): AlphaPulseUiState {
     if (symbol.isBlank() || selectedSymbol != symbol) return this
     return copy(
         newsTickerText = snapshot.tickerText.takeIf { it.isNotBlank() } ?: newsTickerText,
         newsHeadlines = snapshot.headlines,
-        newsHeadlinesSymbol = symbol
+        newsHeadlinesSymbol = symbol,
     )
 }
 
@@ -294,7 +288,7 @@ internal fun AlphaPulseUiState.liveHeadlinesFor(symbol: String): List<String> =
  */
 internal fun AlphaPulseUiState.withUniverseSwitches(
     showAllActive: Boolean = this.showAllActive,
-    under10Only: Boolean = this.under10Only
+    under10Only: Boolean = this.under10Only,
 ): AlphaPulseUiState = copy(showAllActive = showAllActive, under10Only = under10Only)
 
 /** The dropdown rows for [query], including the selected coin safety rule (C-99). */
@@ -305,7 +299,7 @@ internal fun AlphaPulseUiState.visibleUniverse(query: String = ""): List<Screene
         selectedSymbol = selectedSymbol,
         under10Only = under10Only,
         showAllActive = showAllActive,
-        query = query
+        query = query,
     )
 
 /** The rows after both switches, without the selected-coin safety rule (CSV export). */
@@ -314,11 +308,12 @@ internal fun AlphaPulseUiState.universeCandidates(): List<ScreenedCoin> =
         screenedCoins = screenedCoins,
         activeCoins = allActiveCoins,
         showAllActive = showAllActive,
-        under10Only = under10Only
+        under10Only = under10Only,
     )
 
-class AlphaPulseViewModel(application: Application) : AndroidViewModel(application) {
-
+class AlphaPulseViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
     // Resolved through the ServiceLocator seam so tests can substitute an
     // in-memory graph before any component touches the production wiring.
     private val repository: AlphaPulseRepository =
@@ -329,12 +324,15 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     private var sessionTimerJob: Job? = null
     private var assetCycleJob: Job? = null
+
     /** Dedicated job for the evaluation triggered by a coin selection, so a switch can
      *  cancel and supersede an evaluation still running for the previous symbol. */
     private var evaluationJob: Job? = null
     private var countdownJob: Job? = null
+    private var chronosDownloadJob: Job? = null
     private var calibrationJob: Job? = null
     private var activeUniverseJob: Job? = null
+
     /**
      * C-71: the session clock is persisted, so a recreated view model resumes it instead
      * of restarting the header at 00:00:00 (which made the displayed session go backwards).
@@ -372,8 +370,9 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
             while (isActive) {
                 val symbol = _uiState.value.selectedSymbol
                 if (symbol.isNotBlank()) {
-                    val snapshot = runCatching { NewsTickerFetcher.fetchSnapshot(symbol) }
-                        .getOrNull()
+                    val snapshot =
+                        runCatching { NewsTickerFetcher.fetchSnapshot(symbol) }
+                            .getOrNull()
                     if (snapshot != null && _uiState.value.selectedSymbol == symbol) {
                         _uiState.update { it.withLiveNews(symbol, snapshot) }
                     }
@@ -387,9 +386,10 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 modelDownloads = ModelDownloadStore.states.value,
                 mountedModelIds = mounted,
                 needle3WeightsPath = needle3WeightsPathFor(ModelDownloadStore.states.value),
-                modelState = ModelState().also {
-                    EnsembleWeighting.rebalanceForMountedModels(it, mounted)
-                }
+                modelState =
+                    ModelState().also {
+                        EnsembleWeighting.rebalanceForMountedModels(it, mounted)
+                    },
             )
         }
         observeModelDownloads()
@@ -413,6 +413,46 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
         if (bootStarted) return
         bootStarted = true
         bootPipeline()
+        // Scry PRD Feature 1: first-load Chronos-3 download runs non-blocking on launch.
+        ensureChronosDownload()
+    }
+
+    /**
+     * Starts the verified Chronos-3 Mini download with bounded retry/backoff.
+     * No-op when the model is mounted or a transfer is already running.
+     */
+    private fun ensureChronosDownload(force: Boolean = false) {
+        if (chronosDownloadJob?.isActive == true) return
+        val status = ModelDownloadStore.stateOf(ModelArtifacts.CHRONOS.modelId).status
+        if (!force && status != ModelLoadStatus.NOT_DOWNLOADED) return
+        chronosDownloadJob =
+            viewModelScope.launch {
+                var backoffMs = 2_000L
+                for (attempt in 1..3) {
+                    try {
+                        _uiState.update { it.copy(chronosDownloadError = null) }
+                        ModelDownloadStore.download(ModelArtifacts.CHRONOS.modelId)
+                        return@launch
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (attempt == 3) {
+                            _uiState.update {
+                                it.copy(chronosDownloadError = e.message ?: e.javaClass.simpleName)
+                            }
+                            return@launch
+                        }
+                        delay(backoffMs)
+                        backoffMs *= 2
+                    }
+                }
+            }
+    }
+
+    /** User-triggered retry from the non-blocking download banner. */
+    fun retryChronosDownload() {
+        chronosDownloadJob?.cancel()
+        ensureChronosDownload(force = true)
     }
 
     private var bootStarted = false
@@ -426,12 +466,13 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
      */
     private fun refreshActiveUniverseInBackground() {
         if (activeUniverseJob?.isActive == true) return
-        activeUniverseJob = viewModelScope.launch {
-            val coins = runCatching { repository.loadActiveUniverse() }.getOrNull().orEmpty()
-            if (coins.isNotEmpty()) {
-                _uiState.update { it.copy(allActiveCoins = coins) }
+        activeUniverseJob =
+            viewModelScope.launch {
+                val coins = runCatching { repository.loadActiveUniverse() }.getOrNull().orEmpty()
+                if (coins.isNotEmpty()) {
+                    _uiState.update { it.copy(allActiveCoins = coins) }
+                }
             }
-        }
     }
 
     /**
@@ -446,7 +487,9 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 val state = _uiState.value
                 if (state.screenedCoins.none { it.symbol == symbol } &&
                     state.allActiveCoins.none { it.symbol == symbol }
-                ) return@collect
+                ) {
+                    return@collect
+                }
                 selectCoin(symbol)
             }
         }
@@ -470,10 +513,11 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             var previouslyReady = ModelDownloadStore.readyModelIds().toSet()
             ModelDownloadStore.states.collect { downloads ->
-                val readyIds = downloads.values
-                    .filter { it.status == ModelLoadStatus.READY }
-                    .map { it.modelId }
-                    .sorted()
+                val readyIds =
+                    downloads.values
+                        .filter { it.status == ModelLoadStatus.READY }
+                        .map { it.modelId }
+                        .sorted()
                 val mounted = EnsembleWeighting.mountedExtraIds(readyIds)
                 val newlyReady = readyIds.toSet() - previouslyReady
 
@@ -487,7 +531,7 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                         modelDownloads = downloads,
                         mountedModelIds = mounted,
                         needle3WeightsPath = needle3WeightsPathFor(downloads),
-                        modelState = rebalanced
+                        modelState = rebalanced,
                     )
                 }
 
@@ -496,13 +540,15 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 }
 
                 if (newlyReady.isNotEmpty()) {
-                    val label = newlyReady.first().let { id ->
-                        ModelArtifacts.byId(id)?.displayName ?: id
-                    }
+                    val label =
+                        newlyReady.first().let { id ->
+                            ModelArtifacts.byId(id)?.displayName ?: id
+                        }
                     _uiState.update {
                         it.copy(
-                            snackbarMessage = "$label mounted — ensemble expanded to " +
-                                "${EnsembleWeighting.activeModelCount(mounted)} models"
+                            snackbarMessage =
+                                "$label mounted — ensemble expanded to " +
+                                    "${EnsembleWeighting.activeModelCount(mounted)} models",
                         )
                     }
 
@@ -523,22 +569,25 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 if (live != null && live.symbol.equals(_uiState.value.selectedSymbol, ignoreCase = true)) {
                     // The stream's own share is quoted only after §35 accepts the book it
                     // came from; an empty, stale, crossed or shallow book reads as null.
-                    val reading = MicrostructureGuard.assess(
-                        bids = live.bids.map { it.price to it.quantity },
-                        asks = live.asks.map { it.price to it.quantity },
-                        bookTimestampMs = live.lastUpdateTimestamp,
-                        nowMs = System.currentTimeMillis()
-                    )
+                    val reading =
+                        MicrostructureGuard.assess(
+                            bids = live.bids.map { it.price to it.quantity },
+                            asks = live.asks.map { it.price to it.quantity },
+                            bookTimestampMs = live.lastUpdateTimestamp,
+                            nowMs = System.currentTimeMillis(),
+                        )
                     _uiState.update { state ->
                         // Same boundary as the evaluation cycle: a tick that was emitted for
                         // the previous coin must not land under the new selection.
                         if (!state.acceptsEvaluation(live.symbol)) {
                             state
-                        } else state.copy(
-                            spotPrice = if (live.spotPrice > 0.0) live.spotPrice else state.spotPrice,
-                            netImbalanceUsdt = reading.netImbalanceUsdt,
-                            bidRatioPct = reading.bidRatioPct
-                        )
+                        } else {
+                            state.copy(
+                                spotPrice = if (live.spotPrice > 0.0) live.spotPrice else state.spotPrice,
+                                netImbalanceUsdt = reading.netImbalanceUsdt,
+                                bidRatioPct = reading.bidRatioPct,
+                            )
+                        }
                     }
                 }
             }
@@ -547,16 +596,18 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun startSessionTimer() {
         sessionTimerJob?.cancel()
-        sessionTimerJob = viewModelScope.launch {
-            while (isActive) {
-                delay(1000)
-                val elapsed = SessionClock.elapsedSeconds(
-                    sessionStartTimestamp,
-                    System.currentTimeMillis()
-                )
-                _uiState.update { it.copy(sessionElapsedSeconds = elapsed) }
+        sessionTimerJob =
+            viewModelScope.launch {
+                while (isActive) {
+                    delay(1000)
+                    val elapsed =
+                        SessionClock.elapsedSeconds(
+                            sessionStartTimestamp,
+                            System.currentTimeMillis(),
+                        )
+                    _uiState.update { it.copy(sessionElapsedSeconds = elapsed) }
+                }
             }
-        }
     }
 
     private fun observePredictions() {
@@ -572,88 +623,103 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                         return@collectLatest
                     }
                     _uiState.update { state ->
-                        if (state.selectedSymbol != symbol) state
-                        else state.withClearedPredictions()
+                        if (state.selectedSymbol != symbol) {
+                            state
+                        } else {
+                            state.withClearedPredictions()
+                        }
                     }
                     repository.getPredictionsBySymbolFlow(symbol).collect { coinList ->
-                _uiState.update { state ->
-                    // A late emission from a superseded symbol is refused, not shown.
-                    if (state.selectedSymbol != symbol) return@update state
-                    val scopedList = coinList.filter { it.symbol == symbol }
+                        _uiState.update { state ->
+                            // A late emission from a superseded symbol is refused, not shown.
+                            if (state.selectedSymbol != symbol) return@update state
+                            val scopedList = coinList.filter { it.symbol == symbol }
 
-                    val settled = scopedList.filter { it.settled }
-                    val hitRate = if (settled.isNotEmpty()) {
-                        (settled.count { it.inCone == true }.toDouble() / settled.size) * 100.0
-                    } else null
+                            val settled = scopedList.filter { it.settled }
+                            val hitRate =
+                                if (settled.isNotEmpty()) {
+                                    (settled.count { it.inCone == true }.toDouble() / settled.size) * 100.0
+                                } else {
+                                    null
+                                }
 
-                    // Per-tier cone hit rate (LTF=1m+5m, MTF=15m+30m, HTF=1h). The global rate is
-                    // dominated by high-frequency 1m settlements and overstated MTF/HTF readiness.
-                    fun tierRate(horizons: Set<String>): Pair<Double?, Int> {
-                        val tierSettled = settled.filter { it.horizonId in horizons }
-                        val rate = if (tierSettled.isEmpty()) null else
-                            (tierSettled.count { it.inCone == true }.toDouble() / tierSettled.size) * 100.0
-                        return Pair(rate, tierSettled.size)
-                    }
-                    val (ltfRate, ltfN) = tierRate(setOf("1m", "5m"))
-                    val (mtfRate, mtfN) = tierRate(setOf("15m", "30m"))
-                    val (htfRate, htfN) = tierRate(setOf("1h"))
+                            // Per-tier cone hit rate (LTF=1m+5m, MTF=15m+30m, HTF=1h). The global rate is
+                            // dominated by high-frequency 1m settlements and overstated MTF/HTF readiness.
+                            fun tierRate(horizons: Set<String>): Pair<Double?, Int> {
+                                val tierSettled = settled.filter { it.horizonId in horizons }
+                                val rate =
+                                    if (tierSettled.isEmpty()) {
+                                        null
+                                    } else {
+                                        (tierSettled.count { it.inCone == true }.toDouble() / tierSettled.size) * 100.0
+                                    }
+                                return Pair(rate, tierSettled.size)
+                            }
+                            val (ltfRate, ltfN) = tierRate(setOf("1m", "5m"))
+                            val (mtfRate, mtfN) = tierRate(setOf("15m", "30m"))
+                            val (htfRate, htfN) = tierRate(setOf("1h"))
 
-                    // Readiness telemetry: original count-based gates OR cone hit rate ≥ 60% with a
-                    // minimum sample of 10 settled predictions in that tier (guards against short-
-                    // history tiers lighting up on one lucky hit).
-                    val count1m = settled.count { it.horizonId == "1m" }
-                    val count5m = settled.count { it.horizonId == "5m" }
-                    val count15m = settled.count { it.horizonId == "15m" }
-                    val count30m = settled.count { it.horizonId == "30m" }
-                    val count1h = settled.count { it.horizonId == "1h" }
+                            // Readiness telemetry: original count-based gates OR cone hit rate ≥ 60% with a
+                            // minimum sample of 10 settled predictions in that tier (guards against short-
+                            // history tiers lighting up on one lucky hit).
+                            val count1m = settled.count { it.horizonId == "1m" }
+                            val count5m = settled.count { it.horizonId == "5m" }
+                            val count15m = settled.count { it.horizonId == "15m" }
+                            val count30m = settled.count { it.horizonId == "30m" }
+                            val count1h = settled.count { it.horizonId == "1h" }
 
-                    fun passesHitGate(rate: Double?, n: Int): Boolean = rate != null && n >= 10 && rate >= 60.0
+                            fun passesHitGate(
+                                rate: Double?,
+                                n: Int,
+                            ): Boolean = rate != null && n >= 10 && rate >= 60.0
 
-                    val isLTF = (count1m >= 2 && count5m >= 1) || passesHitGate(ltfRate, ltfN)
-                    val isMTF = (count15m >= 2 && count30m >= 1) || passesHitGate(mtfRate, mtfN)
-                    val isHTF = (count30m >= 2 && count1h >= 1) || passesHitGate(htfRate, htfN)
+                            val isLTF = (count1m >= 2 && count5m >= 1) || passesHitGate(ltfRate, ltfN)
+                            val isMTF = (count15m >= 2 && count30m >= 1) || passesHitGate(mtfRate, mtfN)
+                            val isHTF = (count30m >= 2 && count1h >= 1) || passesHitGate(htfRate, htfN)
 
-                    val next = state.copy(
-                        predictions = scopedList,
-                        totalSettledForCoin = settled.size,
-                        coneHitRateForCoin = hitRate,
-                        ltfHitRate = ltfRate,
-                        mtfHitRate = mtfRate,
-                        htfHitRate = htfRate,
-                        isLTFReady = isLTF,
-                        isMTFReady = isMTF,
-                        isHTFReady = isHTF,
-                        ltfSettled = ltfN,
-                        mtfSettled = mtfN,
-                        htfSettled = htfN
-                    )
-                    // A settlement in the price ledger is what settles the verdicts that
-                    // rode on that forecast, so regrade whenever either list changes.
-                    next.copy(
-                        decisionLedger = DecisionLedgerJoin.settle(next.decisionHistory, next.predictions)
-                    )
-                }
+                            val next =
+                                state.copy(
+                                    predictions = scopedList,
+                                    totalSettledForCoin = settled.size,
+                                    coneHitRateForCoin = hitRate,
+                                    ltfHitRate = ltfRate,
+                                    mtfHitRate = mtfRate,
+                                    htfHitRate = htfRate,
+                                    isLTFReady = isLTF,
+                                    isMTFReady = isMTF,
+                                    isHTFReady = isHTF,
+                                    ltfSettled = ltfN,
+                                    mtfSettled = mtfN,
+                                    htfSettled = htfN,
+                                )
+                            // A settlement in the price ledger is what settles the verdicts that
+                            // rode on that forecast, so regrade whenever either list changes.
+                            next.copy(
+                                decisionLedger = DecisionLedgerJoin.settle(next.decisionHistory, next.predictions),
+                            )
+                        }
                     }
                 }
         }
     }
 
     /** Clears the per-coin price ledger snapshot and its derived readiness counters. */
-    private fun AlphaPulseUiState.withClearedPredictions(): AlphaPulseUiState = copy(
-        predictions = emptyList(),
-        totalSettledForCoin = 0,
-        coneHitRateForCoin = null,
-        ltfHitRate = null,
-        mtfHitRate = null,
-        htfHitRate = null,
-        isLTFReady = false,
-        isMTFReady = false,
-        isHTFReady = false,
-        ltfSettled = 0,
-        mtfSettled = 0,
-        htfSettled = 0,
-        decisionLedger = DecisionLedgerJoin.settle(decisionHistory, emptyList())
-    )
+    private fun AlphaPulseUiState.withClearedPredictions(): AlphaPulseUiState =
+        copy(
+            predictions = emptyList(),
+            totalSettledForCoin = 0,
+            coneHitRateForCoin = null,
+            ltfHitRate = null,
+            mtfHitRate = null,
+            htfHitRate = null,
+            isLTFReady = false,
+            isMTFReady = false,
+            isHTFReady = false,
+            ltfSettled = 0,
+            mtfSettled = 0,
+            htfSettled = 0,
+            decisionLedger = DecisionLedgerJoin.settle(decisionHistory, emptyList()),
+        )
 
     /**
      * §21/§29: follow the selected asset's recorded verdicts.
@@ -674,14 +740,17 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     // Drop the previous asset's verdicts before the new query emits.
                     _uiState.update { state ->
-                        if (state.selectedSymbol != symbol) state
-                        else state.copy(decisionHistory = emptyList(), decisionLedger = emptyList())
+                        if (state.selectedSymbol != symbol) {
+                            state
+                        } else {
+                            state.copy(decisionHistory = emptyList(), decisionLedger = emptyList())
+                        }
                     }
                     repository.getDecisionHistoryFlow(symbol).collect { records ->
                         _uiState.update { state ->
                             val next = state.copy(decisionHistory = records)
                             next.copy(
-                                decisionLedger = DecisionLedgerJoin.settle(next.decisionHistory, next.predictions)
+                                decisionLedger = DecisionLedgerJoin.settle(next.decisionHistory, next.predictions),
                             )
                         }
                     }
@@ -707,8 +776,11 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     // Drop the previous asset's pattern rows before the new query emits.
                     _uiState.update { state ->
-                        if (state.selectedSymbol != symbol) state
-                        else state.copy(patternLedger = emptyList())
+                        if (state.selectedSymbol != symbol) {
+                            state
+                        } else {
+                            state.copy(patternLedger = emptyList())
+                        }
                     }
                     repository.patternLedgerFlow(symbol).collect { rows ->
                         _uiState.update { it.copy(patternLedger = rows) }
@@ -737,31 +809,9 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
             // Instant startup from the Room cache, with its age.
             val cached = repository.loadCachedScreenedUniverse()
             if (cached != null) {
-                // C-62: keep the coin the operator already chose. The cache's first row is
-                // the starting coin only when nothing has been selected at all.
-                val selected = selectionStore.selectedSymbol.value
-                val firstCoin = WorkspaceSelection
-                    .resolveSymbol(selected, cached.coins.map { it.symbol })
-                    ?.let { symbol -> cached.coins.first { it.symbol == symbol } }
-                if (firstCoin != null) {
-                    selectionStore.select(firstCoin.symbol)
-                    _uiState.update {
-                        it.copy(
-                            screenedCoins = cached.coins,
-                            selectedSymbol = firstCoin.symbol,
-                            spotPrice = firstCoin.lastPrice,
-                            spotChange = firstCoin.priceChangePercent,
-                            high24h = firstCoin.highPrice,
-                            low24h = firstCoin.lowPrice,
-                            isReady = true
-                        )
-                    }
-                    repository.wsManager.connect(firstCoin.symbol)
-                    startAssetCycle()
-                    calibrateSelectedCoin(firstCoin.symbol)
-                } else {
-                    _uiState.update { it.copy(screenedCoins = cached.coins, isReady = true) }
-                }
+                // Scry PRD Feature 2: launch stays on the coin selector until the
+                // user chooses a coin; loading the cache must not auto-select a row.
+                _uiState.update { it.copy(screenedCoins = cached.coins, isReady = true) }
 
                 if (!forceRefresh && cached.isFresh(System.currentTimeMillis())) {
                     _uiState.update { it.copy(pipelineRunning = false, pipelineProgress = 1.0f) }
@@ -774,29 +824,31 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 it.copy(
                     pipelineRunning = true,
                     pipelineSecondsRemaining = 60,
-                    pipelineProgress = 0.05f
+                    pipelineProgress = 0.05f,
                 )
             }
 
             countdownJob?.cancel()
-            countdownJob = viewModelScope.launch {
-                var seconds = 60
-                while (seconds > 0 && isActive) {
-                    delay(1000)
-                    seconds--
-                    _uiState.update { it.copy(pipelineSecondsRemaining = seconds) }
+            countdownJob =
+                viewModelScope.launch {
+                    var seconds = 60
+                    while (seconds > 0 && isActive) {
+                        delay(1000)
+                        seconds--
+                        _uiState.update { it.copy(pipelineSecondsRemaining = seconds) }
+                    }
                 }
-            }
 
-            val refresh = repository.runInstitutionalScreening { title, sub, prog ->
-                _uiState.update {
-                    it.copy(
-                        pipelineStepTitle = title,
-                        pipelineStepSubtitle = sub,
-                        pipelineProgress = prog
-                    )
+            val refresh =
+                repository.runInstitutionalScreening { title, sub, prog ->
+                    _uiState.update {
+                        it.copy(
+                            pipelineStepTitle = title,
+                            pipelineStepSubtitle = sub,
+                            pipelineProgress = prog,
+                        )
+                    }
                 }
-            }
             val screened = refresh.snapshot?.coins ?: emptyList()
             // C-37: a silent ticker is a failed refresh; a venue that answered and admitted
             // nothing is a screen with no qualifiers. Saying "refresh failed" for the second
@@ -805,18 +857,23 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
             val cachedAge = refresh.snapshot?.ageLabel(System.currentTimeMillis())
             // §65 / C-37: the run's funnel rides with the notice, so a universe that shrank
             // says which leg rejected the pairs instead of only that it shrank.
-            val funnelNote = refresh.funnel?.summary()?.let { " · $it" }.orEmpty()
-            val retainedNotice = when (refresh.outcome) {
-                UniverseRefreshOutcome.KEPT_PREVIOUS ->
-                    "Universe refresh failed — still showing the universe from $cachedAge"
-                UniverseRefreshOutcome.NOTHING_QUALIFIED ->
-                    "No coin passed the screen this run — still showing the universe from $cachedAge"
-                UniverseRefreshOutcome.NO_DATA ->
-                    "Universe refresh failed — no cached universe to show"
-                UniverseRefreshOutcome.NOTHING_QUALIFIED_NO_CACHE ->
-                    "No coin passed the screen this run — nothing cached to fall back on"
-                UniverseRefreshOutcome.REFRESHED -> null
-            }?.plus(funnelNote)
+            val funnelNote =
+                refresh.funnel
+                    ?.summary()
+                    ?.let { " · $it" }
+                    .orEmpty()
+            val retainedNotice =
+                when (refresh.outcome) {
+                    UniverseRefreshOutcome.KEPT_PREVIOUS ->
+                        "Universe refresh failed — still showing the universe from $cachedAge"
+                    UniverseRefreshOutcome.NOTHING_QUALIFIED ->
+                        "No coin passed the screen this run — still showing the universe from $cachedAge"
+                    UniverseRefreshOutcome.NO_DATA ->
+                        "Universe refresh failed — no cached universe to show"
+                    UniverseRefreshOutcome.NOTHING_QUALIFIED_NO_CACHE ->
+                        "No coin passed the screen this run — nothing cached to fall back on"
+                    UniverseRefreshOutcome.REFRESHED -> null
+                }?.plus(funnelNote)
 
             countdownJob?.cancel()
             _uiState.update {
@@ -828,58 +885,70 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                     // A successful run replaces the full active list outright; a failed
                     // run (empty list) keeps what was loaded before, like the cache rule.
                     allActiveCoins = refresh.activeCoins.ifEmpty { it.allActiveCoins },
-                    snackbarMessage = retainedNotice ?: it.snackbarMessage
+                    snackbarMessage = retainedNotice ?: it.snackbarMessage,
                 )
             }
 
-            // C-62: a refresh may update the inspected coin, never repoint the desk at
-            // another one. The top-ranked coin is chosen only when nothing is selected.
-            if (screened.isNotEmpty()) {
-                val current = _uiState.value.selectedSymbol
-                val preferred = WorkspaceSelection.resolveSymbol(
-                    current.takeIf { it.isNotBlank() },
-                    screened.map { it.symbol }
-                )
-                when {
-                    preferred != null && preferred != current -> selectCoin(preferred)
-                    preferred == null && current.isBlank() -> selectCoin(screened.first().symbol)
-                }
-            }
+            // Scry PRD Feature 2: no automatic selection after a universe refresh.
+            // Selecting a coin is the only transition into the results tab.
         }
     }
 
     fun selectCoin(symbol: String) {
         val state = _uiState.value
         // A coin visible only under SHOW ALL is selectable too; prefer the screened row
-        // when the symbol is in both because it carries the quant metrics.
-        val coin = state.screenedCoins.firstOrNull { it.symbol == symbol }
-            ?: state.allActiveCoins.firstOrNull { it.symbol == symbol }
-            ?: return
+        // when the symbol is in both because it carries the quant metrics. Reference
+        // rows from the start-state fallback are selectable on a clean/offline launch.
+        val coin =
+            state.screenedCoins.firstOrNull { it.symbol == symbol }
+                ?: state.allActiveCoins.firstOrNull { it.symbol == symbol }
+                ?: ReferenceCoins.find(symbol)
+                ?: return
+        // Publish the selected screen state first so the shared-selection observer sees
+        // the new symbol and does not start a second evaluation for the same pick.
+        _uiState.update { current ->
+            val active =
+                if (current.allActiveCoins.any { it.symbol == symbol }) {
+                    current.allActiveCoins
+                } else {
+                    current.allActiveCoins + coin
+                }
+            current
+                .copy(allActiveCoins = active)
+                .withSelection(symbol, coin)
+                .copy(isEvaluating = true, evaluationError = null)
+        }
         // C-62: the workspace's one selection is written here and read by the engine.
         selectionStore.select(symbol)
-        _uiState.update { it.withSelection(symbol, coin).copy(isEvaluating = true, evaluationError = null) }
         repository.wsManager.connect(symbol)
         // Supersede any evaluation still running for the previous symbol: cancel it
         // first, then start a fresh cycle that also drives the periodic loop.
         evaluationJob?.cancel()
         startAssetCycle(immediate = false)
-        evaluationJob = viewModelScope.launch {
-            try {
-                evaluateSelectedAsset()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { current ->
-                    if (current.selectedSymbol != symbol) current
-                    else current.copy(evaluationError = e.message ?: e.javaClass.simpleName)
-                }
-            } finally {
-                _uiState.update { current ->
-                    if (current.selectedSymbol != symbol) current
-                    else current.copy(isEvaluating = false)
+        evaluationJob =
+            viewModelScope.launch {
+                try {
+                    evaluateSelectedAsset()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.update { current ->
+                        if (current.selectedSymbol != symbol) {
+                            current
+                        } else {
+                            current.copy(evaluationError = e.message ?: e.javaClass.simpleName)
+                        }
+                    }
+                } finally {
+                    _uiState.update { current ->
+                        if (current.selectedSymbol != symbol) {
+                            current
+                        } else {
+                            current.copy(isEvaluating = false)
+                        }
+                    }
                 }
             }
-        }
         calibrateSelectedCoin(symbol)
     }
 
@@ -898,20 +967,23 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
         val ready = ModelDownloadStore.readyModelIds()
         if (EnsembleWeighting.mountedExtraIds(ready).isEmpty()) return
 
-        calibrationJob = viewModelScope.launch {
-            val report = runCatching { repository.calibrateCoin(symbol, ready) }.getOrNull()
-                ?: return@launch
-            if (_uiState.value.selectedSymbol != symbol) return@launch
+        calibrationJob =
+            viewModelScope.launch {
+                val report =
+                    runCatching { repository.calibrateCoin(symbol, ready) }.getOrNull()
+                        ?: return@launch
+                if (_uiState.value.selectedSymbol != symbol) return@launch
 
-            val calibrated = report.weightsFor(CALIBRATION_REFERENCE_HORIZON) ?: return@launch
-            _uiState.update {
-                it.copy(
-                    modelState = calibrated,
-                    snackbarMessage = "$symbol recalibrated over ${report.windowDays} days — " +
-                        "ensemble weights updated"
-                )
+                val calibrated = report.weightsFor(CALIBRATION_REFERENCE_HORIZON) ?: return@launch
+                _uiState.update {
+                    it.copy(
+                        modelState = calibrated,
+                        snackbarMessage =
+                            "$symbol recalibrated over ${report.windowDays} days — " +
+                                "ensemble weights updated",
+                    )
+                }
             }
-        }
     }
 
     fun toggleUnder10Only(enabled: Boolean) {
@@ -922,18 +994,18 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    /** v1.1.3: SHOW ALL toggle — reveal all active pairs or restore the quant screen. */
     /** Manual trigger: run the same shadow-train + hot-swap pass the 00:00 worker runs. */
     fun runBackgroundTrainingNow() {
         viewModelScope.launch {
             val swapped = AdaptiveRuntime.runNightlyTraining()
             _uiState.update {
                 it.copy(
-                    snackbarMessage = if (swapped) {
-                        "Background training complete — models hot-swapped"
-                    } else {
-                        "Background training skipped — live models kept"
-                    }
+                    snackbarMessage =
+                        if (swapped) {
+                            "Background training complete — models hot-swapped"
+                        } else {
+                            "Background training skipped — live models kept"
+                        },
                 )
             }
         }
@@ -959,38 +1031,41 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
         // The body closes over this view model, so `onCleared` hands it back rather
         // than leaving the engine to tick a destroyed screen's state.
         BackgroundEvaluationEngine.register { evaluateSelectedAsset() }
-        assetCycleJob = viewModelScope.launch {
-            if (immediate) {
-                BackgroundEvaluationEngine.tick()
+        assetCycleJob =
+            viewModelScope.launch {
+                if (immediate) {
+                    BackgroundEvaluationEngine.tick()
+                }
+                while (isActive) {
+                    delay(10_000) // 10-second institutional evaluation cycle
+                    BackgroundEvaluationEngine.tick()
+                }
             }
-            while (isActive) {
-                delay(10_000) // 10-second institutional evaluation cycle
-                BackgroundEvaluationEngine.tick()
-            }
-        }
     }
 
     /** One evaluation for the currently selected coin (see [startAssetCycle]). */
     private suspend fun evaluateSelectedAsset() {
         run {
-                val symbol = _uiState.value.selectedSymbol
-                if (symbol.isNotBlank()) {
-                    try {
-                        val currentModel = _uiState.value.modelState
-                        val liveHeadlines = _uiState.value.liveHeadlinesFor(symbol)
-                        val result = repository.executeAssetEvaluation(
+            val symbol = _uiState.value.selectedSymbol
+            if (symbol.isNotBlank()) {
+                try {
+                    val currentModel = _uiState.value.modelState
+                    val liveHeadlines = _uiState.value.liveHeadlinesFor(symbol)
+                    val result =
+                        repository.executeAssetEvaluation(
                             symbol = symbol,
                             modelState = currentModel,
                             activeExtraModels = ModelDownloadStore.readyModelIds(),
-                            newsHeadlines = liveHeadlines
+                            newsHeadlines = liveHeadlines,
                         )
-                        _uiState.update { state ->
-                            // C-38: the evaluation describes the coin it was started for. If
-                            // the user has moved on, its prices and forecast are dropped
-                            // rather than written under the new selection.
-                            if (!state.acceptsEvaluation(symbol)) {
-                                state
-                            } else state.copy(
+                    _uiState.update { state ->
+                        // C-38: the evaluation describes the coin it was started for. If
+                        // the user has moved on, its prices and forecast are dropped
+                        // rather than written under the new selection.
+                        if (!state.acceptsEvaluation(symbol)) {
+                            state
+                        } else {
+                            state.copy(
                                 spotPrice = result.spotPrice,
                                 spotChange = result.spotChange,
                                 high24h = result.high24h,
@@ -1000,26 +1075,27 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                                 markovRegime = result.markovRegime,
                                 netImbalanceUsdt = result.netImbalanceUsdt,
                                 bidRatioPct = result.bidRatioPct,
-                            heatmapSource = result.heatmapSource,
-                            alphaPoc = result.alphaMetrics.poc,
-                            alphaVah = result.alphaMetrics.vah,
-                            alphaVal = result.alphaMetrics.valPrice,
-                            forecastTargets = result.forecastTargets,
+                                heatmapSource = result.heatmapSource,
+                                alphaPoc = result.alphaMetrics.poc,
+                                alphaVah = result.alphaMetrics.vah,
+                                alphaVal = result.alphaMetrics.valPrice,
+                                forecastTargets = result.forecastTargets,
                                 chartPoints = result.chartPoints,
                                 executiveBrief = result.executiveBrief,
                                 decision = result.decision,
                                 screenerSignals = result.screenerSignals,
                                 strategySignals = result.strategySignals,
                                 painPathPrior = result.painPathPrior,
-                                modelState = currentModel.copy()
+                                modelState = currentModel.copy(),
                             )
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        e.printStackTrace()
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
+            }
         }
     }
 
@@ -1034,7 +1110,7 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                     isLTFReady = false,
                     isMTFReady = false,
                     isHTFReady = false,
-                    snackbarMessage = "Prediction ledger cleared"
+                    snackbarMessage = "Prediction ledger cleared",
                 )
             }
         }
@@ -1059,7 +1135,7 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 shareCsvFile(
                     fileName = "AlphaPulse_Audit_${System.currentTimeMillis()}.csv",
                     content = csvContent,
-                    chooserTitle = "Export AlphaPulse Audit CSV"
+                    chooserTitle = "Export AlphaPulse Audit CSV",
                 )
             } catch (e: Exception) {
                 _uiState.update { it.copy(snackbarMessage = "Export ready in local storage") }
@@ -1074,35 +1150,40 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 val file = File(context.cacheDir, "AlphaPulse_Filtered_Universe.csv")
                 // v1.1.3: the export respects both switches (SHOW ALL and <= $10 Only).
                 val rows = getFilteredCoins()
-                file.writeText(buildString {
-                    appendLine("symbol,lastPrice,calmarRatio,sharpeRatio,volume")
-                    rows.forEach { coin ->
-                        appendLine(
-                            listOf(
-                                coin.symbol,
-                                coin.lastPrice,
-                                coin.calmarRatio,
-                                coin.sharpeRatio,
-                                coin.volume
-                            ).joinToString(",")
-                        )
-                    }
-                })
+                file.writeText(
+                    buildString {
+                        appendLine("symbol,lastPrice,calmarRatio,sharpeRatio,volume")
+                        rows.forEach { coin ->
+                            appendLine(
+                                listOf(
+                                    coin.symbol,
+                                    coin.lastPrice,
+                                    coin.calmarRatio,
+                                    coin.sharpeRatio,
+                                    coin.volume,
+                                ).joinToString(","),
+                            )
+                        }
+                    },
+                )
                 if (file.exists()) {
-                    val uri = FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        file
-                    )
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/csv"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    val chooser = Intent.createChooser(intent, "Export 4-Tab Universe Audit CSV").apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
+                    val uri =
+                        FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file,
+                        )
+                    val intent =
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/csv"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    val chooser =
+                        Intent.createChooser(intent, "Export 4-Tab Universe Audit CSV").apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
                     context.startActivity(chooser)
                 } else {
                     _uiState.update { it.copy(snackbarMessage = "Universe CSV will be ready after next scan") }
@@ -1121,9 +1202,12 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 val allEntries: List<PatternLedgerEntry> = _uiState.value.patternLedger
                 val selectedSymbol = _uiState.value.selectedSymbol
                 val baseAsset = selectedSymbol.removeSuffix("USDT")
-                val filteredEntries = if (baseAsset.isNotBlank()) {
-                    allEntries.filter { it.asset.equals(baseAsset, ignoreCase = true) }
-                } else allEntries
+                val filteredEntries =
+                    if (baseAsset.isNotBlank()) {
+                        allEntries.filter { it.asset.equals(baseAsset, ignoreCase = true) }
+                    } else {
+                        allEntries
+                    }
 
                 // Build CSV content: timestamp, symbol, horizon, predictedPattern, realizedPattern, fitLoss, inCone
                 val sb = StringBuilder()
@@ -1144,7 +1228,7 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 shareCsvFile(
                     fileName = "AlphaPulse_Pattern_Ledger_${System.currentTimeMillis()}.csv",
                     content = csvContent,
-                    chooserTitle = "Export Pattern Ledger CSV"
+                    chooserTitle = "Export Pattern Ledger CSV",
                 )
             } catch (e: Exception) {
                 _uiState.update { it.copy(snackbarMessage = "Export ready in local storage") }
@@ -1162,28 +1246,30 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             try {
                 val rows = _uiState.value.decisionLedger
-                val sb = StringBuilder(
-                    "issued_at,symbol,horizon,state,confidence,source,reason,result,realized\n"
-                )
+                val sb =
+                    StringBuilder(
+                        "issued_at,symbol,horizon,state,confidence,source,reason,result,realized\n",
+                    )
                 for (row in rows) {
                     val record = row.record
-                    val result = when (row.hit) {
-                        true -> "HIT"
-                        false -> "MISS"
-                        null -> "PENDING"
-                    }
+                    val result =
+                        when (row.hit) {
+                            true -> "HIT"
+                            false -> "MISS"
+                            null -> "PENDING"
+                        }
                     val realized = row.realizedPrice?.let { String.format(Locale.US, "%.5f", it) } ?: ""
                     sb.append(
                         "${record.issuedTimestamp},${record.symbol},${record.referenceHorizon}," +
                             "${record.state},${String.format(Locale.US, "%.4f", record.confidence)}," +
-                            "${record.source},\"${record.reason.replace("\"", "'")}\",$result,$realized\n"
+                            "${record.source},\"${record.reason.replace("\"", "'")}\",$result,$realized\n",
                     )
                 }
 
                 shareCsvFile(
                     fileName = "AlphaPulse_Trade_Decisions_${System.currentTimeMillis()}.csv",
                     content = sb.toString(),
-                    chooserTitle = "Export Trade Decisions CSV"
+                    chooserTitle = "Export Trade Decisions CSV",
                 )
             } catch (e: Exception) {
                 _uiState.update { it.copy(snackbarMessage = "Export ready in local storage") }
@@ -1191,28 +1277,34 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-
-    private fun shareCsvFile(fileName: String, content: String, chooserTitle: String) {
+    private fun shareCsvFile(
+        fileName: String,
+        content: String,
+        chooserTitle: String,
+    ) {
         val context = getApplication<Application>().applicationContext
         val file = File(context.cacheDir, fileName)
         file.writeText(content)
 
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
+        val uri =
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
 
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/csv"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        val intent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
 
-        val chooser = Intent.createChooser(intent, chooserTitle).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        val chooser =
+            Intent.createChooser(intent, chooserTitle).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         context.startActivity(chooser)
     }
 
@@ -1220,11 +1312,13 @@ class AlphaPulseViewModel(application: Application) : AndroidViewModel(applicati
         super.onCleared()
         evaluationJob?.cancel()
         assetCycleJob?.cancel()
+        chronosDownloadJob?.cancel()
         // C-77: the worker is this view model's body; a cleared screen must not leave
         // the service ticking it.
         BackgroundEvaluationEngine.unregister()
         repository.wsManager.stopStreaming()
     }
+
     /**
      * Stream a mountable TSFM artefact and mount it into the live ensemble.
      * Progress is published through [ModelDownloadStore.states].

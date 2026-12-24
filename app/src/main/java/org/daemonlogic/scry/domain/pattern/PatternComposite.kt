@@ -30,7 +30,6 @@ import kotlin.math.round
  * Spec Ref: Directive §4, C-25, C-72, C-73
  */
 object PatternComposite {
-
     /** Agreement maps onto [AGREEMENT_FLOOR, 1]: total disagreement halves the model term. */
     const val AGREEMENT_FLOOR = 0.50
 
@@ -75,7 +74,7 @@ object PatternComposite {
         val realizedTerm: Double,
         val mlTerm: Double,
         val confidence: Double,
-        val refusal: String?
+        val refusal: String?,
     ) {
         val issued: Boolean get() = refusal == null
     }
@@ -94,28 +93,31 @@ object PatternComposite {
         totalSlots: Int,
         aligned: Boolean?,
         forecast: PatternForecastEvidence,
-        barMs: Long
+        barMs: Long,
     ): Result {
         val total = totalSlots.coerceAtLeast(1)
         val completed = completedSlots.coerceIn(0, total)
         val realizedShare = completed.toDouble() / total
         val mlShare = 1.0 - realizedShare
 
-        val geometry = fit.coerceIn(0.0, 1.0) + when (aligned) {
-            true -> PatternForecastEvidence.AGREEMENT_BONUS
-            false -> -PatternForecastEvidence.CONTRADICTION_PENALTY
-            null -> 0.0
-        }
+        val geometry =
+            fit.coerceIn(0.0, 1.0) +
+                when (aligned) {
+                    true -> PatternForecastEvidence.AGREEMENT_BONUS
+                    false -> -PatternForecastEvidence.CONTRADICTION_PENALTY
+                    null -> 0.0
+                }
         val realizedTerm = geometry * realizedShare
 
         val mlProbability = forecast.mlProbability?.coerceIn(0.0, 1.0)
-        val mlTerm = if (mlProbability == null) {
-            0.0
-        } else {
-            mlProbability * mlShare * agreementDamp(forecast.agreement) *
-                staleDamp(forecast.stalenessMs, barMs) * healthDamp(forecast.weightHealth) *
-                latencyDamp(forecast.latencyMs)
-        }
+        val mlTerm =
+            if (mlProbability == null) {
+                0.0
+            } else {
+                mlProbability * mlShare * agreementDamp(forecast.agreement) *
+                    staleDamp(forecast.stalenessMs, barMs) * healthDamp(forecast.weightHealth) *
+                    latencyDamp(forecast.latencyMs)
+            }
 
         val composite = realizedTerm + mlTerm
         val rounded = round(min(CEILING, composite) * 100.0) / 100.0
@@ -132,7 +134,7 @@ object PatternComposite {
             realizedTerm = realizedTerm,
             mlTerm = mlTerm,
             confidence = rounded,
-            refusal = refusal
+            refusal = refusal,
         )
     }
 
@@ -141,7 +143,10 @@ object PatternComposite {
         return AGREEMENT_FLOOR + (1.0 - AGREEMENT_FLOOR) * agreement.coerceIn(0.0, 1.0)
     }
 
-    private fun staleDamp(stalenessMs: Long?, barMs: Long): Double {
+    private fun staleDamp(
+        stalenessMs: Long?,
+        barMs: Long,
+    ): Double {
         if (stalenessMs == null || barMs <= 0L || stalenessMs <= barMs) return 1.0
         val extraBars = stalenessMs.toDouble() / barMs - 1.0
         return (1.0 - STALE_STEP * extraBars).coerceAtLeast(STALE_FLOOR)

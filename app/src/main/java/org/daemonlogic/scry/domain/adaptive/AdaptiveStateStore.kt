@@ -15,7 +15,7 @@ data class AdaptiveStateSnapshot(
     val mode: String,
     val regimeMeans: DoubleArray,
     val regimeVariances: DoubleArray,
-    val meta: MetaLabelerSnapshot
+    val meta: MetaLabelerSnapshot,
 )
 
 /**
@@ -27,35 +27,35 @@ data class AdaptiveStateSnapshot(
  * (staging file then rename) so a killed process cannot leave a half state.
  */
 object AdaptiveStateStore {
-
     const val FILE_NAME: String = "alpha_adaptive_state.txt"
 
     fun save(
         file: File,
         modelState: ModelState,
         regime: MarketRegimeEngine,
-        metaLabeler: DecisionMetaLabeler
+        metaLabeler: DecisionMetaLabeler,
     ) {
         val snapshot = metaLabeler.exportSnapshot()
-        val payload = buildString {
-            appendLine("version=1")
-            appendLine("weightK=${num(modelState.weightK)}")
-            appendLine("weightP=${num(modelState.weightP)}")
-            appendLine("weightAlpha=${num(modelState.weightAlpha)}")
-            appendLine("weight4=${num(modelState.weight4)}")
-            appendLine("weight5=${num(modelState.weight5)}")
-            appendLine("weight6=${num(modelState.weight6)}")
-            appendLine("mode=${modelState.mode}")
-            appendLine("regimeMeans=${join(regime.exportMeans())}")
-            appendLine("regimeVariances=${join(regime.exportVariances())}")
-            appendLine("metaWeights=${join(snapshot.weights)}")
-            appendLine("metaBias=${num(snapshot.bias)}")
-            appendLine("metaMeans=${join(snapshot.means)}")
-            appendLine("metaM2=${join(snapshot.m2)}")
-            appendLine("metaCounts=${snapshot.featureCounts.joinToString(",")}")
-            appendLine("metaSamples=${snapshot.sampleCount}")
-            appendLine("metaDrift=${snapshot.driftEvents}")
-        }
+        val payload =
+            buildString {
+                appendLine("version=1")
+                appendLine("weightK=${num(modelState.weightK)}")
+                appendLine("weightP=${num(modelState.weightP)}")
+                appendLine("weightAlpha=${num(modelState.weightAlpha)}")
+                appendLine("weight4=${num(modelState.weight4)}")
+                appendLine("weight5=${num(modelState.weight5)}")
+                appendLine("weight6=${num(modelState.weight6)}")
+                appendLine("mode=${modelState.mode}")
+                appendLine("regimeMeans=${join(regime.exportMeans())}")
+                appendLine("regimeVariances=${join(regime.exportVariances())}")
+                appendLine("metaWeights=${join(snapshot.weights)}")
+                appendLine("metaBias=${num(snapshot.bias)}")
+                appendLine("metaMeans=${join(snapshot.means)}")
+                appendLine("metaM2=${join(snapshot.m2)}")
+                appendLine("metaCounts=${snapshot.featureCounts.joinToString(",")}")
+                appendLine("metaSamples=${snapshot.sampleCount}")
+                appendLine("metaDrift=${snapshot.driftEvents}")
+            }
         val parent = file.parentFile
         if (parent != null && !parent.exists()) parent.mkdirs()
         val staging = File(file.parentFile, "${file.name}.part")
@@ -66,15 +66,19 @@ object AdaptiveStateStore {
 
     fun load(file: File): AdaptiveStateSnapshot? {
         if (!file.isFile) return null
-        val values = runCatching {
-            file.readLines()
-                .mapNotNull { line ->
-                    val separator = line.indexOf('=')
-                    if (separator <= 0) null
-                    else line.substring(0, separator).trim() to line.substring(separator + 1).trim()
-                }
-                .toMap()
-        }.getOrNull() ?: return null
+        val values =
+            runCatching {
+                file
+                    .readLines()
+                    .mapNotNull { line ->
+                        val separator = line.indexOf('=')
+                        if (separator <= 0) {
+                            null
+                        } else {
+                            line.substring(0, separator).trim() to line.substring(separator + 1).trim()
+                        }
+                    }.toMap()
+            }.getOrNull() ?: return null
         if (values["version"] != "1") return null
 
         val regimeMeans = doubles(values["regimeMeans"])
@@ -82,10 +86,11 @@ object AdaptiveStateStore {
         val metaWeights = doubles(values["metaWeights"])
         val metaMeans = doubles(values["metaMeans"])
         val metaM2 = doubles(values["metaM2"])
-        val metaCounts = (values["metaCounts"] ?: "")
-            .split(',')
-            .mapNotNull { it.trim().toLongOrNull() }
-            .toLongArray()
+        val metaCounts =
+            (values["metaCounts"] ?: "")
+                .split(',')
+                .mapNotNull { it.trim().toLongOrNull() }
+                .toLongArray()
 
         return AdaptiveStateSnapshot(
             weightK = values["weightK"]?.toDoubleOrNull() ?: return null,
@@ -97,15 +102,16 @@ object AdaptiveStateStore {
             mode = values["mode"] ?: "Baseline Init",
             regimeMeans = regimeMeans,
             regimeVariances = regimeVariances,
-            meta = MetaLabelerSnapshot(
-                weights = metaWeights,
-                bias = values["metaBias"]?.toDoubleOrNull() ?: 0.0,
-                means = metaMeans,
-                m2 = metaM2,
-                featureCounts = metaCounts,
-                sampleCount = values["metaSamples"]?.toLongOrNull() ?: 0L,
-                driftEvents = values["metaDrift"]?.toIntOrNull() ?: 0
-            )
+            meta =
+                MetaLabelerSnapshot(
+                    weights = metaWeights,
+                    bias = values["metaBias"]?.toDoubleOrNull() ?: 0.0,
+                    means = metaMeans,
+                    m2 = metaM2,
+                    featureCounts = metaCounts,
+                    sampleCount = values["metaSamples"]?.toLongOrNull() ?: 0L,
+                    driftEvents = values["metaDrift"]?.toIntOrNull() ?: 0,
+                ),
         )
     }
 
@@ -114,7 +120,7 @@ object AdaptiveStateStore {
         file: File,
         modelState: ModelState,
         regime: MarketRegimeEngine,
-        metaLabeler: DecisionMetaLabeler
+        metaLabeler: DecisionMetaLabeler,
     ): Boolean {
         val snapshot = load(file) ?: return false
         modelState.weightK = snapshot.weightK
@@ -133,6 +139,5 @@ object AdaptiveStateStore {
 
     private fun join(values: DoubleArray): String = values.joinToString(",") { num(it) }
 
-    private fun doubles(raw: String?): DoubleArray =
-        (raw ?: "").split(',').mapNotNull { it.trim().toDoubleOrNull() }.toDoubleArray()
+    private fun doubles(raw: String?): DoubleArray = (raw ?: "").split(',').mapNotNull { it.trim().toDoubleOrNull() }.toDoubleArray()
 }

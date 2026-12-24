@@ -37,7 +37,7 @@ data class DailyFilterSnapshot(
     val openPrice: Double,
     val closePrice: Double,
     val highPrice: Double,
-    val lowPrice: Double
+    val lowPrice: Double,
 ) {
     /**
      * How many times the open interest turned over today; above 1.0 is new money.
@@ -67,7 +67,7 @@ data class ScreeningLegs(
     val volume: Boolean,
     val taker: Boolean,
     val velocity: Boolean,
-    val displacement: Boolean
+    val displacement: Boolean,
 ) {
     /** Every leg held: this session passes the gate. */
     val all: Boolean get() = volume && taker && velocity && displacement
@@ -79,12 +79,13 @@ data class ScreeningLegs(
      * Legs are ordered as the gate applies them: 0 volume, 1 taker, 2 velocity,
      * 3 displacement.
      */
-    fun survivedThrough(index: Int): Boolean = when (index) {
-        0 -> volume
-        1 -> volume && taker
-        2 -> volume && taker && velocity
-        else -> all
-    }
+    fun survivedThrough(index: Int): Boolean =
+        when (index) {
+            0 -> volume
+            1 -> volume && taker
+            2 -> volume && taker && velocity
+            else -> all
+        }
 }
 
 /**
@@ -109,7 +110,7 @@ data class UniverseFunnel(
     val admittedToday: Int = 0,
     val admittedByPersistence: Int = 0,
     /** Pairs whose open interest neither Binance nor CoinGlass could price. */
-    val openInterestUnread: Int = 0
+    val openInterestUnread: Int = 0,
 ) {
     /** Coins this run admitted, whether on today's candle or on its history. */
     val admitted: Int get() = admittedToday + admittedByPersistence
@@ -123,7 +124,7 @@ data class UniverseFunnel(
     fun summary(): String =
         "${pairsRead}p → ${volumeLeg}v → ${takerLeg}t → ${velocityLeg}oi → " +
             "${displacementLeg}d → $admitted" +
-            (if (openInterestUnread > 0) " (${openInterestUnread} OI unread)" else "")
+            (if (openInterestUnread > 0) " ($openInterestUnread OI unread)" else "")
 }
 
 /** What the four-filter gate decided for one coin, today and over its history. */
@@ -135,11 +136,10 @@ data class UniverseFilterAssessment(
     /** The §65 verdict: today passed, or the persistence window did. */
     val verified: Boolean,
     /** True when the coin qualified through history because today did not. */
-    val verifiedByPersistence: Boolean
+    val verifiedByPersistence: Boolean,
 )
 
 object ScreenedUniverseFilter {
-
     /** The absolute floor below which a ladder cannot be staged unnoticed. */
     const val MIN_DAILY_QUOTE_VOLUME_USDT = 5_000_000.0
 
@@ -166,12 +166,13 @@ object ScreenedUniverseFilter {
     const val PERSISTENCE_WINDOW_DAYS = 10
 
     /** Each of the four legs of one session, in the order the funnel counts them. */
-    fun legs(day: DailyFilterSnapshot): ScreeningLegs = ScreeningLegs(
-        volume = day.quoteVolume24hUsdt >= MIN_DAILY_QUOTE_VOLUME_USDT,
-        taker = day.takerBuyRatio >= MIN_TAKER_BUY_RATIO,
-        velocity = day.volumeToOiVelocity > MIN_VOLUME_TO_OI_VELOCITY,
-        displacement = day.convictionDisplacement >= MIN_CONVICTION_DISPLACEMENT
-    )
+    fun legs(day: DailyFilterSnapshot): ScreeningLegs =
+        ScreeningLegs(
+            volume = day.quoteVolume24hUsdt >= MIN_DAILY_QUOTE_VOLUME_USDT,
+            taker = day.takerBuyRatio >= MIN_TAKER_BUY_RATIO,
+            velocity = day.volumeToOiVelocity > MIN_VOLUME_TO_OI_VELOCITY,
+            displacement = day.convictionDisplacement >= MIN_CONVICTION_DISPLACEMENT,
+        )
 
     /** True when every leg of one session clears its threshold. */
     fun dayPasses(day: DailyFilterSnapshot): Boolean = legs(day).all
@@ -196,12 +197,13 @@ object ScreenedUniverseFilter {
      */
     fun todayFromKline(
         kline: DailyFilterSnapshot,
-        rollingQuoteVolume24h: Double
-    ): DailyFilterSnapshot = if (rollingQuoteVolume24h > 0.0) {
-        kline.copy(quoteVolume24hUsdt = rollingQuoteVolume24h)
-    } else {
-        kline
-    }
+        rollingQuoteVolume24h: Double,
+    ): DailyFilterSnapshot =
+        if (rollingQuoteVolume24h > 0.0) {
+            kline.copy(quoteVolume24hUsdt = rollingQuoteVolume24h)
+        } else {
+            kline
+        }
 
     /**
      * Applies §65 to today's candle and the sessions before it.
@@ -214,21 +216,22 @@ object ScreenedUniverseFilter {
     fun assess(
         today: DailyFilterSnapshot,
         last10Days: List<DailyFilterSnapshot>,
-        requireStrict8Of10PersistenceWhenTodayFails: Boolean = true
+        requireStrict8Of10PersistenceWhenTodayFails: Boolean = true,
     ): UniverseFilterAssessment {
         val todayPasses = dayPasses(today)
         val historicalPassDays = last10Days.count { dayPasses(it) }
-        val requiredDays = if (requireStrict8Of10PersistenceWhenTodayFails) {
-            PERSISTENCE_DAYS_REQUIRED
-        } else {
-            1
-        }
+        val requiredDays =
+            if (requireStrict8Of10PersistenceWhenTodayFails) {
+                PERSISTENCE_DAYS_REQUIRED
+            } else {
+                1
+            }
         val verifiedByPersistence = !todayPasses && historicalPassDays >= requiredDays
         return UniverseFilterAssessment(
             todayPasses = todayPasses,
             historicalPassDays = historicalPassDays,
             verified = todayPasses || verifiedByPersistence,
-            verifiedByPersistence = verifiedByPersistence
+            verifiedByPersistence = verifiedByPersistence,
         )
     }
 }

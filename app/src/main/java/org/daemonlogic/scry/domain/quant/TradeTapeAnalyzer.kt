@@ -29,7 +29,7 @@ data class TapePrint(
     val timestampMs: Long,
     val price: Double,
     val quantity: Double,
-    val buyerMaker: Boolean
+    val buyerMaker: Boolean,
 ) {
     /** Dollar value of the print. */
     val notional: Double
@@ -68,7 +68,7 @@ data class TapeMetrics(
     val largePrintCount: Int,
     val largestPrintNotional: Double,
     val sweepCount: Int,
-    val averagePrintNotional: Double
+    val averagePrintNotional: Double,
 ) {
     /** Total dollars traded in the window. */
     val totalNotional: Double
@@ -88,7 +88,6 @@ data class TapeMetrics(
 }
 
 object TradeTapeAnalyzer {
-
     /** Prints at or above this notional count as "large" unless the caller overrides it. */
     const val DEFAULT_LARGE_PRINT_NOTIONAL: Double = 100_000.0
 
@@ -116,12 +115,13 @@ object TradeTapeAnalyzer {
         prints: List<TapePrint>,
         nowMs: Long,
         windowMs: Long = DEFAULT_WINDOW_MS,
-        largePrintNotional: Double = DEFAULT_LARGE_PRINT_NOTIONAL
+        largePrintNotional: Double = DEFAULT_LARGE_PRINT_NOTIONAL,
     ): TapeMetrics {
         val windowStart = nowMs - windowMs
-        val inWindow = prints
-            .filter { it.timestampMs in windowStart..nowMs }
-            .sortedBy { it.timestampMs }
+        val inWindow =
+            prints
+                .filter { it.timestampMs in windowStart..nowMs }
+                .sortedBy { it.timestampMs }
 
         if (inWindow.isEmpty()) {
             // An empty tape is reported as zero volume, never as a divide-by-zero.
@@ -134,7 +134,7 @@ object TradeTapeAnalyzer {
                 largePrintCount = 0,
                 largestPrintNotional = 0.0,
                 sweepCount = 0,
-                averagePrintNotional = 0.0
+                averagePrintNotional = 0.0,
             )
         }
 
@@ -152,7 +152,7 @@ object TradeTapeAnalyzer {
             largePrintCount = inWindow.count { it.notional >= largePrintNotional },
             largestPrintNotional = inWindow.maxOf { it.notional },
             sweepCount = countSweeps(inWindow),
-            averagePrintNotional = total / inWindow.size
+            averagePrintNotional = total / inWindow.size,
         )
     }
 
@@ -198,11 +198,12 @@ object TradeTapeAnalyzer {
             return "Tape ${metrics.windowMs / 1000}s: no prints in the window."
         }
 
-        val side = when {
-            metrics.isBuyDominant -> "buyers aggressive"
-            metrics.isSellDominant -> "sellers aggressive"
-            else -> "balanced two-way flow"
-        }
+        val side =
+            when {
+                metrics.isBuyDominant -> "buyers aggressive"
+                metrics.isSellDominant -> "sellers aggressive"
+                else -> "balanced two-way flow"
+            }
         val bought = formatUsd(metrics.buyNotional)
         val sold = formatUsd(metrics.sellNotional)
         return "Tape ${metrics.windowMs / 1000}s: $side " +
@@ -211,9 +212,10 @@ object TradeTapeAnalyzer {
     }
 
     /** Compact dollar label: 1_234_567 -> "$1.23M". */
-    private fun formatUsd(value: Double): String = when {
-        value >= 1_000_000.0 -> "$${"%.2f".format(value / 1_000_000.0)}M"
-        value >= 1_000.0 -> "$${"%.1f".format(value / 1_000.0)}K"
-        else -> "$${"%.0f".format(value)}"
-    }
+    private fun formatUsd(value: Double): String =
+        when {
+            value >= 1_000_000.0 -> "$${"%.2f".format(value / 1_000_000.0)}M"
+            value >= 1_000.0 -> "$${"%.1f".format(value / 1_000.0)}K"
+            else -> "$${"%.0f".format(value)}"
+        }
 }

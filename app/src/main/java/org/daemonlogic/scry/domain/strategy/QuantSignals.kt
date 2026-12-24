@@ -3,7 +3,7 @@ package org.daemonlogic.scry.domain.strategy
 import kotlin.math.max
 import kotlin.math.sqrt
 
-/**
+/*
  * Shared vocabulary for the §3 auxiliary confluence screeners and quantitative models.
  *
  * Why this exists
@@ -32,7 +32,7 @@ data class StrategyCandle(
     val high: Double,
     val low: Double,
     val close: Double,
-    val volume: Double = 0.0
+    val volume: Double = 0.0,
 )
 
 /** A technical screener verdict (part of §3's "Technical Screeners" list). */
@@ -42,7 +42,7 @@ data class ScreenerSignal(
     val name: String,
     val direction: SignalDirection,
     /** The measured values behind the verdict, for the audit trail. */
-    val detail: String
+    val detail: String,
 )
 
 /**
@@ -68,7 +68,7 @@ data class StrategySignal(
     /** §3 zone metadata: distance from last price to the zone centre, in ATR units. */
     val distanceAtr: Double? = null,
     /** §3 zone metadata: how many times the shelf has already been tested. */
-    val zoneTouches: Int = 0
+    val zoneTouches: Int = 0,
 ) {
     val isActive: Boolean get() = direction != SignalDirection.NEUTRAL
 }
@@ -80,15 +80,20 @@ data class StrategySignal(
  * package so it can be scored without Android, Room or the network.
  */
 internal object SignalMath {
-
     /** Simple moving average of the newest [period] values, or NaN when too short. */
-    fun sma(values: List<Double>, period: Int): Double {
+    fun sma(
+        values: List<Double>,
+        period: Int,
+    ): Double {
         if (period <= 0 || values.size < period) return Double.NaN
         return values.takeLast(period).average()
     }
 
     /** Exponential moving average series, seeded with the first value. */
-    fun emaSeries(values: List<Double>, period: Int): List<Double> {
+    fun emaSeries(
+        values: List<Double>,
+        period: Int,
+    ): List<Double> {
         if (values.isEmpty() || period <= 0) return emptyList()
         val k = 2.0 / (period + 1)
         val out = ArrayList<Double>(values.size)
@@ -101,11 +106,16 @@ internal object SignalMath {
     }
 
     /** Latest exponential moving average, or NaN when the series is empty. */
-    fun ema(values: List<Double>, period: Int): Double =
-        emaSeries(values, period).lastOrNull() ?: Double.NaN
+    fun ema(
+        values: List<Double>,
+        period: Int,
+    ): Double = emaSeries(values, period).lastOrNull() ?: Double.NaN
 
     /** Wilder's RSI, or NaN when there is not enough history. */
-    fun rsi(values: List<Double>, period: Int): Double {
+    fun rsi(
+        values: List<Double>,
+        period: Int,
+    ): Double {
         if (period <= 0 || values.size <= period) return Double.NaN
         var gain = 0.0
         var loss = 0.0
@@ -133,7 +143,10 @@ internal object SignalMath {
     }
 
     /** Average true range over the newest [period] bars, or NaN when too short. */
-    fun atr(series: List<StrategyCandle>, period: Int): Double {
+    fun atr(
+        series: List<StrategyCandle>,
+        period: Int,
+    ): Double {
         if (period <= 0 || series.size < period + 1) return Double.NaN
         val ranges = ArrayList<Double>(series.size)
         for (index in 1 until series.size) {
@@ -155,15 +168,22 @@ internal object SignalMath {
     }
 
     /** True when [series] is shorter than [required]. */
-    fun tooShort(series: List<StrategyCandle>, required: Int): Boolean = series.size < required
+    fun tooShort(
+        series: List<StrategyCandle>,
+        required: Int,
+    ): Boolean = series.size < required
 
     /** Lowest low of [window] ignoring the final bar. */
-    fun priorLow(series: List<StrategyCandle>, lookback: Int): Double =
-        series.dropLast(1).takeLast(lookback).minOfOrNull { it.low } ?: Double.NaN
+    fun priorLow(
+        series: List<StrategyCandle>,
+        lookback: Int,
+    ): Double = series.dropLast(1).takeLast(lookback).minOfOrNull { it.low } ?: Double.NaN
 
     /** Highest high of [window] ignoring the final bar. */
-    fun priorHigh(series: List<StrategyCandle>, lookback: Int): Double =
-        series.dropLast(1).takeLast(lookback).maxOfOrNull { it.high } ?: Double.NaN
+    fun priorHigh(
+        series: List<StrategyCandle>,
+        lookback: Int,
+    ): Double = series.dropLast(1).takeLast(lookback).maxOfOrNull { it.high } ?: Double.NaN
 
     /** Round to a sane number of decimals for the audit text. */
     fun text(value: Double): String = if (value.isNaN()) "n/a" else String.format(java.util.Locale.US, "%.4f", value)

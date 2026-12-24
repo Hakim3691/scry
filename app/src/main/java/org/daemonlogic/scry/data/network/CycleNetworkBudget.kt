@@ -25,7 +25,6 @@ import org.daemonlogic.scry.domain.pattern.PatternHorizon
  * Spec Ref: §24 Persistent Background Engine, §33 Venue Health, C-30/C-31
  */
 object CycleNetworkBudget {
-
     /** The §24 evaluation loop's period (`AlphaPulseViewModel.startAssetCycle`). */
     const val CYCLE_INTERVAL_MS = 10_000L
 
@@ -104,14 +103,16 @@ object CycleNetworkBudget {
 
     /** REST payload estimate for one hour, given how many REST depth books were needed. */
     fun estimateBytesPerHour(depthRequests: Int): Long {
-        val requests = tickerPerHour + depthRequests + heatmapPerHour + klinesPerHour +
-            strategySeriesPerHour + patternKlinesPerHour
-        val payload = tickerPerHour * TICKER_BYTES +
-            depthRequests * DEPTH_BYTES +
-            heatmapPerHour * HEATMAP_BYTES +
-            klinesPerHour * KLINES_1M_BYTES +
-            strategySeriesPerHour * STRATEGY_KLINES_BYTES +
-            patternKlinesPerHour * PATTERN_KLINES_BYTES
+        val requests =
+            tickerPerHour + depthRequests + heatmapPerHour + klinesPerHour +
+                strategySeriesPerHour + patternKlinesPerHour
+        val payload =
+            tickerPerHour * TICKER_BYTES +
+                depthRequests * DEPTH_BYTES +
+                heatmapPerHour * HEATMAP_BYTES +
+                klinesPerHour * KLINES_1M_BYTES +
+                strategySeriesPerHour * STRATEGY_KLINES_BYTES +
+                patternKlinesPerHour * PATTERN_KLINES_BYTES
         return payload + requests * HTTP_OVERHEAD_BYTES
     }
 

@@ -1,9 +1,9 @@
 package org.daemonlogic.scry.domain.decision
 
-import org.daemonlogic.scry.data.model.ModelArtifacts
-import org.daemonlogic.scry.data.model.ModelDownloadStore
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
+import org.daemonlogic.scry.data.model.ModelArtifacts
+import org.daemonlogic.scry.data.model.ModelDownloadStore
 
 /**
  * Needle3DecisionRouter - §29 decision routing, executed on device by Needle 3 (§30).
@@ -49,9 +49,8 @@ class Needle3DecisionRouter(
     private val weightsPathProvider: () -> String? = { null },
     private val fallback: DecisionRouter = DeterministicDecisionRouter(),
     private val confidenceThreshold: Double = DEFAULT_CONFIDENCE_THRESHOLD,
-    private val maxNewTokens: Int = Needle3Engine.DEFAULT_ROUTING_MAX_NEW_TOKENS
+    private val maxNewTokens: Int = Needle3Engine.DEFAULT_ROUTING_MAX_NEW_TOKENS,
 ) : DecisionRouter {
-
     override var lastReason: String = "AI Decision Engine router: not called yet"
         private set
 
@@ -75,32 +74,37 @@ class Needle3DecisionRouter(
         if (weightsPath.isNullOrBlank()) {
             return fallbackTo(
                 inputs,
-                "AI Decision Engine has no mounted checkpoint, so the decision stays deterministic."
+                "AI Decision Engine has no mounted checkpoint, so the decision stays deterministic.",
             )
         }
 
-        val answer = when (val result = engine.routeDecision(
-            prompt = promptFor(inputs),
-            toolsJson = ROUTING_TOOLS_JSON,
-            weightsPath = weightsPath,
-            maxNewTokens = maxNewTokens
-        )) {
-            is Needle3Result.Generated -> result
-            // The typed status carries the engine's own words, so the reason says
-            // what actually failed instead of only that the engine is mounted.
-            is Needle3Result.Unavailable -> return fallbackTo(
-                inputs,
-                "AI Decision Engine could not run (${describe(result.status)}), " +
-                    "so the decision stays deterministic."
-            )
-        }
+        val answer =
+            when (
+                val result =
+                    engine.routeDecision(
+                        prompt = promptFor(inputs),
+                        toolsJson = ROUTING_TOOLS_JSON,
+                        weightsPath = weightsPath,
+                        maxNewTokens = maxNewTokens,
+                    )
+            ) {
+                is Needle3Result.Generated -> result
+                // The typed status carries the engine's own words, so the reason says
+                // what actually failed instead of only that the engine is mounted.
+                is Needle3Result.Unavailable -> return fallbackTo(
+                    inputs,
+                    "AI Decision Engine could not run (${describe(result.status)}), " +
+                        "so the decision stays deterministic.",
+                )
+            }
 
-        val turn = NeedleRouteTurn.parse(answer.rawJson)
-            ?: return fallbackTo(
-                inputs,
-                "AI Decision Engine answered with text that is not the promised routing JSON, " +
-                    "so the route was refused."
-            )
+        val turn =
+            NeedleRouteTurn.parse(answer.rawJson)
+                ?: return fallbackTo(
+                    inputs,
+                    "AI Decision Engine answered with text that is not the promised routing JSON, " +
+                        "so the route was refused.",
+                )
 
         // An argument the engine could not ground is a hallucination signal; a
         // route built on it must never reach execution.
@@ -108,7 +112,7 @@ class Needle3DecisionRouter(
             return fallbackTo(
                 inputs,
                 "AI Decision Engine could not ground ${turn.ungroundedFields.joinToString()}, " +
-                    "so the route was refused."
+                    "so the route was refused.",
             )
         }
 
@@ -117,7 +121,7 @@ class Needle3DecisionRouter(
             val withheld = turn.suppressedCalls.joinToString().ifBlank { "no tool" }
             return fallbackTo(
                 inputs,
-                "AI Decision Engine withheld its route ($withheld), so the decision stays deterministic."
+                "AI Decision Engine withheld its route ($withheld), so the decision stays deterministic.",
             )
         }
 
@@ -126,17 +130,18 @@ class Needle3DecisionRouter(
                 inputs,
                 "AI Decision Engine returned ${turn.functionCalls.size} routes " +
                     "(${turn.functionCalls.joinToString()}); a decision must be exactly one, " +
-                    "so the deterministic rules answer."
+                    "so the deterministic rules answer.",
             )
         }
 
         val toolName = turn.functionCalls.single()
-        val state = ROUTE_TO_STATE[toolName]
-            ?: return fallbackTo(
-                inputs,
-                "AI Decision Engine chose '$toolName', which is not one of the six decision tools, " +
-                    "so the route was refused."
-            )
+        val state =
+            ROUTE_TO_STATE[toolName]
+                ?: return fallbackTo(
+                    inputs,
+                    "AI Decision Engine chose '$toolName', which is not one of the six decision tools, " +
+                        "so the route was refused.",
+                )
 
         val confidence = turn.confidence
         if (confidence != null && confidence < confidenceThreshold) {
@@ -145,7 +150,7 @@ class Needle3DecisionRouter(
                 "AI Decision Engine chose '$toolName' at confidence " +
                     "${"%.2f".format(confidence)}, below the " +
                     "${"%.2f".format(confidenceThreshold)} act threshold, so the " +
-                    "deterministic rules answer."
+                    "deterministic rules answer.",
             )
         }
 
@@ -154,35 +159,40 @@ class Needle3DecisionRouter(
         // pretending a calibrated number exists.
         decisionConfidence = (confidence ?: UNSCORED_CONFIDENCE).coerceIn(0.0, 1.0)
         decisionSource = DecisionSource.AI_DECISION_ENGINE
-        lastReason = buildString {
-            append("AI Decision Engine: ")
-            append(toolName)
-            append(
-                if (confidence == null) {
-                    " (the engine reported no calibrated confidence)"
-                } else {
-                    " (confidence ${"%.0f".format(confidence * 100)}%)"
+        lastReason =
+            buildString {
+                append("AI Decision Engine: ")
+                append(toolName)
+                append(
+                    if (confidence == null) {
+                        " (the engine reported no calibrated confidence)"
+                    } else {
+                        " (confidence ${"%.0f".format(confidence * 100)}%)"
+                    },
+                )
+                if (turn.reasoning.isNotBlank()) {
+                    append(" - ")
+                    append(turn.reasoning)
                 }
-            )
-            if (turn.reasoning.isNotBlank()) {
-                append(" - ")
-                append(turn.reasoning)
             }
-        }
         return state
     }
 
     /** The failure in the engine's own words, for the fallback reason. */
-    private fun describe(status: Needle3EngineStatus): String = when (status) {
-        is Needle3EngineStatus.Ready -> status.engineVersion
-        is Needle3EngineStatus.WeightsNotMounted -> status.reason
-        is Needle3EngineStatus.NotBundled -> status.reason
-        is Needle3EngineStatus.LoadFailed -> status.reason
-        is Needle3EngineStatus.InferenceFailed -> status.reason
-    }
+    private fun describe(status: Needle3EngineStatus): String =
+        when (status) {
+            is Needle3EngineStatus.Ready -> status.engineVersion
+            is Needle3EngineStatus.WeightsNotMounted -> status.reason
+            is Needle3EngineStatus.NotBundled -> status.reason
+            is Needle3EngineStatus.LoadFailed -> status.reason
+            is Needle3EngineStatus.InferenceFailed -> status.reason
+        }
 
     /** Answer with the deterministic rules and record both halves of the reason. */
-    private fun fallbackTo(inputs: DecisionInputs, reason: String): DecisionState {
+    private fun fallbackTo(
+        inputs: DecisionInputs,
+        reason: String,
+    ): DecisionState {
         val state = fallback.router(inputs)
         decisionConfidence = fallback.decisionConfidence
         decisionSource = fallback.decisionSource
@@ -197,28 +207,28 @@ class Needle3DecisionRouter(
      * literal span to be grounded in, and so the model sees the same numbers the
      * deterministic rules score.
      */
-    private fun promptFor(inputs: DecisionInputs): String = buildString {
-        appendLine("Decision snapshot.")
-        appendLine("tri_factor_forecast: ${"%.4f".format(inputs.triFactorForecast)}")
-        appendLine("tsfm_forecast: ${"%.4f".format(inputs.tsfmForecast)}")
-        appendLine("lob_confidence: ${"%.2f".format(inputs.lobConfidence)}")
-        appendLine("liquidity_confidence: ${"%.2f".format(inputs.liquidityConfidence)}")
-        appendLine("regime_confidence: ${"%.2f".format(inputs.regimeConfidence)}")
-        appendLine("model_disagreement: ${"%.2f".format(inputs.modelDisagreement)}")
-        appendLine("data_freshness: ${"%.2f".format(inputs.dataFreshness)}")
-        appendLine("cone_breaches: ${inputs.coneBreaches}")
-        appendLine("recent_errors: ${"%.4f".format(inputs.recentErrors)}")
-        // D7: the catalogue candidates the active Markov regime permits. They are
-        // printed verbatim so the model can ground its choice in the same list the
-        // engine selected, rather than in a hardcoded taxonomy.
-        if (inputs.catalogueCandidates.isNotEmpty()) {
-            appendLine("catalogue_candidates: ${inputs.catalogueCandidates.joinToString(", ")}")
+    private fun promptFor(inputs: DecisionInputs): String =
+        buildString {
+            appendLine("Decision snapshot.")
+            appendLine("tri_factor_forecast: ${"%.4f".format(inputs.triFactorForecast)}")
+            appendLine("tsfm_forecast: ${"%.4f".format(inputs.tsfmForecast)}")
+            appendLine("lob_confidence: ${"%.2f".format(inputs.lobConfidence)}")
+            appendLine("liquidity_confidence: ${"%.2f".format(inputs.liquidityConfidence)}")
+            appendLine("regime_confidence: ${"%.2f".format(inputs.regimeConfidence)}")
+            appendLine("model_disagreement: ${"%.2f".format(inputs.modelDisagreement)}")
+            appendLine("data_freshness: ${"%.2f".format(inputs.dataFreshness)}")
+            appendLine("cone_breaches: ${inputs.coneBreaches}")
+            appendLine("recent_errors: ${"%.4f".format(inputs.recentErrors)}")
+            // D7: the catalogue candidates the active Markov regime permits. They are
+            // printed verbatim so the model can ground its choice in the same list the
+            // engine selected, rather than in a hardcoded taxonomy.
+            if (inputs.catalogueCandidates.isNotEmpty()) {
+                appendLine("catalogue_candidates: ${inputs.catalogueCandidates.joinToString(", ")}")
+            }
+            append("Choose the one decision tool this snapshot supports.")
         }
-        append("Choose the one decision tool this snapshot supports.")
-    }
 
     companion object {
-
         /** Calibrated floor for acting on a route; below it the rules answer. */
         const val DEFAULT_CONFIDENCE_THRESHOLD: Double = 0.70
 
@@ -231,16 +241,19 @@ class Needle3DecisionRouter(
          * without the 34 MB checkpoint - the path is null and the deterministic
          * rules answer.
          */
-        fun forMountedCheckpoint(): DecisionRouter = Needle3DecisionRouter(
-            weightsPathProvider = { mountedCheckpointPath() }
-        )
+        fun forMountedCheckpoint(): DecisionRouter =
+            Needle3DecisionRouter(
+                weightsPathProvider = { mountedCheckpointPath() },
+            )
 
         /** Absolute path of a verified, non-empty `needle3.cact`, or null when none is mounted. */
-        internal fun mountedCheckpointPath(): String? = runCatching {
-            ModelDownloadStore.installedFile(ModelArtifacts.NEEDLE3.modelId)
-                ?.takeIf { it.isFile && it.length() > 0 }
-                ?.absolutePath
-        }.getOrNull()
+        internal fun mountedCheckpointPath(): String? =
+            runCatching {
+                ModelDownloadStore
+                    .installedFile(ModelArtifacts.NEEDLE3.modelId)
+                    ?.takeIf { it.isFile && it.length() > 0 }
+                    ?.absolutePath
+            }.getOrNull()
 
         /**
          * Reported as the confidence when the engine supplies none (LoRA weights).
@@ -251,14 +264,15 @@ class Needle3DecisionRouter(
         const val UNSCORED_CONFIDENCE: Double = 0.0
 
         /** Tool name for each decision state - one tool per route, no catch-all. */
-        val ROUTE_TO_STATE: Map<String, DecisionState> = linkedMapOf(
-            "decide_strong_long" to DecisionState.STRONG_LONG,
-            "decide_long" to DecisionState.LONG,
-            "decide_neutral" to DecisionState.NEUTRAL,
-            "decide_short" to DecisionState.SHORT,
-            "decide_strong_short" to DecisionState.STRONG_SHORT,
-            "decide_no_trade" to DecisionState.NO_TRADE
-        )
+        val ROUTE_TO_STATE: Map<String, DecisionState> =
+            linkedMapOf(
+                "decide_strong_long" to DecisionState.STRONG_LONG,
+                "decide_long" to DecisionState.LONG,
+                "decide_neutral" to DecisionState.NEUTRAL,
+                "decide_short" to DecisionState.SHORT,
+                "decide_strong_short" to DecisionState.STRONG_SHORT,
+                "decide_no_trade" to DecisionState.NO_TRADE,
+            )
 
         /**
          * The tool catalogue handed to the engine as the decode grammar.
@@ -316,15 +330,14 @@ internal data class NeedleRouteTurn(
     val suppressedCalls: List<String>,
     val confidence: Double?,
     val reasoning: String,
-    val ungroundedFields: List<String>
+    val ungroundedFields: List<String>,
 ) {
-
     companion object {
-
         /** Same generic reader the narrator uses: the answer is a plain object. */
-        private val MAP_ADAPTER = Moshi.Builder().build().adapter<Map<String, Any?>>(
-            Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
-        )
+        private val MAP_ADAPTER =
+            Moshi.Builder().build().adapter<Map<String, Any?>>(
+                Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java),
+            )
 
         /**
          * Parse the engine's JSON, or null when it is not a routing payload.
@@ -342,21 +355,23 @@ internal data class NeedleRouteTurn(
                 suppressedCalls = namesOf(map["suppressed_calls"]),
                 confidence = (map["confidence"] as? Number)?.toDouble(),
                 reasoning = (map["reasoning"] as? String).orEmpty(),
-                ungroundedFields = (validation?.get("ungrounded") as? List<*>)
-                    ?.mapNotNull { it as? String }
-                    ?: emptyList()
+                ungroundedFields =
+                    (validation?.get("ungrounded") as? List<*>)
+                        ?.mapNotNull { it as? String }
+                        ?: emptyList(),
             )
         }
 
         /** Tool names out of either call array, tolerant of string-only entries. */
-        private fun namesOf(value: Any?): List<String> = (value as? List<*>)
-            ?.mapNotNull { entry ->
-                when (entry) {
-                    is Map<*, *> -> entry["name"] as? String
-                    is String -> entry
-                    else -> null
+        private fun namesOf(value: Any?): List<String> =
+            (value as? List<*>)
+                ?.mapNotNull { entry ->
+                    when (entry) {
+                        is Map<*, *> -> entry["name"] as? String
+                        is String -> entry
+                        else -> null
+                    }
                 }
-            }
-            ?: emptyList()
+                ?: emptyList()
     }
 }

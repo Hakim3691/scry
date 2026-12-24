@@ -9,7 +9,7 @@ data class DecisionProposal(
     val state: DecisionState,
     val confidence: Double,
     val reason: String,
-    val source: DecisionSource
+    val source: DecisionSource,
 )
 
 /** Final verdict after meta-label calibration, regime gating and the news veto. */
@@ -24,7 +24,7 @@ data class AdaptiveDecision(
     /** Calibrated meta-label probability in [0,1], or the raw proposal while cold. */
     val calibratedProbability: Double,
     /** Act threshold used for this bar (base threshold plus any chop penalty). */
-    val threshold: Double
+    val threshold: Double,
 )
 
 /**
@@ -39,25 +39,28 @@ data class AdaptiveDecision(
  *  - or the calibrated probability is below the effective threshold.
  */
 object AdaptiveDecisionEngine {
-
     fun thresholdFor(regime: MarketRegimeState): Double =
         AdaptiveConfig.ACT_THRESHOLD +
             if (regime == MarketRegimeState.HIGH_VOL_CHOP) AdaptiveConfig.HIGH_VOL_CHOP_PENALTY else 0.0
 
-    fun isDirectional(state: DecisionState): Boolean = when (state) {
-        DecisionState.STRONG_LONG,
-        DecisionState.LONG,
-        DecisionState.SHORT,
-        DecisionState.STRONG_SHORT -> true
-        DecisionState.NEUTRAL,
-        DecisionState.NO_TRADE -> false
-    }
+    fun isDirectional(state: DecisionState): Boolean =
+        when (state) {
+            DecisionState.STRONG_LONG,
+            DecisionState.LONG,
+            DecisionState.SHORT,
+            DecisionState.STRONG_SHORT,
+            -> true
+            DecisionState.NEUTRAL,
+            DecisionState.NO_TRADE,
+            -> false
+        }
 
-    fun signOf(state: DecisionState): Double = when (state) {
-        DecisionState.STRONG_LONG, DecisionState.LONG -> 1.0
-        DecisionState.STRONG_SHORT, DecisionState.SHORT -> -1.0
-        DecisionState.NEUTRAL, DecisionState.NO_TRADE -> 0.0
-    }
+    fun signOf(state: DecisionState): Double =
+        when (state) {
+            DecisionState.STRONG_LONG, DecisionState.LONG -> 1.0
+            DecisionState.STRONG_SHORT, DecisionState.SHORT -> -1.0
+            DecisionState.NEUTRAL, DecisionState.NO_TRADE -> 0.0
+        }
 
     fun evaluate(
         proposal: DecisionProposal,
@@ -66,16 +69,17 @@ object AdaptiveDecisionEngine {
         regime: MarketRegimeState,
         newsVeto: Boolean,
         executionMode: ExecutionMode,
-        fallback: DecisionProposal
+        fallback: DecisionProposal,
     ): AdaptiveDecision {
         val threshold = thresholdFor(regime)
         val regimeLabel = regime.label
         val modeLabel = executionMode.label
-        val calibrated = if (metaLabeler.isColdStart) {
-            proposal.confidence.coerceIn(0.0, 1.0)
-        } else {
-            metaLabeler.probability(features)
-        }
+        val calibrated =
+            if (metaLabeler.isColdStart) {
+                proposal.confidence.coerceIn(0.0, 1.0)
+            } else {
+                metaLabeler.probability(features)
+            }
 
         // A flat verdict is not a directional entry; keep it as recorded.
         if (!isDirectional(proposal.state)) {
@@ -88,7 +92,7 @@ object AdaptiveDecisionEngine {
                 regimeState = regimeLabel,
                 executionMode = modeLabel,
                 calibratedProbability = calibrated,
-                threshold = threshold
+                threshold = threshold,
             )
         }
 
@@ -103,7 +107,7 @@ object AdaptiveDecisionEngine {
                 regimeState = regimeLabel,
                 executionMode = modeLabel,
                 calibratedProbability = calibrated,
-                threshold = threshold
+                threshold = threshold,
             )
         }
 
@@ -119,7 +123,7 @@ object AdaptiveDecisionEngine {
                 regimeState = regimeLabel,
                 executionMode = modeLabel,
                 calibratedProbability = calibrated,
-                threshold = threshold
+                threshold = threshold,
             )
         }
 
@@ -128,13 +132,14 @@ object AdaptiveDecisionEngine {
                 state = proposal.state,
                 confidence = calibrated,
                 source = DecisionSource.AI_DECISION_ENGINE,
-                reason = "${proposal.reason} [AI Decision Engine calibrated ${format(calibrated)} " +
-                    ">= ${format(threshold)} act threshold, $regimeLabel]",
+                reason =
+                    "${proposal.reason} [AI Decision Engine calibrated ${format(calibrated)} " +
+                        ">= ${format(threshold)} act threshold, $regimeLabel]",
                 newsVeto = newsVeto,
                 regimeState = regimeLabel,
                 executionMode = modeLabel,
                 calibratedProbability = calibrated,
-                threshold = threshold
+                threshold = threshold,
             )
         }
 
@@ -142,13 +147,14 @@ object AdaptiveDecisionEngine {
             state = fallback.state,
             confidence = fallback.confidence,
             source = DecisionSource.DETERMINISTIC,
-            reason = "Deterministic Fallback: AI Decision Engine calibrated ${format(calibrated)} " +
-                "< ${format(threshold)} act threshold ($regimeLabel), so the rules answer.",
+            reason =
+                "Deterministic Fallback: AI Decision Engine calibrated ${format(calibrated)} " +
+                    "< ${format(threshold)} act threshold ($regimeLabel), so the rules answer.",
             newsVeto = newsVeto,
             regimeState = regimeLabel,
             executionMode = modeLabel,
             calibratedProbability = calibrated,
-            threshold = threshold
+            threshold = threshold,
         )
     }
 

@@ -1,10 +1,13 @@
 package org.daemonlogic.scry.data.model
 
-enum class ExecutionMode(val displayName: String, val badgeColorHex: Long) {
-    SHADOW("Shadow Mode", 0xFF4EC287),     // Generate campaigns and alerts only — institutional green
-    PAPER("Paper Mode", 0xFF00E676),       // Simulated fills against live feed — bright green
+enum class ExecutionMode(
+    val displayName: String,
+    val badgeColorHex: Long,
+) {
+    SHADOW("Shadow Mode", 0xFF4EC287), // Generate campaigns and alerts only — institutional green
+    PAPER("Paper Mode", 0xFF00E676), // Simulated fills against live feed — bright green
     CAPPED_LIVE("Capped Live", 0xFFFFD600), // Tiny notional, operator supervision — amber
-    SCALED_LIVE("Scaled Live", 0xFFFF5252)  // Full production allocation — red
+    SCALED_LIVE("Scaled Live", 0xFFFF5252), // Full production allocation — red
 }
 
 data class RiskEnvelope(
@@ -13,11 +16,11 @@ data class RiskEnvelope(
     val maxGrossExposureUsd: Double = 100_000.0,
     val currentGrossExposureUsd: Double = 18_400.0,
     val dailyPnLUsd: Double = 840.0,
-    val dailyLossLimitR: Double = 2.0,     // 1.5R to 2.0R daily stop
+    val dailyLossLimitR: Double = 2.0, // 1.5R to 2.0R daily stop
     val currentRealizedLossR: Double = 0.0,
-    val worstCaseStopOutR: Double = 0.85,  // Worst case concurrent stop-out visible at all times
+    val worstCaseStopOutR: Double = 0.85, // Worst case concurrent stop-out visible at all times
     val isKillSwitchEngaged: Boolean = false,
-    val cappedNotionalPerCampaignUsd: Double = 250.0 // Capped Live per-board clip (§36)
+    val notionalPerCampaignUsd: Double = 250.0,
 ) {
     val isDailyLossExceeded: Boolean get() = currentRealizedLossR >= dailyLossLimitR
 }
@@ -33,13 +36,15 @@ data class VenueHealth(
     val isLowPowerMode: Boolean = false,
     val isThermallyThrottled: Boolean = false,
     val availableRamMb: Int = 3120,
-    val isRamConstrained: Boolean = false
+    val isRamConstrained: Boolean = false,
 ) {
     val isHealthy: Boolean
         get() = !isFeedStale && !isLatencySpike && !isLowPowerMode && !isThermallyThrottled && !isRamConstrained
 }
 
-enum class AuditLogAction(val label: String) {
+enum class AuditLogAction(
+    val label: String,
+) {
     CAMPAIGN_STAGED("Campaign Staged"),
     SLICE_FILLED("Ladder Slice Filled"),
     SOFT_CANCEL("Soft Invalidation Cancel"),
@@ -57,7 +62,8 @@ enum class AuditLogAction(val label: String) {
     SYSTEM_DIAGNOSTICS("System Diagnostics"),
 
     /** C-76: the screened universe changed — a session event, not a campaign. */
-    UNIVERSE_REFRESHED("Universe Refreshed");
+    UNIVERSE_REFRESHED("Universe Refreshed"),
+    ;
 
     /** True for rows that describe the app rather than a coin's campaign. */
     val isSystemEvent: Boolean
@@ -71,7 +77,7 @@ data class AuditLogEntry(
     val campaignId: String,
     val action: AuditLogAction,
     val reasonCode: String,
-    val message: String
+    val message: String,
 )
 
 /**
@@ -81,7 +87,7 @@ data class AuditLogEntry(
  */
 data class BacktestMetrics(
     val capturedMoveBeforeConfirmationPct: Double = 0.0, // Edge metric
-    val averageInvalidationSpeedSec: Double = 0.0,        // Speed cutting bad ideas
+    val averageInvalidationSpeedSec: Double = 0.0, // Speed cutting bad ideas
     val orderMissRatePct: Double = 0.0,
     val maxAdverseExcursionPct: Double = 0.0,
     val pnlByRegime: Map<String, Double> = emptyMap(),
@@ -91,5 +97,5 @@ data class BacktestMetrics(
     val totalPnlUsd: Double = 0.0,
     val replayedCampaigns: Int = 0,
     val filledSliceCount: Int = 0,
-    val proactiveEdgeVsBaselinePct: Double = 0.0
+    val proactiveEdgeVsBaselinePct: Double = 0.0,
 )

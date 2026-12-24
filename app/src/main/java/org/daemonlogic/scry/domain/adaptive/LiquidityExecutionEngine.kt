@@ -2,21 +2,24 @@ package org.daemonlogic.scry.domain.adaptive
 
 import org.daemonlogic.scry.domain.quant.DepthTier
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 
 /** Short-term order-book micro-pressure read by the Liquidity Execution Engine. */
-enum class MicroPressure(val label: String) {
+enum class MicroPressure(
+    val label: String,
+) {
     BID_ABSORPTION("bid_absorption"),
     ASK_PRESSURE("ask_pressure"),
-    NEUTRAL("neutral")
+    NEUTRAL("neutral"),
 }
 
 /** Recommended execution mode for the next order. */
-enum class ExecutionMode(val label: String) {
+enum class ExecutionMode(
+    val label: String,
+) {
     PASSIVE_MAKER("PASSIVE_MAKER"),
     CROSS_SPREAD("CROSS_SPREAD"),
-    DELAY_ENTRY("DELAY_ENTRY")
+    DELAY_ENTRY("DELAY_ENTRY"),
 }
 
 data class LiquidityAssessment(
@@ -25,14 +28,14 @@ data class LiquidityAssessment(
     val pressureScore: Double,
     /** Adverse sweep risk in [0.0, 1.0]. */
     val sweepRisk: Double,
-    val executionMode: ExecutionMode
+    val executionMode: ExecutionMode,
 )
 
 /** The order-placement decision derived from one live L2 snapshot. */
 enum class LiquidityPlacementMode {
     PASSIVE_MAKER,
     CROSS_SPREAD,
-    DELAY_ENTRY
+    DELAY_ENTRY,
 }
 
 /**
@@ -56,12 +59,16 @@ data class LiquidityExecutionPolicy(
     val pressure: MicroPressure,
     val fundingRatePct: Double?,
     val bookValid: Boolean,
-    val reason: String? = null
+    val reason: String? = null,
 ) {
     val isLive: Boolean get() = bookValid && mode != LiquidityPlacementMode.DELAY_ENTRY
 
     companion object {
-        fun unavailable(symbol: String, atMs: Long, reason: String): LiquidityExecutionPolicy =
+        fun unavailable(
+            symbol: String,
+            atMs: Long,
+            reason: String,
+        ): LiquidityExecutionPolicy =
             LiquidityExecutionPolicy(
                 symbol = symbol,
                 mode = LiquidityPlacementMode.DELAY_ENTRY,
@@ -75,7 +82,7 @@ data class LiquidityExecutionPolicy(
                 pressure = MicroPressure.NEUTRAL,
                 fundingRatePct = null,
                 bookValid = false,
-                reason = reason
+                reason = reason,
             )
     }
 }
@@ -96,7 +103,6 @@ data class LiquidityExecutionPolicy(
  *  - DELAY_ENTRY: shallow book or high adverse sweep risk, so wait for liquidity.
  */
 object LiquidityExecutionEngine {
-
     const val MODEL_ID: String = AdaptiveConfig.LIQUIDITY_MODEL_ID
 
     /** Build the live placement policy, rejecting missing/crossed/stale books explicitly. */
@@ -107,25 +113,27 @@ object LiquidityExecutionEngine {
         nowMs: Long,
         observedAtMs: Long,
         referencePrice: Double?,
-        fundingRatePct: Double? = null
+        fundingRatePct: Double? = null,
     ): LiquidityExecutionPolicy {
         val cleanBids = bids.filter { it.price.isFinite() && it.price > 0.0 && it.quantity.isFinite() && it.quantity > 0.0 }
         val cleanAsks = asks.filter { it.price.isFinite() && it.price > 0.0 && it.quantity.isFinite() && it.quantity > 0.0 }
         val bestBid = cleanBids.maxOfOrNull { it.price }
         val bestAsk = cleanAsks.minOfOrNull { it.price }
-        val reference = referencePrice?.takeIf { it.isFinite() && it > 0.0 }
-            ?: listOfNotNull(bestBid, bestAsk).average().takeIf { it.isFinite() && it > 0.0 }
-        val reason = when {
-            symbol.isBlank() -> "Missing symbol"
-            nowMs - observedAtMs > AdaptiveConfig.LIQUIDITY_SNAPSHOT_MAX_AGE_MS -> "L2 snapshot is stale"
-            observedAtMs > nowMs + AdaptiveConfig.LIQUIDITY_SNAPSHOT_MAX_AGE_MS -> "L2 snapshot timestamp is in the future"
-            cleanBids.size < AdaptiveConfig.L2_MIN_BOOK_LEVELS || cleanAsks.size < AdaptiveConfig.L2_MIN_BOOK_LEVELS ->
-                "L2 book is thin"
-            bestBid == null || bestAsk == null -> "L2 book is missing"
-            bestBid >= bestAsk -> "L2 book is crossed or locked"
-            reference == null -> "Reference price is missing"
-            else -> null
-        }
+        val reference =
+            referencePrice?.takeIf { it.isFinite() && it > 0.0 }
+                ?: listOfNotNull(bestBid, bestAsk).average().takeIf { it.isFinite() && it > 0.0 }
+        val reason =
+            when {
+                symbol.isBlank() -> "Missing symbol"
+                nowMs - observedAtMs > AdaptiveConfig.LIQUIDITY_SNAPSHOT_MAX_AGE_MS -> "L2 snapshot is stale"
+                observedAtMs > nowMs + AdaptiveConfig.LIQUIDITY_SNAPSHOT_MAX_AGE_MS -> "L2 snapshot timestamp is in the future"
+                cleanBids.size < AdaptiveConfig.L2_MIN_BOOK_LEVELS || cleanAsks.size < AdaptiveConfig.L2_MIN_BOOK_LEVELS ->
+                    "L2 book is thin"
+                bestBid == null || bestAsk == null -> "L2 book is missing"
+                bestBid >= bestAsk -> "L2 book is crossed or locked"
+                reference == null -> "Reference price is missing"
+                else -> null
+            }
         val bidDepth = cleanBids.sumOf { it.price * it.quantity }
         val askDepth = cleanAsks.sumOf { it.price * it.quantity }
         if (reason != null) {
@@ -142,17 +150,18 @@ object LiquidityExecutionEngine {
                 pressure = MicroPressure.NEUTRAL,
                 fundingRatePct = fundingRatePct?.takeIf { it.isFinite() },
                 bookValid = false,
-                reason = reason
+                reason = reason,
             )
         }
         val assessment = assess(cleanBids, cleanAsks)
         val mid = (bestBid!! + bestAsk!!) / 2.0
         val spreadPct = (bestAsk - bestBid) / mid * 100.0
-        val mode = when (assessment.executionMode) {
-            ExecutionMode.PASSIVE_MAKER -> LiquidityPlacementMode.PASSIVE_MAKER
-            ExecutionMode.CROSS_SPREAD -> LiquidityPlacementMode.CROSS_SPREAD
-            ExecutionMode.DELAY_ENTRY -> LiquidityPlacementMode.DELAY_ENTRY
-        }
+        val mode =
+            when (assessment.executionMode) {
+                ExecutionMode.PASSIVE_MAKER -> LiquidityPlacementMode.PASSIVE_MAKER
+                ExecutionMode.CROSS_SPREAD -> LiquidityPlacementMode.CROSS_SPREAD
+                ExecutionMode.DELAY_ENTRY -> LiquidityPlacementMode.DELAY_ENTRY
+            }
         return LiquidityExecutionPolicy(
             symbol = symbol,
             mode = mode,
@@ -166,13 +175,19 @@ object LiquidityExecutionEngine {
             pressure = assessment.pressure,
             fundingRatePct = fundingRatePct?.takeIf { it.isFinite() },
             bookValid = true,
-            reason = if (mode == LiquidityPlacementMode.DELAY_ENTRY) {
-                "L2 pressure requires delayed entry (${assessment.executionMode.label})"
-            } else null
+            reason =
+                if (mode == LiquidityPlacementMode.DELAY_ENTRY) {
+                    "L2 pressure requires delayed entry (${assessment.executionMode.label})"
+                } else {
+                    null
+                },
         )
     }
 
-    fun assess(bids: List<DepthTier>, asks: List<DepthTier>): LiquidityAssessment {
+    fun assess(
+        bids: List<DepthTier>,
+        asks: List<DepthTier>,
+    ): LiquidityAssessment {
         val bidNotional = bids.filter { it.price > 0.0 && it.quantity > 0.0 }.sumOf { it.price * it.quantity }
         val askNotional = asks.filter { it.price > 0.0 && it.quantity > 0.0 }.sumOf { it.price * it.quantity }
         val total = bidNotional + askNotional
@@ -185,34 +200,39 @@ object LiquidityExecutionEngine {
                 pressure = MicroPressure.NEUTRAL,
                 pressureScore = 0.0,
                 sweepRisk = 1.0,
-                executionMode = ExecutionMode.DELAY_ENTRY
+                executionMode = ExecutionMode.DELAY_ENTRY,
             )
         }
 
         val imbalance = ((bidNotional - askNotional) / total).coerceIn(-1.0, 1.0)
-        val pressure = when {
-            imbalance >= AdaptiveConfig.L2_IMBALANCE_THRESHOLD -> MicroPressure.BID_ABSORPTION
-            imbalance <= -AdaptiveConfig.L2_IMBALANCE_THRESHOLD -> MicroPressure.ASK_PRESSURE
-            else -> MicroPressure.NEUTRAL
-        }
+        val pressure =
+            when {
+                imbalance >= AdaptiveConfig.L2_IMBALANCE_THRESHOLD -> MicroPressure.BID_ABSORPTION
+                imbalance <= -AdaptiveConfig.L2_IMBALANCE_THRESHOLD -> MicroPressure.ASK_PRESSURE
+                else -> MicroPressure.NEUTRAL
+            }
 
         val depthScore = min(1.0, (bids.size + asks.size) / (2.0 * AdaptiveConfig.L2_MIN_BOOK_LEVELS))
         val thinness = (1.0 - depthScore).coerceIn(0.0, 1.0)
-        val sweepRisk = (abs(imbalance) * AdaptiveConfig.L2_SWEEP_IMBALANCE_WEIGHT +
-            thinness * AdaptiveConfig.L2_SWEEP_THINNESS_WEIGHT).coerceIn(0.0, 1.0)
+        val sweepRisk =
+            (
+                abs(imbalance) * AdaptiveConfig.L2_SWEEP_IMBALANCE_WEIGHT +
+                    thinness * AdaptiveConfig.L2_SWEEP_THINNESS_WEIGHT
+            ).coerceIn(0.0, 1.0)
 
-        val mode = when {
-            sweepRisk >= AdaptiveConfig.L2_SWEEP_RISK_THRESHOLD -> ExecutionMode.DELAY_ENTRY
-            pressure == MicroPressure.BID_ABSORPTION || pressure == MicroPressure.ASK_PRESSURE ->
-                ExecutionMode.PASSIVE_MAKER
-            else -> ExecutionMode.CROSS_SPREAD
-        }
+        val mode =
+            when {
+                sweepRisk >= AdaptiveConfig.L2_SWEEP_RISK_THRESHOLD -> ExecutionMode.DELAY_ENTRY
+                pressure == MicroPressure.BID_ABSORPTION || pressure == MicroPressure.ASK_PRESSURE ->
+                    ExecutionMode.PASSIVE_MAKER
+                else -> ExecutionMode.CROSS_SPREAD
+            }
 
         return LiquidityAssessment(
             pressure = pressure,
             pressureScore = imbalance,
             sweepRisk = sweepRisk,
-            executionMode = mode
+            executionMode = mode,
         )
     }
 }
