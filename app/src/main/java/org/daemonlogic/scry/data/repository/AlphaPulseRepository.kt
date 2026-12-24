@@ -98,7 +98,6 @@ import org.daemonlogic.scry.domain.strategy.StrategyCandle
 import org.daemonlogic.scry.domain.strategy.StrategySignal
 import org.daemonlogic.scry.domain.strategy.TechnicalScreeners
 import org.daemonlogic.scry.domain.pattern.PatternTaxonomy
-import org.daemonlogic.scry.service.AlphaPulseService
 import org.daemonlogic.scry.core.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -1485,19 +1484,6 @@ class AlphaPulseRepository(
             rsi = rsi,
             macdSignal = macdSignal,
             coneHitRatePct = coneHitRate
-        )
-
-        // Live notification telemetry dispatch for 24/7 background service
-        val targetCountdownSeconds = if (forecastTargets.isNotEmpty()) {
-            val first = forecastTargets.first()
-            val diff = max(0L, (((now / 60000L) + first.minutes) * 60000L) - now)
-            (diff / 1000).toInt()
-        } else 60
-        AlphaPulseService.updateTelemetry(
-            symbol = symbol,
-            spotPrice = currentSpot,
-            secondsToTarget = targetCountdownSeconds,
-            regime = mtfMetrics.regime
         )
 
         // §29: the verdict the dashboard shows, from the snapshot just evaluated.
