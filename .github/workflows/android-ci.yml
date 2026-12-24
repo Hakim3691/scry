@@ -1,0 +1,46 @@
+name: Android CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: ktlint, detekt, unit tests, assemble
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure Gradle
+        run: |
+          mkdir -p ~/.gradle
+          cat << 'EOF' >> ~/.gradle/gradle.properties
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC
+          org.gradle.parallel=true
+          EOF
+
+      - name: Secret scan
+        run: |
+          if grep -RInE '(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|password\s*=\s*"[^"]+")' --include='*.kt' --include='*.kts' --include='*.xml' --include='*.properties' . ; then
+            echo "::error::Hardcoded secret detected"
+            exit 1
+          fi
+
+      - name: Run gates
+        run: ./gradlew ktlintCheck detekt testDebugUnitTest assembleDebug --stacktrace

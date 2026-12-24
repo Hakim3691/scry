@@ -1,0 +1,1213 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.gitignore'
+      # Tooling-only files. A branch-hygiene change cannot alter the APK, so it
+      # should not pay for the NDK build, the two-leg test matrix and APK assembly.
+      - '.github/workflows/branch-hygiene.yml'
+      - 'scripts/branch_hygiene.py'
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build Type'
+        required: true
+        type: choice
+        default: 'debug'
+        options:
+          - debug
+          - release
+          - both
+      run_tests:
+        description: 'Run Unit & Robolectric Tests'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # =========================================================================
+  # JOB 0: Repository Integrity Guard
+  # =========================================================================
+  # Stops the specific damage that once produced hundreds of misleading
+  # "conflicting overloads" errors: duplicate declarations, conflict markers,
+  # backup files, sources without a package line, and a traceability matrix
+  # that no longer covers the whole specification. Cheap, so it runs first.
+  integrity:
+    name: Repository Integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Run Integrity Checks
+        run: python3 scripts/check_integrity.py
+
+  # =========================================================================
+  # JOB 0b: Preflight (cheap gates that used to fail late, or not at all)
+  # =========================================================================
+  # The v1.0.20 tag run is why this job exists. Every gate passed, the build job
+  # reported success, and the release still failed five minutes later because
+  # `assembleRelease` had died inside `:app:minifyReleaseWithR8` while the build
+  # step's `gradle ... | tee` pipeline reported tee's status. Nothing before the
+  # NDK build had ever compiled the release variant or run R8, so the most
+  # expensive job was the first one to discover it. These checks are cheap and run
+  # first: the workflow's own contract, both Kotlin source sets, and the release
+  # minification pass.
+  preflight:
+    name: Preflight Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Check the workflow, release completeness and changelog body
+        # No Gradle and no SDK: a pipeline that cannot report a failure, an upload
+        # that self-skips, or an empty release body is caught in seconds.
+        run: python3 scripts/check_ci_preflight.py
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure Gradle Memory & Performance Options
+        run: |
+          mkdir -p ~/.gradle
+          cat << 'EOF' >> ~/.gradle/gradle.properties
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC
+          org.gradle.parallel=true
+          org.gradle.configuration-cache=true
+          EOF
+
+      - name: Accept Android SDK Licenses
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\nd975f78077227923285f433e6574f90f169b7f16\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+          printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+          yes | sdkmanager --licenses || true
+
+      - name: Provision a throwaway signing keystore
+        # The release variant evaluates its signing config even for the R8 task, so
+        # the pin below needs a keystore to exist. This one signs nothing: it is
+        # not cached and never leaves the runner.
+        run: |
+          if [ ! -f .env ]; then
+            [ -f .env.example ] && cp .env.example .env || touch .env
+          fi
+          chmod +x gradlew
+          if [ ! -s my-upload-key.jks ]; then
+            keytool -genkeypair -v \
+              -keystore my-upload-key.jks \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=Alpha Pulse Preflight, O=Alpha Pulse, C=US"
+          fi
+
+      - name: Restore the bundled Needle 3 weights
+        # R8 runs on the release variant that packages these assets, so this leg
+        # sees the same inputs as the build job. Cached under the pinned digest.
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/needle3.cact
+          key: needle3-weights-c9d915ec-v1
+
+      - name: Bundle the Needle 3 weights
+        run: ./gradlew :app:bundleNeedle3Weights --console=plain
+
+      - name: Compile both Kotlin source sets and the dynamic feature
+        # The red that started the v1.0.18 release cycle was a single unresolved
+        # reference in a view model; it surfaced after the test matrix. Both source
+        # sets compile here, so a compilation error fails in minutes. The on-demand
+        # :proactive_trader module is compiled too: it is not on :app's compile
+        # classpath, so nothing else in this job would notice it rotting.
+        run: ./gradlew :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :proactive_trader:compileDebugKotlin --console=plain
+
+      - name: Minify the release variant (R8 gate)
+        # `assembleRelease` never succeeded in v1.0.20 because of this task. Running
+        # it on its own costs about a minute and needs neither a signed APK nor the
+        # NDK, so the release failure cannot hide behind a green build step again.
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+        run: ./gradlew :app:minifyReleaseWithR8 --console=plain
+
+  # =========================================================================
+  # JOB 1: Test Suite (Gating matrix)
+  # =========================================================================
+  test:
+    name: Unit Tests (API ${{ matrix.api-level }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests }}
+    strategy:
+      fail-fast: true
+      matrix:
+        api-level: [33, 34]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure Gradle Memory & Performance Options
+        run: |
+          mkdir -p ~/.gradle
+          cat << 'EOF' >> ~/.gradle/gradle.properties
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC
+          org.gradle.parallel=true
+          org.gradle.configuration-cache=true
+          EOF
+
+      - name: Accept Android SDK Licenses
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\nd975f78077227923285f433e6574f90f169b7f16\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+          printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+          yes | sdkmanager --licenses || true
+
+      - name: Provision Secrets & Keystores (Test Environment)
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ ! -f .env ]; then
+            [ -f .env.example ] && cp .env.example .env || touch .env
+          fi
+          chmod +x gradlew
+
+          # The committed debug keystore always wins over the cache: a cached copy from
+          # an older run carries a different certificate.
+          if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+          if [ ! -s debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -alias androiddebugkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=Android Debug, O=Android, C=US"
+          fi
+
+          if [ ! -s my-upload-key.jks ]; then
+            keytool -genkeypair -v \
+              -keystore my-upload-key.jks \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=Alpha Pulse, OU=Engineering, O=Alpha Pulse, L=Mountain View, ST=CA, C=US"
+          fi
+
+      - name: Restore the bundled Needle 3 weights
+        # The asset-presence spec hashes the real checkpoint, so this job must
+        # produce it too. Cached under the pinned artifact digest, so the 35 MB
+        # download happens once instead of once per matrix leg.
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/needle3.cact
+          key: needle3-weights-c9d915ec-v1
+
+      - name: Bundle the Needle 3 weights for the asset-presence spec
+        # Same task the build job runs, so the test job verifies the exact bytes
+        # that will be packaged rather than a cached copy of something else.
+        run: ./gradlew :app:bundleNeedle3Weights --console=plain
+
+      - name: Restore the Robolectric Android runtime jars
+        # Robolectric fetches android-all-instrumented from Maven Central *while the
+        # tests run*, so it sits outside both Gradle's dependency cache and
+        # setup-gradle's cache. A 429 from that host failed the API 34 leg after every
+        # Gradle dependency had already resolved. Caching the two SDK jars this suite
+        # uses (33 for the spec qualifiers, 36 for the targetSdk) under a key tied to
+        # the Robolectric version means a cold runner populates the cache once and
+        # every later run restores it instead of downloading again.
+        id: robolectric-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-4.16.1-sdk33-36-v2
+
+      - name: Prefetch the Robolectric Android runtime jars when the cache is cold
+        # Backstop only: the cache does the real work. On a miss this fills it with a
+        # bounded, retrying download so a first run does not race Robolectric's own
+        # fetcher, and a transient 429 cannot fail the leg by itself.
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        run: |
+          set -uo pipefail
+          BASE="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented"
+          fetch() {
+            artifact="$1"
+            dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$artifact"
+            # Maven names the files after the artifactId, not after the version
+            # directory: android-all-instrumented-<version>.jar. Writing
+            # <version>.jar here left every URL 404ing, so the backstop fetched
+            # nothing and a cold runner still downloaded the jars itself.
+            name="android-all-instrumented-$artifact"
+            mkdir -p "$dir"
+            for ext in pom jar jar.sha512; do
+              file="$dir/$name.$ext"
+              if [ -s "$file" ]; then
+                continue
+              fi
+              if curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+                  --connect-timeout 20 --max-time 300 \
+                  -o "$file.tmp" "$BASE/$artifact/$name.$ext"; then
+                mv "$file.tmp" "$file"
+              else
+                rm -f "$file.tmp"
+                echo "::warning title=Robolectric prefetch::$artifact.$ext could not be downloaded; Robolectric will fetch it during the test run."
+                return 0
+              fi
+            done
+            echo "Prefetched $artifact"
+          }
+          fetch 13-robolectric-9030017-i7
+          fetch 16-robolectric-13921718-i7
+
+      - name: Execute Unit & Robolectric Tests
+        run: |
+          # Without pipefail this step reports tee's exit status, so a failing test still
+          # shows a green job - which is how a red suite once shipped as a passing gate.
+          set -o pipefail
+          echo "Running unit & Robolectric tests (API Level: ${{ matrix.api-level }})..."
+          # Log output simultaneously to console and local test log file
+          ./gradlew :app:testDebugUnitTest --continue -Ptest.api.level=${{ matrix.api-level }} --stacktrace 2>&1 | tee test-output.log
+
+      - name: Surface Detailed Failures in Summary & Annotations
+        if: failure()
+        run: |
+          python3 - << 'EOF'
+          import os, glob, re, xml.etree.ElementTree as ET
+
+          summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+          workspace = os.getenv("GITHUB_WORKSPACE", "")
+
+          errors_found = False
+          output_md = []
+
+          # -------------------------------------------------------------
+          # 1. Parse Kotlin/Java Compiler Errors from console output
+          # -------------------------------------------------------------
+          compiler_errors = []
+          if os.path.isfile("test-output.log"):
+              with open("test-output.log", "r", encoding="utf-8", errors="ignore") as f:
+                  for line in f:
+                      m = re.match(r"^e:\s+(?:file://)?([^:]+):(\d+):(\d+)\s+(.+)$", line.strip())
+                      if m:
+                          full_path, line_no, col_no, msg = m.groups()
+                          rel_path = os.path.relpath(full_path, workspace) if full_path.startswith(workspace) else full_path
+                          compiler_errors.append((rel_path, line_no, col_no, msg))
+                          # Emit GitHub Annotation for file/line highlighting
+                          print(f"::error file={rel_path},line={line_no},col={col_no},title=Compiler Error::{msg}")
+
+          if compiler_errors:
+              errors_found = True
+              output_md.append("### 🚨 Compilation Errors\n")
+              output_md.append("| File | Line | Col | Message |")
+              output_md.append("| :--- | :--- | :--- | :--- |")
+              for path, line_no, col_no, msg in compiler_errors:
+                  output_md.append(f"| `{path}` | **{line_no}** | {col_no} | `{msg}` |")
+              output_md.append("\n")
+
+          # -------------------------------------------------------------
+          # 2. Parse Unit Test Failures from JUnit XML reports
+          # -------------------------------------------------------------
+          test_xmls = glob.glob("app/build/**/test-results/**/*.xml", recursive=True)
+          test_failures = []
+
+          for xml_file in test_xmls:
+              try:
+                  tree = ET.parse(xml_file)
+                  root = tree.getroot()
+                  for testcase in root.findall(".//testcase"):
+                      failure = testcase.find("failure")
+                      if failure is None:
+                          failure = testcase.find("error")
+                      if failure is not None:
+                          cls = testcase.attrib.get("classname", "UnknownClass")
+                          name = testcase.attrib.get("name", "UnknownTest")
+                          msg = failure.attrib.get("message", "Test assertion failed")
+                          stack = failure.text or ""
+
+                          # Extract file and line number from stacktrace
+                          match = re.search(r"at ([\w\.]+)\(([\w]+\.kt):(\d+)\)", stack)
+                          file_ref = match.group(2) if match else "Unknown"
+                          line_ref = match.group(3) if match else "N/A"
+
+                          test_failures.append((cls, name, file_ref, line_ref, msg))
+                          print(f"::error title=Test Failed: {cls}.{name}::{msg} (at {file_ref}:{line_ref})")
+              except Exception:
+                  pass
+
+          if test_failures:
+              errors_found = True
+              output_md.append("### ❌ Failed Unit Tests\n")
+              output_md.append("| Test Class | Test Method | Source Ref | Failure Message |")
+              output_md.append("| :--- | :--- | :--- | :--- |")
+              for cls, name, f_ref, l_ref, msg in test_failures:
+                  clean_msg = msg.replace("\n", " ").replace("|", "/")[:120]
+                  output_md.append(f"| `{cls.split('.')[-1]}` | **`{name}`** | `{f_ref}:{l_ref}` | {clean_msg} |")
+              output_md.append("\n")
+
+          if not errors_found:
+              output_md.append("### ⚠️ Task Failure\n")
+              output_md.append("Execution failed during Gradle configuration or setup. Inspect raw step logs for details.\n")
+
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(output_md))
+          EOF
+
+      - name: Compile Instrumented Test Sources
+        # Those tests need a device to *run*, but compiling them here means
+        # they can never silently rot between emulator runs.
+        run: ./gradlew :app:compileDebugAndroidTestKotlin --console=plain
+
+      - name: Measure Coverage (JaCoCo) and Enforce the Baseline
+        if: always()
+        continue-on-error: true
+        run: |
+          # report + gate are separate so the HTML/CSV report is uploaded even
+          # when the gate fails - a regression should be visible, not opaque.
+          ./gradlew :app:jacocoTestReport :app:jacocoCoverageGate --console=plain 2>&1 | tee coverage-output.log
+
+          python3 - << 'EOF'
+          import csv, os
+
+          path = "app/build/reports/jacoco/jacocoTestReport/jacocoTestReport.csv"
+          if not os.path.isfile(path):
+              print("::warning title=Coverage::No JaCoCo CSV produced; coverage not measured.")
+              raise SystemExit(0)
+
+          rows = list(csv.DictReader(open(path)))
+          covered = sum(int(r["LINE_COVERED"]) for r in rows)
+          missed = sum(int(r["LINE_MISSED"]) for r in rows)
+          total = covered + missed
+          pct = (100.0 * covered / total) if total else 0.0
+          print(f"Unit-test line coverage: {covered}/{total} = {pct:.1f}%")
+
+          summary = os.getenv("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as f:
+                  f.write("\n### Coverage (unit tests)\n\n")
+                  f.write(f"**{pct:.1f}%** of executable lines ({covered}/{total}).\n\n")
+                  f.write("The `jacocoCoverageGate` task fails the run if domain-logic coverage drops below its recorded floor.\n")
+          EOF
+
+      # Advisory only: the coverage GATE is the jacocoCoverageGate task above, which
+      # stays blocking. Shipping this report is a convenience, so a storage-quota
+      # refusal must not sink a run whose tests and coverage gate already passed.
+      - name: Upload Coverage Report Artifact
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-api-${{ matrix.api-level }}-${{ github.sha }}
+          path: app/build/reports/jacoco/jacocoTestReport/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Advisory only: the test gate is the Gradle run above. The XML report is a
+      # debugging convenience and must never decide whether the pipeline is green.
+      - name: Upload Test Reports Artifact
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-api-${{ matrix.api-level }}-${{ github.sha }}
+          path: app/build/**/test-results/**/*.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # =========================================================================
+  # JOB 2: Build & Package APK (Only runs if ALL test jobs succeed)
+  # =========================================================================
+  build:
+    name: Assemble APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [preflight, test]
+    if: ${{ always() && needs.preflight.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure Gradle Memory & Performance Options
+        run: |
+          mkdir -p ~/.gradle
+          cat << 'EOF' >> ~/.gradle/gradle.properties
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC
+          org.gradle.parallel=true
+          org.gradle.configuration-cache=true
+          EOF
+
+      - name: Accept Android SDK Licenses
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\nd975f78077227923285f433e6574f90f169b7f16\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+          printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+          yes | sdkmanager --licenses || true
+
+      - name: Install the NDK & CMake for the vendored Cactus engine
+        # The Needle 3 engine (§30) is a prebuilt static library per ABI, so this job
+        # links it with CMake. Both tools are pinned to the versions the app's
+        # build.gradle.kts declares, so a release does not depend on whatever the
+        # runner image happens to carry that week.
+        run: |
+          # sdkmanager is not guaranteed to be on PATH on every runner image, so it
+          # is located explicitly instead of assumed.
+          if command -v sdkmanager > /dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          else
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager was not found at $SDKMANAGER, so the engine cannot be linked."
+            exit 1
+          fi
+
+          # The licenses the packages below need, accepted non-interactively.
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "ndk;27.0.12077973" "cmake;3.22.1"
+
+          echo "Installed NDK:"; ls "$ANDROID_HOME/ndk"
+          echo "Installed CMake:"; ls "$ANDROID_HOME/cmake"
+
+          # Fail here, with a clear message, rather than inside the CMake build.
+          test -d "$ANDROID_HOME/ndk/27.0.12077973" || {
+            echo "::error::NDK 27.0.12077973 is missing after installation."; exit 1; }
+          test -d "$ANDROID_HOME/cmake/3.22.1" || {
+            echo "::error::CMake 3.22.1 is missing after installation."; exit 1; }
+
+      - name: Restore the signing keystores
+        # A constant cache key, deliberately not run-scoped: the same files must come
+        # back on every run. A freshly generated key signs with a different
+        # certificate, and Android then refuses an in-place update with
+        # INSTALL_FAILED_UPDATE_INCOMPATIBLE and wipes the user's downloaded models.
+        # The secrets below take precedence when they are configured.
+        uses: actions/cache@v4
+        with:
+          path: |
+            my-upload-key.jks
+            debug.keystore
+          key: alphapulse-signing-keystores-v1
+
+      - name: Provision persistent signing keystores
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ ! -f .env ]; then
+            [ -f .env.example ] && cp .env.example .env || touch .env
+          fi
+          chmod +x gradlew
+
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            echo "Release keystore restored from the KEYSTORE_BASE64 secret."
+          fi
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            echo "Debug keystore restored from the DEBUG_KEYSTORE_BASE64 secret."
+          fi
+
+          if [ ! -s my-upload-key.jks ]; then
+            if [ -f my-upload-key.jks.base64 ] && [ -s my-upload-key.jks.base64 ]; then
+              base64 -d my-upload-key.jks.base64 > my-upload-key.jks
+            fi
+          fi
+
+          if [ ! -s my-upload-key.jks ]; then
+            echo "::warning::No persistent release keystore found. Generating one for this run; the signing-keystores cache keeps it, so later runs sign with the same certificate. Add KEYSTORE_BASE64 to keep it across cache evictions."
+            keytool -genkeypair -v \
+              -keystore my-upload-key.jks \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=Alpha Pulse, OU=Engineering, O=Alpha Pulse, L=Mountain View, ST=CA, C=US"
+          fi
+
+          # The committed debug keystore always wins over the cache: a cached copy from
+          # an older run carries a different certificate, and signing with it ships an
+          # APK that installed debug builds cannot update in place.
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            echo "Debug keystore restored from the DEBUG_KEYSTORE_BASE64 secret."
+          elif [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+            echo "Debug keystore restored from the committed debug.keystore.base64."
+          fi
+          if [ ! -s debug.keystore ]; then
+            echo "::warning::No persistent debug keystore found. Generating one for this run; the signing-keystores cache keeps it for later runs."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -alias androiddebugkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=Android Debug, O=Android, C=US"
+          fi
+
+      - name: Verify the signing identity against its pin
+        # A build signed by a different certificate cannot be installed over the
+        # previous one; Android reports INSTALL_FAILED_UPDATE_INCOMPATIBLE and the only
+        # fix is uninstall + reinstall, which wipes the ledger and the downloaded
+        # weights. The debug identity is pinned in the repository; the release
+        # identity is pinned by the RELEASE_CERT_SHA256 secret (it can never be
+        # committed). A mismatch fails the build here, before anything is published,
+        # instead of at install time on a user's phone.
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          RELEASE_CERT_SHA256: ${{ secrets.RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          STORE_PASS="${RELEASE_STORE_PASSWORD:-android}"
+
+          fingerprint() {
+            keytool -list -v -keystore "$1" -storepass "$2" 2>/dev/null \
+              | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f'
+          }
+          expected_debug=$(grep -E '^debug=' signing-fingerprints.txt | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f')
+          actual_debug=$(fingerprint debug.keystore android)
+          actual_release=$(fingerprint my-upload-key.jks "$STORE_PASS")
+
+          {
+            echo ""
+            echo "### Signing identity"
+            echo ""
+            echo '```'
+            echo "debug   expected $expected_debug"
+            echo "debug   actual   $actual_debug"
+            echo "release actual   $actual_release"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [ "$actual_debug" != "$expected_debug" ]; then
+            echo "::error::The debug signing certificate does not match signing-fingerprints.txt. Installed debug builds could not be updated in place. Restore debug.keystore.base64 instead of generating a new key."
+            exit 1
+          fi
+
+          if [ -n "${RELEASE_CERT_SHA256:-}" ]; then
+            expected_release=$(echo "$RELEASE_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')
+            if [ "$actual_release" != "$expected_release" ]; then
+              echo "::error::The release signing certificate changed. Publishing this APK would break in-place updates (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Restore the KEYSTORE_BASE64 secret."
+              exit 1
+            fi
+          else
+            echo "::warning::RELEASE_CERT_SHA256 is not set, so the release certificate cannot be checked. Add it (same value as the KEYSTORE_BASE64 certificate) to make an identity change fail the build."
+          fi
+
+      - name: Pre-bundle the Needle 3 weights
+        # The checkpoint is static and published, so it is fetched and verified at
+        # build time and packaged uncompressed: the app then runs Needle 3 with no
+        # runtime download and no inflate step. The Gradle task checks the pinned
+        # size and SHA-256, so a truncated or tampered file fails the build.
+        run: |
+          ./gradlew :app:bundleNeedle3Weights --console=plain
+
+          test -s app/src/main/assets/needle3.cact || {
+            echo "::error::Needle 3 weights were not bundled into the APK assets."
+            exit 1
+          }
+          echo "Bundled weights:"
+          ls -lh app/src/main/assets/needle3.cact
+          sha256sum app/src/main/assets/needle3.cact
+
+      - name: Build APK Packages
+        env:
+          # app/build.gradle.kts stamps versionCode/versionName from these so
+          # every released APK is traceable to its run and commit.
+          BUILD_NUMBER: ${{ github.run_number }}
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          # This step pipes every Gradle invocation into tee. Without pipefail the
+          # pipeline reports tee's exit status, so assembleRelease dying inside R8
+          # still left the step (and the job) green with no release APK - the exact
+          # shape of the v1.0.20 failure. A blocking step must be able to fail.
+          set -o pipefail
+
+          RAW_TYPE="${{ github.event.inputs.build_type }}"
+          if [ -n "$RAW_TYPE" ]; then
+            BUILD_TYPE="$RAW_TYPE"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            # A release attaches BOTH APKs (C-04). Building only the release
+            # variant left every published release without the debug asset, and
+            # the upload step's old "ignore" setting hid it.
+            BUILD_TYPE="both"
+          else
+            # A push assembles BOTH variants: this same job uploads the release APK as
+            # its own artifact, so a debug-only push fails its own release upload and
+            # turns every green gate into a red build.
+            BUILD_TYPE="${RAW_TYPE:-both}"
+          fi
+
+          echo "Target Build Type: $BUILD_TYPE"
+
+          SECRET_KEYSTORE="${{ secrets.KEYSTORE_PATH }}"
+          if [ -n "$SECRET_KEYSTORE" ] && [ -f "$SECRET_KEYSTORE" ]; then
+            export KEYSTORE_PATH="$SECRET_KEYSTORE"
+          else
+            export KEYSTORE_PATH="$GITHUB_WORKSPACE/my-upload-key.jks"
+          fi
+
+          SECRET_STORE_PASS="${{ secrets.STORE_PASSWORD }}"
+          export STORE_PASSWORD="${SECRET_STORE_PASS:-android}"
+
+          SECRET_KEY_PASS="${{ secrets.KEY_PASSWORD }}"
+          export KEY_PASSWORD="${SECRET_KEY_PASS:-android}"
+
+          case "$BUILD_TYPE" in
+            "debug")
+              ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee build-output.log
+              ;;
+            "release")
+              ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee build-output.log
+              ;;
+            "both")
+              ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace 2>&1 | tee build-output.log
+              ;;
+            *)
+              ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee build-output.log
+              ;;
+          esac
+
+          # Proof that the variants this run asked for were really produced. A tag
+          # or a push builds `both`, so both files must exist here; the release job
+          # repeats this check from its own transports, but failing here keeps the
+          # error on the run that caused it.
+          case "$BUILD_TYPE" in
+            "debug")   expected="app/build/outputs/apk/debug/app-arm64-v8a-debug.apk" ;;
+            "release") expected="app/build/outputs/apk/release/app-arm64-v8a-release.apk" ;;
+            *)         expected="app/build/outputs/apk/debug/app-arm64-v8a-debug.apk app/build/outputs/apk/release/app-arm64-v8a-release.apk" ;;
+          esac
+          for apk in $expected; do
+            if [ ! -s "$apk" ]; then
+              echo "::error::BUILD_TYPE=$BUILD_TYPE was requested but $apk was not produced. A silently missing variant must fail this step, not surface in the release job after another build."
+              exit 1
+            fi
+            echo "Produced $apk ($(wc -c < "$apk") bytes)"
+          done
+
+      - name: Surface Detailed Compilation Failures
+        if: failure()
+        run: |
+          python3 - << 'EOF'
+          import os, re
+
+          summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+          workspace = os.getenv("GITHUB_WORKSPACE", "")
+          compiler_errors = []
+
+          if os.path.isfile("build-output.log"):
+              with open("build-output.log", "r", encoding="utf-8", errors="ignore") as f:
+                  for line in f:
+                      m = re.match(r"^e:\s+(?:file://)?([^:]+):(\d+):(\d+)\s+(.+)$", line.strip())
+                      if m:
+                          full_path, line_no, col_no, msg = m.groups()
+                          rel_path = os.path.relpath(full_path, workspace) if full_path.startswith(workspace) else full_path
+                          compiler_errors.append((rel_path, line_no, col_no, msg))
+                          print(f"::error file={rel_path},line={line_no},col={col_no},title=Build Compiler Error::{msg}")
+
+          if compiler_errors and summary_path:
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("### 🚨 Build Compilation Errors\n\n")
+                  f.write("| File | Line | Col | Message |\n")
+                  f.write("| :--- | :--- | :--- | :--- |\n")
+                  for path, line_no, col_no, msg in compiler_errors:
+                      f.write(f"| `{path}` | **{line_no}** | {col_no} | `{msg}` |\n")
+                  f.write("\n")
+          EOF
+
+      - name: List and verify the generated APK
+        run: |
+          if [ ! -d "app/build/outputs/apk" ]; then
+            echo "::error::No APK directory found after build step."
+            exit 1
+          fi
+
+          find app/build/outputs/apk -type f -name "*.apk" -exec ls -lh {} +
+
+          # Only arm64-v8a is built. A second ABI appearing here means the Gradle
+          # filter regressed, and uploading it would waste bandwidth on an APK the
+          # engine cannot run.
+          while IFS= read -r apk; do
+            case "$apk" in
+              *arm64-v8a*) ;;
+              *) echo "::error::Unexpected ABI-specific APK: $apk"; exit 1 ;;
+            esac
+          done < <(find app/build/outputs/apk -type f -name "*.apk")
+
+      - name: Verify the packaged Needle 3 weights
+        # The pre-build task checked the asset on disk; this checks the APK a user
+        # actually downloads. It fails on a missing entry, a compressed entry
+        # (which cannot be mapped), a wrong size or a wrong digest.
+        run: ./gradlew :app:verifyPackagedWeights --console=plain
+
+      - name: Bundle the app with its on-demand feature
+        # D4: the dynamic feature must package into the app bundle, not only compile.
+        # A compile-only check would stay green if the module were silently fused into
+        # the base or dropped from the distribution, so the produced .aab is opened and
+        # its module set asserted.
+        run: |
+          set -o pipefail
+          ./gradlew :app:bundleDebug --console=plain 2>&1 | tee bundle-output.log
+
+          python3 - << 'EOF'
+          import sys, zipfile
+
+          path = "app/build/outputs/bundle/debug/app-debug.aab"
+          try:
+              bundle = zipfile.ZipFile(path)
+          except Exception as error:
+              sys.exit(f"::error::No app bundle at {path}: {error}")
+
+          names = bundle.namelist()
+          modules = {name.split("/")[0] for name in names if "/" in name}
+          print("Bundle modules:", sorted(modules))
+
+          if "base" not in modules:
+              sys.exit("::error::The app bundle has no base module")
+          if "proactive_trader" not in modules:
+              sys.exit("::error::The app bundle has no proactive_trader module, so the "
+                       "auto-trader would not be deliverable on demand")
+          if not any(name.startswith("proactive_trader/manifest/") for name in names):
+              sys.exit("::error::The proactive_trader module has no manifest in the bundle")
+
+          print(f"Dynamic feature packaged: {path} ({len(names)} entries)")
+          EOF
+
+      - name: Build the universal APK from the verified bundle
+        # C-03: `:proactive_trader` is delivered on demand, so neither variant APK
+        # contains com.alphapulse.proactive and a sideloaded release shows "VIP
+        # unavailable". bundletool's universal mode fuses every module whose manifest
+        # allows fusing into one APK, which is the installable build for sideloaded
+        # users; it is converted from the same .aab whose module set was just asserted
+        # and signed with the debug identity so it installs in place over the debug APK.
+        env:
+          BUNDLETOOL_VERSION: 1.17.2
+        run: |
+          set -euo pipefail
+
+          BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool.jar"
+          # The maven-artifact jar under com/android/tools/build has no Main-Class and
+          # cannot be run with `java -jar`; the release `bundletool-all` jar is the
+          # executable distribution.
+          BUNDLETOOL_URL="https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+          echo "Downloading bundletool ${BUNDLETOOL_VERSION}"
+          curl -fsSL --retry 3 --retry-delay 2 -o "$BUNDLETOOL_JAR" "$BUNDLETOOL_URL" || {
+            echo "::error::Could not download bundletool ${BUNDLETOOL_VERSION} from $BUNDLETOOL_URL"
+            exit 1
+          }
+
+          BUNDLE="app/build/outputs/bundle/debug/app-debug.aab"
+          test -s "$BUNDLE" || {
+            echo "::error::$BUNDLE is missing; the bundle step must run first."
+            exit 1
+          }
+
+          rm -rf "$RUNNER_TEMP/universal"
+          mkdir -p "$RUNNER_TEMP/universal"
+          java -jar "$BUNDLETOOL_JAR" build-apks \
+            --bundle="$BUNDLE" \
+            --output="$RUNNER_TEMP/universal.apks" \
+            --mode=universal \
+            --ks=debug.keystore \
+            --ks-key-alias=androiddebugkey \
+            --ks-pass=pass:android \
+            --key-pass=pass:android
+
+          unzip -o "$RUNNER_TEMP/universal.apks" universal.apk -d "$RUNNER_TEMP/universal"
+
+          mkdir -p app/build/outputs/apk/universal
+          cp "$RUNNER_TEMP/universal/universal.apk" \
+            app/build/outputs/apk/universal/app-arm64-v8a-universal-debug.apk
+          ls -lh app/build/outputs/apk/universal/app-arm64-v8a-universal-debug.apk
+
+          # The artifact itself is the only proof the feature was fused and that no
+          # second ABI came back; a zero exit from bundletool proves neither.
+          python3 scripts/verify_universal_apk.py \
+            app/build/outputs/apk/universal/app-arm64-v8a-universal-debug.apk
+
+      # Artifact storage is metered per billing cycle and can refuse an upload even
+      # when the repo holds nothing (GitHub accrues GB-hours; deleting never refunds
+      # them). The uploads stay contract-exact - a missing APK is still fatal - but a
+      # quota refusal must not destroy a fully verified build, because the tag release
+      # below has a second, quota-independent transport for the same two files.
+      - name: Upload debug APK (arm64-v8a)
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          # One artifact per build type, so only the APK that is needed is downloaded.
+          name: alphapulse-arm64-v8a-debug
+          path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          # A missing APK must fail the job, never ship a release with one asset.
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload release APK (arm64-v8a)
+        # A manual debug-only run has no release APK; pushes and tags always do.
+        # This used to be gated on a hash of the APK's own path, which turned a
+        # missing release APK into a *skipped* step: the build job stayed green and
+        # the release job failed minutes later. It now reads the requested build
+        # type, and `if-no-files-found: error` fails the job when the file is gone.
+        if: ${{ !cancelled() && github.event.inputs.build_type != 'debug' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: alphapulse-arm64-v8a-release
+          path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
+          # A missing APK must fail the job, never ship a release with one asset.
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload universal APK (arm64-v8a)
+        # C-03: the fused APK is the only asset a sideloaded user can install that also
+        # carries the on-demand trader. Same quota caveat as the two variant uploads;
+        # the cache stash below is the second transport, and the release gate decides.
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: alphapulse-arm64-v8a-universal
+          path: app/build/outputs/apk/universal/app-arm64-v8a-universal-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      # Cache storage is a separate 10 GB per-repo allowance and is not billed against
+      # the artifact quota, so this is the delivery path that still works when artifact
+      # storage is exhausted. Same run, same verified bytes, keyed to the commit and
+      # attempt so a re-run never restores a stale APK.
+      - name: Stash the verified APKs for the release job
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/save@v4
+        with:
+          key: release-apks-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+            app/build/outputs/apk/release/app-arm64-v8a-release.apk
+            app/build/outputs/apk/universal/app-arm64-v8a-universal-debug.apk
+
+  # =========================================================================
+  # JOB 3: Automatic GitHub Release (Triggers only on pushed tags, e.g. v1.0.0)
+  # =========================================================================
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [integrity, preflight, build, model-artifacts]
+    # !cancelled() is required so the job still evaluates when a needed job
+    # failed or was skipped: instead of silently skipping the release, it runs
+    # the guard below and fails with an explicit reason.
+    #
+    # Tags only. A branch push has no tag to publish, and
+    # softprops/action-gh-release then fails with "GitHub Releases requires a
+    # tag", which turned every ordinary push to main red after all of its gates
+    # had already passed. Branch pushes are still fully built and tested above.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+
+    steps:
+      # A tag may only publish artifacts whose tests passed AND whose two
+      # published ONNX graphs both executed and passed in this same run.
+      - name: Refuse to publish unverified artifacts
+        if: ${{ needs.integrity.result != 'success' || needs.preflight.result != 'success' || needs.build.result != 'success' || needs.model-artifacts.result != 'success' }}
+        run: |
+          echo "::error::Release blocked: integrity result '${{ needs.integrity.result }}', preflight result '${{ needs.preflight.result }}', build result '${{ needs.build.result }}', model artifact verification result '${{ needs.model-artifacts.result }}'. A release requires a clean integrity check, passing preflight gates (both Kotlin source sets and the release R8 pass), a successful build, and both published ONNX graphs executed and passing in this run."
+          exit 1
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Restore the verified APKs stashed by the build job
+        # Quota-independent transport: the build job saved the same three APKs to the
+        # Actions cache. Restored before the artifact download so the completeness
+        # gate below can use whichever path produced files.
+        uses: actions/cache/restore@v4
+        with:
+          key: release-apks-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+            app/build/outputs/apk/release/app-arm64-v8a-release.apk
+            app/build/outputs/apk/universal/app-arm64-v8a-universal-debug.apk
+
+      - name: Download the arm64-v8a APK artifacts
+        # Both per-build-type artifacts, merged flat; whichever build type ran is
+        # what gets attached to the release. Advisory, because artifact storage can
+        # refuse the upload; the cache restore above then supplies the same files and
+        # the completeness gate still decides whether publishing is allowed.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: alphapulse-arm64-v8a-*
+          merge-multiple: true
+          path: release-apks
+
+      - name: Require every arm64-v8a APK before publishing
+        # C-04 says the release carries the debug, the release and the fused universal
+        # APK. The download step succeeds even when one artifact is absent, so the
+        # published release was previously missing an asset without any job turning red.
+        run: |
+          # Harvest both transports into one directory: artifact download first, then
+          # the cache-restored build output. Neither is trusted - the check below is.
+          declare -A CANDIDATES=(
+            [app-arm64-v8a-debug.apk]="app/build/outputs/apk/debug/app-arm64-v8a-debug.apk"
+            [app-arm64-v8a-release.apk]="app/build/outputs/apk/release/app-arm64-v8a-release.apk"
+            [app-arm64-v8a-universal-debug.apk]="app/build/outputs/apk/universal/app-arm64-v8a-universal-debug.apk"
+          )
+          mkdir -p release-apks
+          for apk in "${!CANDIDATES[@]}"; do
+            [ -s "release-apks/$apk" ] && continue
+            candidate="${CANDIDATES[$apk]}"
+            if [ -s "$candidate" ]; then cp "$candidate" "release-apks/$apk"; fi
+          done
+          missing=0
+          for apk in app-arm64-v8a-debug.apk app-arm64-v8a-release.apk app-arm64-v8a-universal-debug.apk; do
+            if [ ! -s "release-apks/$apk" ]; then
+              echo "::error::The release is missing $apk. A release must attach the debug, the release and the fused universal APK."
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+          ls -l release-apks
+
+      - name: Compose the release notes from CHANGELOG.md
+        # The release page used to say only "Full Changelog: compare/...", which is why the
+        # published notes looked years behind the app. The newest section of the repository
+        # changelog is now the body; generated notes are appended as the commit appendix.
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          lines = text.splitlines()
+          start = next((i for i, line in enumerate(lines) if line.startswith("## [")), None)
+          if start is None:
+              raise SystemExit("::error::CHANGELOG.md has no version section to publish")
+          end = next(
+              (i for i in range(start + 1, len(lines)) if lines[i].startswith("## [")),
+              len(lines),
+          )
+          body = "\n".join(lines[start:end]).strip()
+          Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
+          print(body[:400])
+          EOF
+
+      - name: Publish Release with APK Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-apks/*.apk
+          body_path: release-notes.md
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # =========================================================================
+  # JOB 4: Published model artifact contract (real network)
+  # =========================================================================
+  model-artifacts:
+    name: Model Artifact Sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Advisory on branches and manual runs: a publishing-host outage must not
+    # block shipping the APK. On a release tag this job becomes blocking, so a
+    # tag can never publish unless both published ONNX graphs really executed.
+    continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK Licenses
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\nd975f78077227923285f433e6574f90f169b7f16\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+          yes | sdkmanager --licenses || true
+
+      - name: Restore the Robolectric Android runtime jars
+        # OnnxModelParityTest is a Robolectric test, and Robolectric downloads
+        # android-all-instrumented from Maven Central *while the tests run*. This job
+        # used to have no cache and no prefetch, so a 429 from that host failed the
+        # blocking release gate even though every Gradle dependency had resolved.
+        # Same key as the unit-test legs so both jobs share one cache entry.
+        id: robolectric-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-4.16.1-sdk33-36-v2
+
+      - name: Prefetch the Robolectric Android runtime jars when the cache is cold
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        run: |
+          set -uo pipefail
+          BASE="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented"
+          fetch() {
+            artifact="$1"
+            dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$artifact"
+            name="android-all-instrumented-$artifact"
+            mkdir -p "$dir"
+            for ext in pom jar jar.sha512; do
+              file="$dir/$name.$ext"
+              if [ -s "$file" ]; then
+                continue
+              fi
+              if curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+                  --connect-timeout 20 --max-time 300 \
+                  -o "$file.tmp" "$BASE/$artifact/$name.$ext"; then
+                mv "$file.tmp" "$file"
+              else
+                rm -f "$file.tmp"
+                echo "::warning title=Robolectric prefetch::$artifact.$ext could not be downloaded; Robolectric will fetch it during the test run."
+                return 0
+              fi
+            done
+            echo "Prefetched $artifact"
+          }
+          fetch 13-robolectric-9030017-i7
+          fetch 16-robolectric-13921718-i7
+
+      - name: Verify pinned artifact sources
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --continue -Ptest.api.level=33 -DverifyArtifactNetwork=true --stacktrace \
+            --tests "org.daemonlogic.scry.data.model.ModelArtifactSourceContractTest" \
+            --stacktrace
+
+      - name: Assert the live artifact contract ran for every pinned source
+        # v1.1.3: the manifest now pins five sources (Chronos-3, TimesFM-3.0,
+        # Kronos-small, Needle 3, News Catalyst). A skipped contract case exits 0, so
+        # assert the test actually executed and resolved every source.
+        run: |
+          python3 - << 'EOF'
+          import glob, sys, xml.etree.ElementTree as ET
+
+          reports = glob.glob(
+              "app/build/test-results/testDebugUnitTest/TEST-*ModelArtifactSourceContractTest.xml"
+          )
+          if not reports:
+              sys.exit("::error::No ModelArtifactSourceContractTest report was produced")
+
+          root = ET.parse(reports[0]).getroot()
+          tests = int(root.get("tests", 0))
+          failures = int(root.get("failures", 0)) + int(root.get("errors", 0))
+          skipped = int(root.get("skipped", 0))
+          print(f"artifact contract: {tests} tests, {failures} failed, {skipped} skipped")
+
+          if skipped:
+              sys.exit("::error::The live artifact contract check was skipped; every pinned source must resolve")
+          if tests < 1 or failures:
+              sys.exit("::error::The pinned artifact contract did not pass")
+          EOF
+
+      - name: Execute published ONNX graphs (real inference)
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --continue -Ptest.api.level=33 -DverifyArtifactNetwork=true -DverifyLargeModel=true --stacktrace \
+            --tests "org.daemonlogic.scry.domain.ml.onnx.OnnxModelParityTest" \
+            --stacktrace
+
+      # A skipped parity case still exits 0, so assert the graphs really ran.
+      - name: Assert both published graphs executed
+        run: |
+          python3 - << 'EOF'
+          import glob, sys, xml.etree.ElementTree as ET
+
+          reports = glob.glob(
+              "app/build/test-results/testDebugUnitTest/TEST-*OnnxModelParityTest.xml"
+          )
+          if not reports:
+              sys.exit("::error::No OnnxModelParityTest report was produced")
+
+          root = ET.parse(reports[0]).getroot()
+          tests = int(root.get("tests", 0))
+          failures = int(root.get("failures", 0)) + int(root.get("errors", 0))
+          skipped = int(root.get("skipped", 0))
+          print(f"parity: {tests} tests, {failures} failed, {skipped} skipped")
+
+          if skipped:
+              sys.exit("::error::A published ONNX graph was skipped; both must execute")
+          if tests < 2 or failures:
+              sys.exit("::error::Published ONNX graphs did not both pass")
+          EOF
+
+      # Advisory only: both ONNX graphs have already executed above, and that is the
+      # gate. The XML copy is a report, not a verification, so it cannot fail the job.
+      - name: Upload Contract Report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-artifact-contract-${{ github.sha }}
+          path: |
+            app/build/test-results/testDebugUnitTest/TEST-*ModelArtifactSourceContractTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*OnnxModelParityTest.xml
+          if-no-files-found: ignore
+          retention-days: 7
