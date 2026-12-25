@@ -258,7 +258,7 @@ object ActiveCoinsSchema {
     val COLUMNS = listOf("symbol", "lastPrice")
     const val DDL =
         "CREATE TABLE IF NOT EXISTS `$TABLE` (" +
-            "`symbol` TEXT NOT NULL, `lastPrice` REAL NOT NULL, " +
+            "`symbol` TEXT NOT NULL, `lastPrice` REAL NOT NULL DEFAULT 0.0, " +
             "PRIMARY KEY(`symbol`))"
 }
 
@@ -267,7 +267,7 @@ object CoinUniverseMetaSchema {
     val COLUMNS = listOf("id", "fetchedAtMs", "ttlMs", "schemaVersion")
     const val DDL =
         "CREATE TABLE IF NOT EXISTS `$TABLE` (" +
-            "`id` INTEGER NOT NULL, `fetchedAtMs` INTEGER NOT NULL, " +
-            "`ttlMs` INTEGER NOT NULL, `schemaVersion` INTEGER NOT NULL, " +
+            "`id` INTEGER NOT NULL DEFAULT 1, `fetchedAtMs` INTEGER NOT NULL DEFAULT 0, " +
+            "`ttlMs` INTEGER NOT NULL DEFAULT 0, `schemaVersion` INTEGER NOT NULL DEFAULT 0, " +
             "PRIMARY KEY(`id`))"
 }
