@@ -50,14 +50,10 @@ object AdaptiveConfig {
     /** Target confidence level the learning loop strives for. */
     const val CONFIDENCE_TARGET: Double = 0.85
     const val TARGET_CONFIDENCE: Double = 0.85
-    const val CONFIDENCE_LEVEL_TARGET: Double = 0.85
-    const val LEARNING_CONFIDENCE_TARGET: Double = 0.85
 
     /** Target accuracy the learning loop strives for. */
     const val ACCURACY_TARGET: Double = 0.90
     const val TARGET_ACCURACY: Double = 0.90
-    const val ACCURACY_LEVEL_TARGET: Double = 0.90
-    const val LEARNING_ACCURACY_TARGET: Double = 0.90
 
     // ---- Dynamic ensemble weighter (Multiplicative Weights Update) ----------
     /** Floor every active ensemble member keeps after an MWU step. */

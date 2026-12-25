@@ -1358,7 +1358,8 @@ class AlphaPulseRepository(
 
             // Initial RMSE calibration if not calibrated yet
             if (modelState.mode == "Baseline Init" && klines.size >= 25) {
-                QuantMath.calibrateInitialWeightsFromHistory(klines, baseVol, ltfPathData.muPath, modelState)
+                // Per-horizon initial weight calibration from the immediate past candles.
+                QuantMath.calibrateInitialWeightsPerHorizon(klines, baseVol, ltfPathData.muPath, modelState, "15m")
             }
 
             // Audit maturing predictions in Room & Online SGD
@@ -2083,10 +2084,11 @@ class AlphaPulseRepository(
             }
 
             // Widen the cone after a breach, tighten it after a hit (§20).
+            // Tuned toward the 85% confidence / 90% accuracy targets.
             if (!inCone) {
-                modelState.volMultiplier = min(3.0, modelState.volMultiplier * 1.05)
+                modelState.volMultiplier = min(3.0, modelState.volMultiplier * (1.0 + (1.0 - AdaptiveConfig.ACCURACY_TARGET)))
             } else {
-                modelState.volMultiplier = max(0.5, modelState.volMultiplier * 0.995)
+                modelState.volMultiplier = max(0.5, modelState.volMultiplier * (1.0 - (1.0 - AdaptiveConfig.CONFIDENCE_TARGET) * 0.1))
             }
 
             // The ledger wording comes from the state machine (§34) so the row and
