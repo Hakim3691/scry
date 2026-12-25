@@ -80,8 +80,6 @@ class OnnxTsfmForecaster(
             try {
                 when (modelId) {
                     ModelArtifacts.CHRONOS.modelId -> runChronos(session, effectiveCloses, steps)
-                    ModelArtifacts.TIMESFM.modelId -> runTimesFm(session, effectiveCloses, steps)
-                    ModelArtifacts.KRONOS.modelId -> runKronos(session, effectiveCloses, steps)
                     else -> null
                 }
             } catch (t: Throwable) {

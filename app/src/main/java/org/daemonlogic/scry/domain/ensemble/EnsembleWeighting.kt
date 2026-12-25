@@ -31,7 +31,7 @@ data class WeightedMember(
  */
 object EnsembleWeighting {
     const val CORE_MODEL_COUNT = 3
-    const val MAX_MODEL_COUNT = 6
+    const val MAX_MODEL_COUNT = 4
 
     /** Share of the ensemble handed to each newly mounted TSFM model. */
     const val MOUNTED_MEMBER_WEIGHT = 0.10
@@ -109,8 +109,6 @@ object EnsembleWeighting {
     private val MOUNTED_MEMBERS =
         listOf(
             EnsembleMember(CHRONOS_ID, "W4", "Price Engine", "M4(t)"),
-            EnsembleMember(TIMESFM_ID, "W5", "Trajectory Engine", "M5(t)"),
-            EnsembleMember(KRONOS_ID, "W6", "Candlestick Engine", "M6(t)"),
         )
 
     /** Mounted TSFM ids in canonical W4/W5/W6 order, tolerant of case and duplicates. */

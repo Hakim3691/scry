@@ -151,7 +151,7 @@ object ModelArtifacts {
             upstreamUrl = "https://huggingface.co/NeoQuasar/Kronos-small",
         )
 
-    val ALL: List<ModelArtifactSource> = listOf(CHRONOS, TIMESFM, KRONOS, NEEDLE3, NEWS_CATALYST)
+    val ALL: List<ModelArtifactSource> = listOf(CHRONOS, NEEDLE3, NEWS_CATALYST)
 
     fun byId(modelId: String): ModelArtifactSource? = ALL.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) }
 }

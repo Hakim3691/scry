@@ -115,8 +115,8 @@ class ThirtyDayBinanceCalibrationPipeline {
         val inverseRmse =
             activeScores.map { score ->
                 // A zero RMSE is a perfect score, not an infinite one: clamp before dividing.
-                val safeRmse = score.rmse.coerceAtLeast(1e-6)
-                (1.0 / safeRmse) * (0.5 + 0.5 * score.directionalAccuracy)
+                val safeMae = score.mae.coerceAtLeast(1e-6)
+                (1.0 / safeMae) * (0.5 + 0.5 * score.directionalAccuracy)
             }
         val totalScore = inverseRmse.sum().coerceAtLeast(1e-9)
         val normalized = inverseRmse.map { it / totalScore }

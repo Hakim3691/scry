@@ -139,21 +139,19 @@ class ModelDownloadBddSpec {
         }
 
     @Test
-    fun `given both artifacts mounted then the ensemble expands to five models`() =
+    fun `given the chronos artifact mounted then the ensemble expands to four models`() =
         runTest {
-            // Given both published artifacts downloaded
+            // Given the published Chronos artifact downloaded
             ModelDownloadStore.init(context)
             server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(chronosBytes)))
             ModelDownloadStore.download("chronos")
-            server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(timesfmBytes)))
-            ModelDownloadStore.download("timesfm")
 
             // When the ensemble resolves its active members
             val ready = ModelDownloadStore.readyModelIds()
 
-            // Then it is a penta-factor ensemble with a normalised weight vector
-            assertEquals(listOf("chronos", "timesfm"), ready)
-            assertEquals(5, EnsembleWeighting.activeModelCount(ready))
+            // Then it is a quad-factor ensemble with a normalised weight vector
+            assertEquals(listOf("chronos"), ready)
+            assertEquals(4, EnsembleWeighting.activeModelCount(ready))
             assertEquals(
                 1.0,
                 EnsembleWeighting
