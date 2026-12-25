@@ -39,7 +39,7 @@ import org.daemonlogic.scry.data.local.CandleEntity
         // C-101: the workspace tables the retired `proactive_ms_db` used to own.
         AssetEntity::class, CampaignEntity::class, AuditTrailEntity::class, CandleEntity::class,
     ],
-    version = 20,
+    version = 21,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -356,6 +356,20 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * Scry: rebuilds the active-coin cache tables so their schema matches the
+         * entities exactly (fixes a Room identity-hash mismatch on upgrade).
+         */
+        internal val MIGRATION_20_21 =
+            object : Migration(20, 21) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("DROP TABLE IF EXISTS `active_coins`")
+                    db.execSQL("DROP TABLE IF EXISTS `coin_universe_meta`")
+                    db.execSQL(ActiveCoinsSchema.DDL)
+                    db.execSQL(CoinUniverseMetaSchema.DDL)
+                }
+            }
+
         private fun addColumnIfMissing(
             db: SupportSQLiteDatabase,
             table: String,
@@ -412,6 +426,7 @@ abstract class AppDatabase : RoomDatabase() {
                             MIGRATION_17_18,
                             MIGRATION_18_19,
                             MIGRATION_19_20,
+                            MIGRATION_20_21,
                         ).addCallback(CATALOGUE_SEED)
                         .fallbackToDestructiveMigration()
                         .build()
