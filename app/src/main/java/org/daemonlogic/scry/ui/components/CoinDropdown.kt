@@ -4,9 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -90,25 +93,32 @@ fun CoinDropdown(
                 singleLine = true,
                 modifier = Modifier.padding(8.dp).testTag("coin_search_input"),
             )
-            if (matches.isEmpty()) {
-                DropdownMenuItem(text = { Text("No coins", color = TextTertiary) }, onClick = {})
-            }
-            matches.forEach { coin ->
-                DropdownMenuItem(
-                    modifier = Modifier.testTag("coin_option_${coin}"),
-                    text = {
-                        Text(
-                            coin,
-                            color = TextPrimary,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    },
-                    onClick = {
-                        onCoinSelected(coin)
-                        expanded = false
-                        query = ""
-                    },
-                )
+            Column(
+                modifier =
+                    Modifier
+                        .heightIn(max = 240.dp)
+                        .verticalScroll(rememberScrollState()),
+            ) {
+                if (matches.isEmpty()) {
+                    DropdownMenuItem(text = { Text("No coins", color = TextTertiary) }, onClick = {})
+                }
+                matches.forEach { coin ->
+                    DropdownMenuItem(
+                        modifier = Modifier.testTag("coin_option_${coin}"),
+                        text = {
+                            Text(
+                                coin,
+                                color = TextPrimary,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        },
+                        onClick = {
+                            onCoinSelected(coin)
+                            expanded = false
+                            query = ""
+                        },
+                    )
+                }
             }
         }
     }

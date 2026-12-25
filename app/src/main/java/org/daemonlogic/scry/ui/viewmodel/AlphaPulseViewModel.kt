@@ -4,10 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.model.ModelDownloadState
+import org.daemonlogic.scry.data.network.BinanceSpotCoins
 
 data class AlphaPulseUiState(
     val selectedSymbol: String = "",
@@ -30,7 +32,39 @@ class AlphaPulseViewModel(
     private val _uiState = MutableStateFlow(AlphaPulseUiState())
     val uiState: StateFlow<AlphaPulseUiState> = _uiState.asStateFlow()
 
-    fun ensureBooted() {}
+    private var bootStarted = false
+
+    /** Starts the screening pipeline once, the first time the AlphaPulse surface is shown. */
+    fun ensureBooted() {
+        if (bootStarted) return
+        bootStarted = true
+        loadActiveCoins()
+    }
+
+    /**
+     * Populates the coin dropdown with every non-dead (TRADING) Binance spot
+     * coin. A failed fetch leaves the previous list untouched.
+     */
+    fun loadActiveCoins() {
+        viewModelScope.launch {
+            val coins = runCatching { BinanceSpotCoins.fetch() }.getOrNull().orEmpty()
+            if (coins.isNotEmpty()) {
+                _uiState.value = _uiState.value.copy(allActiveCoins = coins)
+            }
+        }
+    }
+
+    /** Alias for [loadActiveCoins]. */
+    fun refreshActiveUniverseInBackground() = loadActiveCoins()
+
+    /** Alias returning the fetched list. */
+    suspend fun loadActiveUniverse(): List<String> {
+        val coins = runCatching { BinanceSpotCoins.fetch() }.getOrNull().orEmpty()
+        if (coins.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(allActiveCoins = coins)
+        }
+        return coins
+    }
 
     fun selectCoin(symbol: String) {
         _uiState.value = _uiState.value.copy(selectedSymbol = symbol)
