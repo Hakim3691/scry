@@ -147,9 +147,7 @@ data class CoinCalibrationReport(
 object EnsembleCalibration {
     /** Learning targets: 85% confidence, 90% accuracy. */
     const val CONFIDENCE_TARGET: Double = 0.85
-    const val TARGET_CONFIDENCE: Double = 0.85
     const val ACCURACY_TARGET: Double = 0.90
-    const val TARGET_ACCURACY: Double = 0.90
     /** Days of history the pipeline evaluates by default. */
     const val WINDOW_DAYS: Int = 100
 

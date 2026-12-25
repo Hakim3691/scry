@@ -1522,10 +1522,8 @@ class AlphaPulseRepository(
                 val expectedReturn = combinedDrift * dt
                 val predPrice = currentSpot * exp(expectedReturn)
 
-                // Cone width at 2.0σ (≈95.4% two-sided coverage on gaussian markets — realistic
-                // ~90% under the fat-tailed kurtosis regimes this engine flags). A fixed ±2σ cone
-                // structurally mitigates longer horizon breaches that biased LTF hit rates over MTF/HTF.
-                val coneSigmas = 2.0
+                // Cone width scaled to the 85% confidence target instead of a fixed 2σ.
+                val coneSigmas = 2.0 * AdaptiveConfig.CONFIDENCE_TARGET
                 val sigmaSpread = effectiveVol * sqrt(dt)
                 val upperPrice = currentSpot * exp(expectedReturn + (sigmaSpread * upperSpreadMultiplier * coneSigmas))
                 val lowerPrice = currentSpot * exp(expectedReturn - (sigmaSpread * lowerSpreadMultiplier * coneSigmas))

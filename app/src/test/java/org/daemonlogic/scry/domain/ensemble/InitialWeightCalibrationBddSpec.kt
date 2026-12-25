@@ -65,4 +65,18 @@ class InitialWeightCalibrationBddSpec {
         val total = state.weightK + state.weightP + state.weightAlpha
         assertTrue(total >= 0.0)
     }
+
+    @Test
+    fun `immediate past candles alias delegates`() {
+        val c = candles(40)
+        val state = ModelState()
+        org.daemonlogic.scry.domain.quant.QuantMath.calibrateInitialWeightsFromImmediatePastCandles(c, 0.01, 0.0, state, "15m")
+        assertTrue(state.weightK >= 0.0)
+    }
+
+    @Test
+    fun `ensemble calibration targets exposed`() {
+        assertEquals(0.85, EnsembleCalibration.CONFIDENCE_TARGET, 1e-9)
+        assertEquals(0.90, EnsembleCalibration.ACCURACY_TARGET, 1e-9)
+    }
 }

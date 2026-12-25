@@ -87,9 +87,7 @@ object EnsembleWeighting {
 
     /** Learning targets: 85% confidence, 90% accuracy. */
     const val CONFIDENCE_TARGET: Double = 0.85
-    const val TARGET_CONFIDENCE: Double = 0.85
     const val ACCURACY_TARGET: Double = 0.90
-    const val TARGET_ACCURACY: Double = 0.90
 
     const val CHRONOS_ID = "chronos"
     const val TIMESFM_ID = "timesfm"
@@ -252,7 +250,7 @@ object EnsembleWeighting {
     fun applyMultiplicativeWeightsUpdate(
         state: ModelState,
         squaredErrors: Map<String, Double>,
-        learningRate: Double = AdaptiveConfig.ENSEMBLE_LEARNING_RATE,
+        learningRate: Double = AdaptiveConfig.ENSEMBLE_LEARNING_RATE * AdaptiveConfig.ACCURACY_TARGET,
         minWeight: Double = AdaptiveConfig.ENSEMBLE_MIN_WEIGHT,
     ) {
         val mounted =
