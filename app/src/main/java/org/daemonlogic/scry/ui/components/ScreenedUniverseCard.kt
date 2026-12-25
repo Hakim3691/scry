@@ -150,39 +150,6 @@ fun ScreenedUniverseCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // SHOW ALL toggle: reveal every active pair and bypass the quant screen.
-                    Row(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (showAllActive) BrandAccent.copy(alpha = 0.2f) else BrandCard)
-                                .border(
-                                    1.dp,
-                                    if (showAllActive) BrandAccent.copy(alpha = 0.4f) else BrandBorder,
-                                    RoundedCornerShape(4.dp),
-                                ).clickable { onToggleShowAll(!showAllActive) }
-                                .testTag("universe_show_all")
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        if (showAllActive) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Active",
-                                tint = BrandAccent,
-                                modifier = Modifier.size(9.dp),
-                            )
-                        }
-                        Text(
-                            text = "SHOW ALL",
-                            color = if (showAllActive) BrandAccent else TextSecondary,
-                            fontSize = 7.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-
                     // <= $10 toggle chip
                     Row(
                         modifier =

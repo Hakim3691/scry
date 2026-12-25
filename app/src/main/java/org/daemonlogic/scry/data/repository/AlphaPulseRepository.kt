@@ -9,7 +9,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.daemonlogic.scry.core.Formatters
+import org.daemonlogic.scry.data.db.ActiveCoinsEntity
 import org.daemonlogic.scry.data.db.AppDatabase
+import org.daemonlogic.scry.data.db.CoinUniverseMetaEntity
 import org.daemonlogic.scry.data.db.DecisionRecordEntity
 import org.daemonlogic.scry.data.db.EnsembleWeightsEntity
 import org.daemonlogic.scry.data.db.PatternLedgerEntity
@@ -158,6 +160,9 @@ private const val CALIBRATION_PAGE_SIZE = 1000
 private const val CALIBRATION_MAX_PAGES = 8
 
 private const val DAY_MS = 24L * 60L * 60L * 1000L
+
+private const val COIN_UNIVERSE_SCHEMA_VERSION = 1
+private const val COIN_UNIVERSE_TTL_MS = 24L * 60L * 60L * 1000L
 
 /**
  * D7: catalogue candidates handed to the router per evaluation.
@@ -592,6 +597,74 @@ class AlphaPulseRepository(
         withContext(Dispatchers.IO) {
             val tickers = parseTickerRows(fetchTickerArray())
             ActiveUniverse.fromTickers(tickers, fetchTradingStatuses())
+        }
+
+    /** Scry PRD: cached active (non-dead) coin universe loaded from Room. */
+    suspend fun loadCachedActiveCoins(): List<ScreenedCoin> =
+        withContext(Dispatchers.IO) {
+            database.activeCoinsDao().getAll().map { entity ->
+                ScreenedCoin(
+                    symbol = entity.symbol,
+                    lastPrice = entity.lastPrice,
+                    highPrice = 0.0,
+                    lowPrice = 0.0,
+                    openPrice = 0.0,
+                    volume = 0.0,
+                    realTakerBuyRatio = 0.0,
+                    displacement = 0.0,
+                    exactOI = 0.0,
+                    volToOiRatio = 0.0,
+                    priceChangePercent = 0.0,
+                    calmarRatio = 0.0,
+                    sharpeRatio = 0.0,
+                    annualizedVol = 0.0,
+                    maxDrawdown = 0.0,
+                    daysPassedAll = 0,
+                    passedTodayAll = false,
+                    passed10DRule = false,
+                    filter1 =
+                        org.daemonlogic.scry.data.model
+                            .FilterBadgeData(false, ""),
+                    filter2 =
+                        org.daemonlogic.scry.data.model
+                            .FilterBadgeData(false, ""),
+                    filter3 =
+                        org.daemonlogic.scry.data.model
+                            .FilterBadgeData(false, ""),
+                    filter4 =
+                        org.daemonlogic.scry.data.model
+                            .FilterBadgeData(false, ""),
+                )
+            }
+        }
+
+    /** Scry PRD: validity check for the cached coin universe. */
+    suspend fun isCoinUniverseValid(): Boolean =
+        withContext(Dispatchers.IO) {
+            val meta = database.coinUniverseMetaDao().get() ?: return@withContext false
+            val now = clock()
+            meta.schemaVersion == COIN_UNIVERSE_SCHEMA_VERSION &&
+                now - meta.fetchedAtMs in 0..meta.ttlMs
+        }
+
+    /** Scry PRD: refresh + upsert the active coin universe when missing/stale/invalid. */
+    suspend fun refreshActiveCoins(): List<ScreenedCoin> =
+        withContext(Dispatchers.IO) {
+            val coins = loadActiveUniverse()
+            val now = clock()
+            database.withTransaction {
+                database.activeCoinsDao().replaceAll(
+                    coins.map { ActiveCoinsEntity(symbol = it.symbol, lastPrice = it.lastPrice) },
+                )
+                database.coinUniverseMetaDao().upsert(
+                    CoinUniverseMetaEntity(
+                        fetchedAtMs = now,
+                        ttlMs = COIN_UNIVERSE_TTL_MS,
+                        schemaVersion = COIN_UNIVERSE_SCHEMA_VERSION,
+                    ),
+                )
+            }
+            coins
         }
 
     /**

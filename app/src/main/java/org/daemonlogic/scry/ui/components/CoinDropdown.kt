@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.model.ScreenedCoin
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandCard
@@ -30,11 +33,6 @@ import org.daemonlogic.scry.ui.theme.BrandSurface
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 
-/**
- * A searchable coin dropdown that stays mounted and visible after selection.
- *
- * Spec Ref: Scry PRD - CoinDropdown.
- */
 @Composable
 fun CoinDropdown(
     modifier: Modifier = Modifier,
@@ -44,7 +42,18 @@ fun CoinDropdown(
     testTag: String = "coin_dropdown",
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val label = coins.firstOrNull { it.symbol == selectedSymbol }?.symbol ?: selectedSymbol
+    var query by remember { mutableStateOf("") }
+    val selected = coins.firstOrNull { it.symbol == selectedSymbol }
+    val label =
+        if (selected != null) {
+            "${selected.symbol.replace("USDT", "")} (${Formatters.formatPrice5Dec(selected.lastPrice)})"
+        } else if (selectedSymbol.isNotBlank()) {
+            selectedSymbol
+        } else {
+            "Select coin"
+        }
+    val matches =
+        if (query.isBlank()) coins else coins.filter { it.symbol.contains(query, ignoreCase = true) }
 
     Box(
         modifier =
@@ -56,7 +65,7 @@ fun CoinDropdown(
                 .testTag(testTag)
                 .padding(8.dp),
     ) {
-        Text(text = if (label.isBlank()) "Select coin" else label, color = TextPrimary)
+        Text(text = label, color = TextPrimary)
         Icon(
             imageVector = Icons.Default.ArrowDropDown,
             contentDescription = "Open",
@@ -65,23 +74,40 @@ fun CoinDropdown(
         )
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = {
+                expanded = false
+                query = ""
+            },
             modifier =
                 Modifier
                     .background(BrandSurface)
                     .border(1.dp, BrandBorder)
                     .heightIn(max = 300.dp),
         ) {
-            if (coins.isEmpty()) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search coin…", color = TextTertiary) },
+                singleLine = true,
+                modifier = Modifier.padding(8.dp).testTag("coin_search_input"),
+            )
+            if (matches.isEmpty()) {
                 DropdownMenuItem(text = { Text("No coins", color = TextTertiary) }, onClick = {})
             }
-            coins.forEach { coin ->
+            matches.forEach { coin ->
                 DropdownMenuItem(
                     modifier = Modifier.testTag("coin_option_${coin.symbol}"),
-                    text = { Text(coin.symbol, color = TextPrimary) },
+                    text = {
+                        Text(
+                            "${coin.symbol.replace("USDT", "")} (${Formatters.formatPrice5Dec(coin.lastPrice)})",
+                            color = TextPrimary,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    },
                     onClick = {
                         onCoinSelected(coin.symbol)
                         expanded = false
+                        query = ""
                     },
                 )
             }

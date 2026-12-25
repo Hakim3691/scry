@@ -8,13 +8,13 @@ import org.daemonlogic.scry.data.model.ScreenedCoin
  * Why this exists
  * ---------------
  * The default (`showAllActive = false`) list is the quant-screened universe: the four
- * institutional filters, then Calmar > 0 and Sharpe > 0. The `SHOW ALL` list is the full
+ * institutional filters, then Calmar > 0 and Sharpe > 0. The `ALL ACTIVE` list is the full
  * active universe returned by [ActiveUniverse], including coins the quant screen
  * rejected. Both switches are plain predicates over those two inputs; they do not mutate
  * or cache a third list, so toggling either one cannot leave stale rows behind.
  *
  * Order of operations:
- * 1. choose the base list (`SHOW ALL` on -> active universe, off -> quant screen);
+ * 1. choose the base list (`ALL ACTIVE` on -> active universe, off -> quant screen);
  * 2. apply `<= $10 Only` when it is on;
  * 3. keep the inspected coin reachable (C-99);
  * 4. apply the dropdown's type-to-filter query.

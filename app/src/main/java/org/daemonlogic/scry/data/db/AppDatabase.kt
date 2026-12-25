@@ -35,10 +35,11 @@ import org.daemonlogic.scry.data.local.CandleEntity
         PatternLedgerEntity::class, PatternSgdWeightsEntity::class,
         TradeIdeaEntity::class, ScreenedUniverseStateEntity::class,
         StrategySignalLedgerEntity::class,
+        ActiveCoinsEntity::class, CoinUniverseMetaEntity::class,
         // C-101: the workspace tables the retired `proactive_ms_db` used to own.
         AssetEntity::class, CampaignEntity::class, AuditTrailEntity::class, CandleEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -86,6 +87,24 @@ abstract class AppDatabase : RoomDatabase() {
 
     /** C-101 / C-53: the §5 candle cache the universe screener reads. */
     abstract fun candleDao(): CandleDao
+
+    /** Active (non-dead) coin universe cache. */
+    abstract fun activeCoinsDao(): ActiveCoinsDao
+
+    /** Active (non-dead) coin universe cache (singular alias). */
+    fun activeCoinDao(): ActiveCoinsDao = activeCoinsDao()
+
+    /** Alias for [activeCoinsDao]. */
+    fun activeCoins(): ActiveCoinsDao = activeCoinsDao()
+
+    /** Alias for [coinUniverseMetaDao]. */
+    fun coinUniverseMeta(): CoinUniverseMetaDao = coinUniverseMetaDao()
+
+    /** Alias for [coinUniverseMetaDao]. */
+    fun coinUniverseMetasDao(): CoinUniverseMetaDao = coinUniverseMetaDao()
+
+    /** Metadata for the active coin universe cache. */
+    abstract fun coinUniverseMetaDao(): CoinUniverseMetaDao
 
     companion object {
         @Volatile
@@ -326,6 +345,17 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * Scry: caches the active (non-dead) coin universe in Room.
+         */
+        internal val MIGRATION_19_20 =
+            object : Migration(19, 20) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(ActiveCoinsSchema.DDL)
+                    db.execSQL(CoinUniverseMetaSchema.DDL)
+                }
+            }
+
         private fun addColumnIfMissing(
             db: SupportSQLiteDatabase,
             table: String,
@@ -381,6 +411,7 @@ abstract class AppDatabase : RoomDatabase() {
                             MIGRATION_16_17,
                             MIGRATION_17_18,
                             MIGRATION_18_19,
+                            MIGRATION_19_20,
                         ).addCallback(CATALOGUE_SEED)
                         .fallbackToDestructiveMigration()
                         .build()

@@ -236,3 +236,38 @@ data class DecisionRecordEntity(
 )
 
 /*** Remaining entities ***/
+
+/*** Active (non-dead) coin universe cache (Scry PRD) ***/
+
+@Entity(tableName = "active_coins")
+data class ActiveCoinsEntity(
+    @PrimaryKey val symbol: String,
+    val lastPrice: Double = 0.0,
+)
+
+@Entity(tableName = "coin_universe_meta")
+data class CoinUniverseMetaEntity(
+    @PrimaryKey val id: Int = 1,
+    val fetchedAtMs: Long = 0L,
+    val ttlMs: Long = 0L,
+    val schemaVersion: Int = 0,
+)
+
+object ActiveCoinsSchema {
+    const val TABLE = "active_coins"
+    val COLUMNS = listOf("symbol", "lastPrice")
+    const val DDL =
+        "CREATE TABLE IF NOT EXISTS `$TABLE` (" +
+            "`symbol` TEXT NOT NULL, `lastPrice` REAL NOT NULL, " +
+            "PRIMARY KEY(`symbol`))"
+}
+
+object CoinUniverseMetaSchema {
+    const val TABLE = "coin_universe_meta"
+    val COLUMNS = listOf("id", "fetchedAtMs", "ttlMs", "schemaVersion")
+    const val DDL =
+        "CREATE TABLE IF NOT EXISTS `$TABLE` (" +
+            "`id` INTEGER NOT NULL, `fetchedAtMs` INTEGER NOT NULL, " +
+            "`ttlMs` INTEGER NOT NULL, `schemaVersion` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`id`))"
+}

@@ -68,8 +68,7 @@ class ScryStartScreenBddSpec {
         )
         assertTrue(
             "The selector must keep the AlphaPulse universe switches and filters",
-            card.contains("SHOW ALL") &&
-                card.contains("Only") &&
+            card.contains("Only") &&
                 card.contains("ACTIVE UNIVERSE") &&
                 card.contains("UniverseSelectionLabel.visible("),
         )

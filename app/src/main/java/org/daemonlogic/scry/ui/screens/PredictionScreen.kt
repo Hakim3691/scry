@@ -151,11 +151,5 @@ fun PredictionScreen(
             showSettled = predictionUiState.showSettled,
             onToggleSettled = { value -> predictionViewModel?.setShowSettled(value) },
         )
-
-        Text(
-            text = "All horizons clamped to the Chronos-3 model horizon (\u2264 64).",
-            color = TextTertiary,
-            style = MaterialTheme.typography.labelSmall,
-        )
     }
 }

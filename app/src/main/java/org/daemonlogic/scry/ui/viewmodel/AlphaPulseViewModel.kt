@@ -77,15 +77,15 @@ data class AlphaPulseUiState(
     val isReady: Boolean = false,
     val screenedCoins: List<ScreenedCoin> = emptyList(),
     /**
-     * Full active USDT-perpetual universe before the quant screen. `SHOW ALL` reads this
+     * Full active USDT-perpetual universe before the quant screen. `ALL ACTIVE` reads this
      * list so coins rejected by Calmar/Sharpe become selectable instead of only changing
      * the header chrome.
      */
     val allActiveCoins: List<ScreenedCoin> = emptyList(),
     val selectedSymbol: String = "",
     val under10Only: Boolean = false,
-    /** v1.1.3: SHOW ALL — true bypasses the quant screen and offers every active pair. */
-    val showAllActive: Boolean = false,
+    /** v1.1.3: ALL ACTIVE — true bypasses the quant screen and offers every active pair. */
+    val showAllActive: Boolean = true,
     /** v1.1.3: midnight background training badge (`Training (00:00 BG)...` / `Models Updated HH:MM`). */
     val backgroundTrainingStatus: String = "Idle",
     /** v1.1.3: active-coin news ticker (RSS headlines + aggTrade whale prints). */
@@ -281,7 +281,7 @@ internal fun AlphaPulseUiState.liveHeadlinesFor(symbol: String): List<String> =
 /**
  * Applies the two universe switches without touching either source list.
  *
- * `SHOW ALL` and `<= $10 Only` are independent: the full active list is the base for the
+ * `ALL ACTIVE` and `<= $10 Only` are independent: the full active list is the base for the
  * former, the quant-screened list for the latter, and [UniverseCatalog] composes them
  * fresh on every read. Nothing is cached on the state, so switching back restores the
  * screened list and loading a new active snapshot cannot leave old rows behind.
@@ -332,6 +332,10 @@ class AlphaPulseViewModel(
     private var chronosDownloadJob: Job? = null
     private var calibrationJob: Job? = null
     private var activeUniverseJob: Job? = null
+
+    /** In-flight guard for the once-per-load active coin universe fetch. */
+    private var activeCoinsLoadJob: Job? = null
+    private var coinUniverseLoadJob: Job? = null
 
     /**
      * C-71: the session clock is persisted, so a recreated view model resumes it instead
@@ -413,6 +417,8 @@ class AlphaPulseViewModel(
         if (bootStarted) return
         bootStarted = true
         bootPipeline()
+        // Scry PRD: load cached active coins immediately and validate once per load.
+        ensureActiveCoinsLoaded()
         // Scry PRD Feature 1: first-load Chronos-3 download runs non-blocking on launch.
         ensureChronosDownload()
     }
@@ -461,7 +467,7 @@ class AlphaPulseViewModel(
      * Fetches the full active universe off the evaluation cycle.
      *
      * A fresh screen already returns it; this fills the gap after a warm launch that
-     * reused a cached screened universe, and when `SHOW ALL` is tapped before that fetch
+     * reused a cached screened universe, and when `ALL ACTIVE` is tapped before that fetch
      * has finished. A failed fetch leaves the previous list rather than clearing it.
      */
     private fun refreshActiveUniverseInBackground() {
@@ -474,6 +480,39 @@ class AlphaPulseViewModel(
                 }
             }
     }
+
+    /**
+     * Scry PRD: load the cached active (non-dead) coin universe immediately on startup,
+     * run the validity check once (coalesced via the in-flight guard), and refresh +
+     * upsert only when missing, stale, or invalid. Never re-fetched on search, toggle,
+     * or coin switch.
+     */
+    fun ensureActiveCoinsLoaded(force: Boolean = false) {
+        if (activeCoinsLoadJob?.isActive == true || coinUniverseLoadJob?.isActive == true) return
+        activeCoinsLoadJob =
+            viewModelScope.launch {
+                coinUniverseLoadJob = activeCoinsLoadJob
+                // Load cached coins from Room immediately.
+                val cached = runCatching { repository.loadCachedActiveCoins() }.getOrNull().orEmpty()
+                if (cached.isNotEmpty()) {
+                    _uiState.update { it.copy(allActiveCoins = cached) }
+                }
+                // Validity check once on load.
+                val valid = runCatching { repository.isCoinUniverseValid() }.getOrDefault(false)
+                if (!force && valid && cached.isNotEmpty()) return@launch
+                // Refresh and upsert only when missing, stale, or invalid.
+                val fresh = runCatching { repository.refreshActiveCoins() }.getOrNull()
+                if (!fresh.isNullOrEmpty()) {
+                    _uiState.update { it.copy(allActiveCoins = fresh) }
+                }
+            }
+    }
+
+    /** Alias for [ensureActiveCoinsLoaded]. */
+    fun loadActiveCoinsOnce(forceRefresh: Boolean = false) = ensureActiveCoinsLoaded(forceRefresh)
+
+    /** Alias for [ensureActiveCoinsLoaded]. */
+    fun ensureCoinUniverseLoaded() = ensureActiveCoinsLoaded()
 
     /**
      * C-62: this view model is not the only writer of the shared selection (the engine
@@ -896,7 +935,7 @@ class AlphaPulseViewModel(
 
     fun selectCoin(symbol: String) {
         val state = _uiState.value
-        // A coin visible only under SHOW ALL is selectable too; prefer the screened row
+        // A coin visible only under ALL ACTIVE is selectable too; prefer the screened row
         // when the symbol is in both because it carries the quant metrics. Reference
         // rows from the start-state fallback are selectable on a clean/offline launch.
         val coin =
@@ -1148,7 +1187,7 @@ class AlphaPulseViewModel(
             try {
                 val context = getApplication<Application>().applicationContext
                 val file = File(context.cacheDir, "AlphaPulse_Filtered_Universe.csv")
-                // v1.1.3: the export respects both switches (SHOW ALL and <= $10 Only).
+                // v1.1.3: the export respects both switches (ALL ACTIVE and <= $10 Only).
                 val rows = getFilteredCoins()
                 file.writeText(
                     buildString {

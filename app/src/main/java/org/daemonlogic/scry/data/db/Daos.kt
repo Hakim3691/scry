@@ -274,3 +274,33 @@ interface EnsembleWeightsDao {
     @Query("DELETE FROM ensemble_weights")
     suspend fun clearAll()
 }
+
+@Dao
+interface ActiveCoinsDao {
+    @Query("SELECT * FROM active_coins")
+    suspend fun getAll(): List<ActiveCoinsEntity>
+
+    @Query("SELECT * FROM active_coins")
+    fun getAllFlow(): kotlinx.coroutines.flow.Flow<List<ActiveCoinsEntity>>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun insertAll(coins: List<ActiveCoinsEntity>)
+
+    @Query("DELETE FROM active_coins")
+    suspend fun clearAll()
+
+    @androidx.room.Transaction
+    suspend fun replaceAll(coins: List<ActiveCoinsEntity>) {
+        clearAll()
+        insertAll(coins)
+    }
+}
+
+@Dao
+interface CoinUniverseMetaDao {
+    @Query("SELECT * FROM coin_universe_meta WHERE id = 1")
+    suspend fun get(): CoinUniverseMetaEntity?
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsert(meta: CoinUniverseMetaEntity)
+}
