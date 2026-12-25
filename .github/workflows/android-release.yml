@@ -63,9 +63,11 @@ jobs:
           APK="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
           echo "APK: ${APK}"
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          echo "Build tools: ${BT}"
           "$BT/aapt2" dump badging "$APK" | grep -E '^package:|^native-code:'
-          CERT="$("$BT/apksigner" verify --print-certs "$APK" |
-            sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          CERTS="$("$BT/apksigner" verify --print-certs "$APK" 2>&1)"
+          printf '%s\n' "$CERTS"
+          CERT="$(printf '%s\n' "$CERTS" | awk '/certificate SHA-256 digest:/ {print $NF; exit}')"
           EXPECTED="${RELEASE_CERT_SHA256:-$(sed -n 's/^debug=//p' signing-fingerprints.txt)}"
           if [ "$CERT" != "$EXPECTED" ]; then
             echo "::error::Signing certificate ${CERT} does not match pinned ${EXPECTED}"
