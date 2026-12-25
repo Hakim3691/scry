@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
                 if (!showResults || uiState.selectedSymbol.isBlank()) {
                     ScryStartScreen(
                         viewModel = viewModel,
+                        predictionViewModel = predictionViewModel,
                         onCoinSelected = { showResults = true },
                     )
                 } else {

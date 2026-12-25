@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.theme.BrandDark
 import org.daemonlogic.scry.ui.viewmodel.AlphaPulseViewModel
+import org.daemonlogic.scry.ui.viewmodel.PredictionViewModel
 
 /**
  * Minimalist start state: the AlphaPulse screened-universe selector card.
@@ -33,6 +34,7 @@ import org.daemonlogic.scry.ui.viewmodel.AlphaPulseViewModel
 fun ScryStartScreen(
     viewModel: AlphaPulseViewModel? = null,
     alphaPulseViewModel: AlphaPulseViewModel? = viewModel,
+    predictionViewModel: PredictionViewModel? = null,
     scrollState: Any? = null,
     onCoinSelected: () -> Unit = {},
 ) {
@@ -59,6 +61,7 @@ fun ScryStartScreen(
             selectedSymbol = uiState?.selectedSymbol.orEmpty(),
             onCoinSelected = { symbol ->
                 vm?.selectCoin(symbol)
+                predictionViewModel?.selectCoin(symbol)
                 onCoinSelected()
             },
         )

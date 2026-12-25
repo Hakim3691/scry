@@ -103,6 +103,7 @@ fun PredictionScreen(
             selectedSymbol = selectedSymbol,
             onCoinSelected = { symbol ->
                 vm?.selectCoin(symbol)
+                predictionViewModel?.selectCoin(symbol)
                 onChangeCoin()
             },
         )
