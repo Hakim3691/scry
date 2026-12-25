@@ -3,13 +3,19 @@ package org.daemonlogic.scry.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.daemonlogic.scry.data.db.ActiveCoinsEntity
+import org.daemonlogic.scry.data.db.AppDatabase
+import org.daemonlogic.scry.data.db.CoinUniverseMetaEntity
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.model.ModelDownloadState
 import org.daemonlogic.scry.data.network.BinanceSpotCoins
+import androidx.room.withTransaction
 
 data class AlphaPulseUiState(
     val selectedSymbol: String = "",
@@ -43,13 +49,52 @@ class AlphaPulseViewModel(
 
     /**
      * Populates the coin dropdown with every non-dead (TRADING) Binance spot
-     * coin. A failed fetch leaves the previous list untouched.
+     * coin. Cached in Room and refreshed at most once per day (TTL 24h); a
+     * failed fetch leaves the previous (cached) list untouched.
      */
-    fun loadActiveCoins() {
+    fun loadActiveCoins(force: Boolean = false) {
         viewModelScope.launch {
+            val context = getApplication<Application>().applicationContext
+            val db = AppDatabase.getDatabase(context)
+            // Load cached coins from Room immediately (fast, offline-capable).
+            val cached = withContext(Dispatchers.IO) {
+                db.activeCoinsDao().getAll().map { it.symbol }
+            }
+            val meta = withContext(Dispatchers.IO) {
+                db.coinUniverseMetaDao().get()
+            }
+            val now = System.currentTimeMillis()
+            val valid = meta != null &&
+                meta.schemaVersion == COIN_UNIVERSE_SCHEMA_VERSION &&
+                (now - meta.fetchedAtMs) in 0L..COIN_UNIVERSE_TTL_MS
+
+            if (cached.isNotEmpty()) {
+                _uiState.value = _uiState.value.copy(allActiveCoins = cached.sorted())
+            }
+            // Use cache when still valid and not forced.
+            if (cached.isNotEmpty() && !force && valid) return@launch
+
+            // Refresh from network (at most once per day).
             val coins = runCatching { BinanceSpotCoins.fetch() }.getOrNull().orEmpty()
             if (coins.isNotEmpty()) {
                 _uiState.value = _uiState.value.copy(allActiveCoins = coins)
+                withContext(Dispatchers.IO) {
+                    db.withTransaction {
+                        db.activeCoinsDao().replaceAll(
+                            coins.map { ActiveCoinsEntity(symbol = it, lastPrice = 0.0) },
+                        )
+                        db.coinUniverseMetaDao().upsert(
+                            CoinUniverseMetaEntity(
+                                fetchedAtMs = System.currentTimeMillis(),
+                                ttlMs = COIN_UNIVERSE_TTL_MS,
+                                schemaVersion = COIN_UNIVERSE_SCHEMA_VERSION,
+                            ),
+                        )
+                    }
+                }
+            } else if (cached.isNotEmpty()) {
+                // Network failed: keep showing cached list.
+                _uiState.value = _uiState.value.copy(allActiveCoins = cached.sorted())
             }
         }
     }
@@ -57,11 +102,27 @@ class AlphaPulseViewModel(
     /** Alias for [loadActiveCoins]. */
     fun refreshActiveUniverseInBackground() = loadActiveCoins()
 
-    /** Alias returning the fetched list. */
+    /** Alias returning the fetched list (forces a refresh). */
     suspend fun loadActiveUniverse(): List<String> {
         val coins = runCatching { BinanceSpotCoins.fetch() }.getOrNull().orEmpty()
         if (coins.isNotEmpty()) {
             _uiState.value = _uiState.value.copy(allActiveCoins = coins)
+            val context = getApplication<Application>().applicationContext
+            val db = AppDatabase.getDatabase(context)
+            withContext(Dispatchers.IO) {
+                db.withTransaction {
+                    db.activeCoinsDao().replaceAll(
+                        coins.map { ActiveCoinsEntity(symbol = it, lastPrice = 0.0) },
+                    )
+                    db.coinUniverseMetaDao().upsert(
+                        CoinUniverseMetaEntity(
+                            fetchedAtMs = System.currentTimeMillis(),
+                            ttlMs = COIN_UNIVERSE_TTL_MS,
+                            schemaVersion = COIN_UNIVERSE_SCHEMA_VERSION,
+                        ),
+                    )
+                }
+            }
         }
         return coins
     }
@@ -90,3 +151,6 @@ class AlphaPulseViewModel(
 
     fun exportAndShareAuditCsv() {}
 }
+
+private const val COIN_UNIVERSE_SCHEMA_VERSION = 1
+private const val COIN_UNIVERSE_TTL_MS = 24L * 60L * 60L * 1000L
