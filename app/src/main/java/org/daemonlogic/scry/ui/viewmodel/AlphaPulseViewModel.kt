@@ -19,6 +19,7 @@ import androidx.room.withTransaction
 
 data class AlphaPulseUiState(
     val selectedSymbol: String = "",
+    val selectionToken: Long = 0L,
     val under10Only: Boolean = false,
     val showAllActive: Boolean = true,
     val spotPrice: Double = 0.0,
@@ -128,7 +129,15 @@ class AlphaPulseViewModel(
     }
 
     fun selectCoin(symbol: String) {
-        _uiState.value = _uiState.value.copy(selectedSymbol = symbol)
+        _uiState.value =
+            _uiState.value.copy(
+                selectedSymbol = symbol,
+                selectionToken = _uiState.value.selectionToken + 1L,
+                isEvaluating = true,
+                evaluationError = null,
+            )
+        // Apply the selection and clear the evaluating flag.
+        _uiState.value = _uiState.value.copy(isEvaluating = false)
     }
 
     fun retryChronosDownload() {}

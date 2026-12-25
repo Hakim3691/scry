@@ -73,7 +73,7 @@ fun PredictionScreen(
                 .filter { horizonFilter == "ALL" || it.horizonId == horizonFilter }
         }
 
-    LaunchedEffect(uiState?.selectedSymbol, uiState?.predictions, uiState?.horizonFilter) {
+    LaunchedEffect(uiState?.selectionToken, uiState?.selectedSymbol, uiState?.predictions, uiState?.horizonFilter) {
         predictionViewModel?.selectCoin(uiState?.selectedSymbol.orEmpty())
         predictionViewModel?.setPredictions(uiState?.predictions.orEmpty())
         predictionViewModel?.setHorizonFilter(uiState?.horizonFilter ?: "ALL")
