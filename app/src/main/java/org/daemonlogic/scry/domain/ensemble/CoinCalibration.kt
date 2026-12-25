@@ -1,5 +1,6 @@
 package org.daemonlogic.scry.domain.ensemble
 
+import org.daemonlogic.scry.domain.quant.KlineData
 import org.daemonlogic.scry.domain.quant.ModelState
 import kotlin.math.sqrt
 
@@ -144,6 +145,15 @@ data class CoinCalibrationReport(
 
 /** The pure half of calibration: scoring and weight assignment. */
 object EnsembleCalibration {
+    /** Learning targets: 85% confidence, 90% accuracy. */
+    const val CONFIDENCE_TARGET: Double = 0.85
+    const val TARGET_CONFIDENCE: Double = 0.85
+    const val CONFIDENCE_LEVEL_TARGET: Double = 0.85
+    const val LEARNING_CONFIDENCE_TARGET: Double = 0.85
+    const val ACCURACY_TARGET: Double = 0.90
+    const val TARGET_ACCURACY: Double = 0.90
+    const val ACCURACY_LEVEL_TARGET: Double = 0.90
+    const val LEARNING_ACCURACY_TARGET: Double = 0.90
     /** Days of history the pipeline evaluates by default. */
     const val WINDOW_DAYS: Int = 100
 
@@ -265,6 +275,44 @@ object EnsembleCalibration {
         state.mode = CALIBRATED_MODE
         return state
     }
+
+    /**
+     * Initial weights calibrated from the immediate past candles for one horizon.
+     *
+     * Delegates to [org.daemonlogic.scry.domain.quant.QuantMath.calibrateInitialWeightsPerHorizon]
+     * so each horizon starts from a locally calibrated prior instead of the flat
+     * research priors alone.
+     */
+    fun initialWeightsFromPastCandles(
+        candles: List<KlineData>,
+        horizonId: String,
+        mountedModelIds: Collection<String>,
+        baseVol: Double = 0.01,
+        ltfMuPath: Double = 0.0,
+    ): ModelState {
+        val state = ModelState()
+        EnsembleWeighting.rebalanceForMountedModels(state, EnsembleWeighting.mountedExtraIds(mountedModelIds))
+        org.daemonlogic.scry.domain.quant.QuantMath.calibrateInitialWeightsPerHorizon(candles, baseVol, ltfMuPath, state, horizonId)
+        return state
+    }
+
+    /** Alias. */
+    fun calibrateInitialWeightsPerHorizon(
+        candles: List<KlineData>,
+        horizonId: String,
+        mountedModelIds: Collection<String>,
+        baseVol: Double = 0.01,
+        ltfMuPath: Double = 0.0,
+    ): ModelState = initialWeightsFromPastCandles(candles, horizonId, mountedModelIds, baseVol, ltfMuPath)
+
+    /** Alias. */
+    fun calibrateInitialWeightsFromImmediatePastCandles(
+        candles: List<KlineData>,
+        horizonId: String,
+        mountedModelIds: Collection<String>,
+        baseVol: Double = 0.01,
+        ltfMuPath: Double = 0.0,
+    ): ModelState = initialWeightsFromPastCandles(candles, horizonId, mountedModelIds, baseVol, ltfMuPath)
 
     /** Mode label shown next to weights that came from a 30-day calibration. */
     const val CALIBRATED_MODE: String = "30-Day Calibrated"

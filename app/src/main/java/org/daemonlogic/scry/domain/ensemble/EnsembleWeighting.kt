@@ -85,6 +85,16 @@ object EnsembleWeighting {
      */
     const val SGD_GRADIENT_MULTIPLIER = 100_000.0
 
+    /** Learning targets: 85% confidence, 90% accuracy. */
+    const val CONFIDENCE_TARGET: Double = 0.85
+    const val TARGET_CONFIDENCE: Double = 0.85
+    const val CONFIDENCE_LEVEL_TARGET: Double = 0.85
+    const val LEARNING_CONFIDENCE_TARGET: Double = 0.85
+    const val ACCURACY_TARGET: Double = 0.90
+    const val TARGET_ACCURACY: Double = 0.90
+    const val ACCURACY_LEVEL_TARGET: Double = 0.90
+    const val LEARNING_ACCURACY_TARGET: Double = 0.90
+
     const val CHRONOS_ID = "chronos"
     const val TIMESFM_ID = "timesfm"
     const val KRONOS_ID = "kronos"

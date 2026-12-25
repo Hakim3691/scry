@@ -415,6 +415,63 @@ object QuantMath {
     }
 
     /**
+     * Per-horizon initial weight calibration from the immediate past candles.
+     *
+     * Uses the most recent candles (immediate past) for the given horizon instead
+     * of the full history, so each horizon starts from a locally calibrated prior.
+     * Delegates to [calibrateInitialWeightsFromHistory] on the immediate-past
+     * window; horizon id only selects the window size.
+     */
+    fun calibrateInitialWeightsPerHorizon(
+        klines: List<KlineData>,
+        baseVol: Double,
+        ltfMuPath: Double,
+        modelState: ModelState,
+        horizonId: String = "15m",
+    ) {
+        val horizonMinutes = when (horizonId.trim().lowercase()) {
+            "1m" -> 1
+            "5m" -> 5
+            "15m" -> 15
+            "30m" -> 30
+            "1h" -> 60
+            else -> 15
+        }
+        val windowSize = (horizonMinutes * 4).coerceAtLeast(25)
+        val window = if (klines.size <= windowSize) klines else klines.takeLast(windowSize)
+        calibrateInitialWeightsFromHistory(window, baseVol, ltfMuPath, modelState)
+    }
+
+    /** Alias: calibrate initial weights from immediate past candles per horizon. */
+    fun calibrateInitialWeightsFromImmediatePastCandles(
+        klines: List<KlineData>,
+        baseVol: Double,
+        ltfMuPath: Double,
+        modelState: ModelState,
+        horizonId: String = "15m",
+    ) = calibrateInitialWeightsPerHorizon(klines, baseVol, ltfMuPath, modelState, horizonId)
+
+    /** Alias: initial weights from past candles. */
+    fun initialWeightsFromPastCandles(
+        klines: List<KlineData>,
+        baseVol: Double,
+        ltfMuPath: Double,
+        modelState: ModelState,
+        horizonId: String = "15m",
+    ) = calibrateInitialWeightsPerHorizon(klines, baseVol, ltfMuPath, modelState, horizonId)
+
+    /** Alias accepting horizon minutes. */
+    fun calibrateInitialWeightsPerHorizonMinutes(
+        klines: List<KlineData>,
+        baseVol: Double,
+        ltfMuPath: Double,
+        modelState: ModelState,
+        horizonMinutes: Int = 15,
+    ) = calibrateInitialWeightsPerHorizon(klines, baseVol, ltfMuPath, modelState, when (horizonMinutes) {
+        1 -> "1m"; 5 -> "5m"; 15 -> "15m"; 30 -> "30m"; 60 -> "1h"; else -> "15m"
+    })
+
+    /**
      * Compute a fixed-bin volume profile over the close prices, along with VWAP,
      * point-of-control (POC), a 70% value area (VAH/VAL) and the 80% rotation rule.
      *
