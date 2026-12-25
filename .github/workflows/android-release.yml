@@ -78,8 +78,14 @@ jobs:
 
       - name: Generate checksums
         run: |
-          cd app/build/outputs/apk/release && sha256sum *.apk > SHA256SUMS.txt
-          cd ../../../bundle/release && (sha256sum *.aab >> SHA256SUMS.txt 2>/dev/null || true)
+          set -euo pipefail
+          APK_DIR=app/build/outputs/apk/release
+          AAB_DIR=app/build/outputs/bundle/release
+          (cd "$APK_DIR" && sha256sum *.apk) > "$APK_DIR/SHA256SUMS.txt"
+          if ls "$AAB_DIR"/*.aab >/dev/null 2>&1; then
+            (cd "$AAB_DIR" && sha256sum *.aab) >> "$APK_DIR/SHA256SUMS.txt"
+          fi
+          cat "$APK_DIR/SHA256SUMS.txt"
 
       - name: Publish signed artifact and checksum
         uses: softprops/action-gh-release@v2
