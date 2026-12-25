@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.model.ModelDownloadManager
-import org.daemonlogic.scry.domain.screener.ReferenceCoins
+
 import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.components.PredictionLedgerSection
 import org.daemonlogic.scry.ui.theme.BrandBearish
@@ -63,7 +63,7 @@ fun PredictionScreen(
     val modelDownloadState = remember { ModelDownloadManager.stateOf("chronos") }
 
     val selectedSymbol = predictionUiState.selectedSymbol
-    val baseSymbol = if (selectedSymbol.isBlank()) "\u2014" else ReferenceCoins.baseSymbol(selectedSymbol)
+    val baseSymbol = if (selectedSymbol.isBlank()) "\u2014" else selectedSymbol.replace("USDT", "")
     val predictions = predictionUiState.predictions
     val horizonFilter = predictionUiState.horizonFilter
     val rows =

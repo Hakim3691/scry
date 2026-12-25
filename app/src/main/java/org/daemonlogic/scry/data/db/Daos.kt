@@ -79,15 +79,6 @@ interface ScreenedCoinDao {
  * the venue it covered.
  */
 @Dao
-interface ScreenedUniverseStateDao {
-    @Query("SELECT * FROM screened_universe_state WHERE id = 1")
-    suspend fun get(): ScreenedUniverseStateEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(state: ScreenedUniverseStateEntity)
-}
-
-@Dao
 interface TradeBufferDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTrade(trade: TradeBufferEntity)

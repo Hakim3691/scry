@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import org.daemonlogic.scry.core.Formatters
-import org.daemonlogic.scry.data.model.ScreenedCoin
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandCard
 import org.daemonlogic.scry.ui.theme.BrandSurface
@@ -36,24 +35,24 @@ import org.daemonlogic.scry.ui.theme.TextTertiary
 @Composable
 fun CoinDropdown(
     modifier: Modifier = Modifier,
-    coins: List<ScreenedCoin>,
+    coins: List<String>,
     selectedSymbol: String = "",
     onCoinSelected: (String) -> Unit = {},
     testTag: String = "coin_dropdown",
 ) {
     var expanded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val selected = coins.firstOrNull { it.symbol == selectedSymbol }
+    val selected = coins.firstOrNull { it == selectedSymbol }
     val label =
         if (selected != null) {
-            "${selected.symbol.replace("USDT", "")} (${Formatters.formatPrice5Dec(selected.lastPrice)})"
+            selected
         } else if (selectedSymbol.isNotBlank()) {
             selectedSymbol
         } else {
             "Select coin"
         }
     val matches =
-        if (query.isBlank()) coins else coins.filter { it.symbol.contains(query, ignoreCase = true) }
+        if (query.isBlank()) coins else coins.filter { it.contains(query, ignoreCase = true) }
 
     Box(
         modifier =
@@ -96,16 +95,16 @@ fun CoinDropdown(
             }
             matches.forEach { coin ->
                 DropdownMenuItem(
-                    modifier = Modifier.testTag("coin_option_${coin.symbol}"),
+                    modifier = Modifier.testTag("coin_option_${coin}"),
                     text = {
                         Text(
-                            "${coin.symbol.replace("USDT", "")} (${Formatters.formatPrice5Dec(coin.lastPrice)})",
+                            coin,
                             color = TextPrimary,
                             fontFamily = FontFamily.Monospace,
                         )
                     },
                     onClick = {
-                        onCoinSelected(coin.symbol)
+                        onCoinSelected(coin)
                         expanded = false
                         query = ""
                     },

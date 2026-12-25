@@ -177,7 +177,8 @@ object ModelDownloadStore {
     internal fun installedFile(modelId: String): File? {
         val ctx = appContext ?: return null
         val source = sources.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) } ?: return null
-        return File(ModelFileLocator.getModelDirectory(source.modelId, ctx), source.fileName)
+        val dir = File(ctx.filesDir, "models/${source.modelId}").apply { mkdirs() }
+        return File(dir, source.fileName)
     }
 
     private fun initialStates(ready: Set<String>): Map<String, ModelDownloadState> =

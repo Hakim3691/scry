@@ -15,7 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.daemonlogic.scry.ui.components.ScreenedUniverseCard
+import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.theme.BrandDark
 import org.daemonlogic.scry.ui.viewmodel.AlphaPulseViewModel
 
@@ -54,21 +54,13 @@ fun ScryStartScreen(
     ) {
         ChronosDownloadBanner(uiState = uiState, onRetry = { vm?.retryChronosDownload() })
 
-        ScreenedUniverseCard(
-            modifier = Modifier.fillMaxWidth(),
-            screenedCoins = uiState?.screenedCoins.orEmpty(),
-            allActiveCoins = uiState?.allActiveCoins.orEmpty(),
+        CoinDropdown(
+            coins = uiState?.allActiveCoins.orEmpty(),
             selectedSymbol = uiState?.selectedSymbol.orEmpty(),
-            under10Only = uiState?.under10Only ?: false,
-            liveSpotPrice = uiState?.spotPrice ?: 0.0,
-            showAllActive = uiState?.showAllActive ?: false,
-            onSelectCoin = { symbol ->
+            onCoinSelected = { symbol ->
                 vm?.selectCoin(symbol)
                 onCoinSelected()
             },
-            onToggleUnder10 = { vm?.toggleUnder10Only(it) },
-            onToggleShowAll = { vm?.toggleShowAllUniverse(it) },
-            onExportUniverseClick = { vm?.export4TabUniverseCsv() },
         )
     }
 }

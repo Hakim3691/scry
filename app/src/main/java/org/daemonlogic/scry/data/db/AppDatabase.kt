@@ -16,12 +16,6 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import org.daemonlogic.scry.data.local.AssetDao
-import org.daemonlogic.scry.data.local.AssetEntity
-import org.daemonlogic.scry.data.local.AuditTrailDao
-import org.daemonlogic.scry.data.local.AuditTrailEntity
-import org.daemonlogic.scry.data.local.CampaignDao
-import org.daemonlogic.scry.data.local.CampaignEntity
 import org.daemonlogic.scry.data.local.CandleDao
 import org.daemonlogic.scry.data.local.CandleEntity
 
@@ -31,13 +25,9 @@ import org.daemonlogic.scry.data.local.CandleEntity
         TradeBufferEntity::class, OrderBookDeltaEntity::class,
         LiquidationHeatmapEntity::class, VolumeProfileSnapshotEntity::class,
         ModelRegistryEntity::class, SessionEntity::class, DecisionRecordEntity::class,
-        EnsembleWeightsEntity::class, ProactiveAuditLedgerEntity::class,
-        PatternLedgerEntity::class, PatternSgdWeightsEntity::class,
-        TradeIdeaEntity::class, ScreenedUniverseStateEntity::class,
-        StrategySignalLedgerEntity::class,
+        EnsembleWeightsEntity::class,
         ActiveCoinsEntity::class, CoinUniverseMetaEntity::class,
-        // C-101: the workspace tables the retired `proactive_ms_db` used to own.
-        AssetEntity::class, CampaignEntity::class, AuditTrailEntity::class, CandleEntity::class,
+        CandleEntity::class,
     ],
     version = 20,
     exportSchema = false,
@@ -46,9 +36,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun predictionDao(): PredictionDao
 
     abstract fun screenedCoinDao(): ScreenedCoinDao
-
-    /** C-37: the cached universe's age and coverage. */
-    abstract fun screenedUniverseStateDao(): ScreenedUniverseStateDao
 
     abstract fun tradeBufferDao(): TradeBufferDao
 
@@ -65,25 +52,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun decisionRecordDao(): DecisionRecordDao
 
     abstract fun ensembleWeightsDao(): EnsembleWeightsDao
-
-    abstract fun proactiveAuditLedgerDao(): ProactiveAuditLedgerDao
-
-    abstract fun patternLedgerDao(): PatternLedgerDao
-
-    /** D7: the persisted Trade Ideas Catalog the decision engine queries. */
-    abstract fun tradeIdeaDao(): TradeIdeaDao
-
-    /** C-56: the §74 strategy signals, one row per strategy per bar. */
-    abstract fun strategySignalLedgerDao(): StrategySignalLedgerDao
-
-    /** C-101: the live per-coin snapshots, moved here from the retired database. */
-    abstract fun assetDao(): AssetDao
-
-    /** C-101: the persisted campaign records. */
-    abstract fun campaignDao(): CampaignDao
-
-    /** C-101: the operator-visible audit trail. */
-    abstract fun auditTrailDao(): AuditTrailDao
 
     /** C-101 / C-53: the §5 candle cache the universe screener reads. */
     abstract fun candleDao(): CandleDao
@@ -167,7 +135,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_6_7 =
             object : Migration(6, 7) {
                 override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL(ProactiveAuditSchema.DDL)
+
                 }
             }
 
@@ -180,8 +148,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_7_8 =
             object : Migration(7, 8) {
                 override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL(PatternLedgerSchema.DDL)
-                    db.execSQL(PatternLedgerSchema.WEIGHTS_DDL)
+
                 }
             }
 
@@ -195,7 +162,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_8_9 =
             object : Migration(8, 9) {
                 override fun migrate(db: SupportSQLiteDatabase) {
-                    PatternLedgerSchema.MIGRATION_8_9_SQL.forEach { db.execSQL(it) }
+
                 }
             }
 
@@ -209,8 +176,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_9_10 =
             object : Migration(9, 10) {
                 override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL(CatalogueSchema.DDL)
-                    CatalogueSchema.seedStatements().forEach { db.execSQL(it) }
+
                 }
             }
 
@@ -223,7 +189,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_10_11 =
             object : Migration(10, 11) {
                 override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL(UniverseCacheSchema.DDL)
+
                 }
             }
 
@@ -235,7 +201,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_11_12 =
             object : Migration(11, 12) {
                 override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL(StrategySignalSchema.DDL_V12)
+
                 }
             }
 
@@ -246,7 +212,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_12_13 =
             object : Migration(12, 13) {
                 override fun migrate(db: SupportSQLiteDatabase) {
-                    StrategySignalSchema.MIGRATION_12_13_SQL.forEach { db.execSQL(it) }
+
                 }
             }
 
@@ -285,7 +251,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_14_15 =
             object : Migration(14, 15) {
                 override fun migrate(db: SupportSQLiteDatabase) {
-                    WorkspaceSchema.MIGRATION_14_15_SQL.forEach { db.execSQL(it) }
+
                 }
             }
 
@@ -381,9 +347,7 @@ abstract class AppDatabase : RoomDatabase() {
          */
         private val CATALOGUE_SEED =
             object : RoomDatabase.Callback() {
-                override fun onCreate(db: SupportSQLiteDatabase) {
-                    CatalogueSchema.seedStatements().forEach { db.execSQL(it) }
-                }
+                override fun onCreate(db: SupportSQLiteDatabase) { }
             }
 
         fun getDatabase(context: Context): AppDatabase =
