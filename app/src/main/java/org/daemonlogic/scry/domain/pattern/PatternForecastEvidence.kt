@@ -5,12 +5,11 @@ package org.daemonlogic.scry.domain.pattern
  *
  * Why this exists
  * ---------------
- * The price ledger already blends Chronos-3 and TimesFM into the cone it audits, but the
+ * The price ledger already blends Chronos-3 (W4) into the cone it audits, but the
  * pattern ledger was scoring pure candle geometry. That made "pattern prediction" a second,
  * weaker product hiding inside the same screen: two ledgers that disagree about whether a
- * model was consulted. This type carries the same models' weighted median move into the
- * pattern prediction, so the pattern row records which TSFMs spoke and whether they agreed
- * with the formation the classifier found.
+ * model was consulted. This type carries W4's median move into the pattern prediction, so
+ * the row records whether W4 spoke.
  *
  * Rules
  * -----
@@ -28,7 +27,7 @@ package org.daemonlogic.scry.domain.pattern
  * Spec Ref: Directive §4 SGD Pipeline, §16 Model Strategy, C-25
  */
 data class PatternForecastEvidence(
-    /** `chronos`, `timesfm`, `chronos+timesfm`; empty when no model produced a forecast. */
+    /** `chronos`; empty when W4 produced no forecast. */
     val provider: String = "",
     /** Weighted ensemble median move over the horizon, in percent of spot. */
     val driftPct: Double = 0.0,
@@ -36,7 +35,7 @@ data class PatternForecastEvidence(
     val aligned: Boolean? = null,
     /** Probability the remaining candles of a forming formation complete, or null. */
     val mlProbability: Double? = null,
-    /** `1 - |pA - pB|` between the two answering models; null with fewer than two. */
+    /** Always null now that W4 is the only pattern-forecast member. */
     val agreement: Double? = null,
     /** Age of the oldest contributing forecast at issue time; null when none answered. */
     val stalenessMs: Long? = null,

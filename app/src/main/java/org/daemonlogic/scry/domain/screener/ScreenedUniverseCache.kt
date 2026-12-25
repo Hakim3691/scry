@@ -181,29 +181,24 @@ object ScreenedUniverseRevalidation {
         previous: ScreenedUniverseSnapshot?,
         run: ScreenedUniverseSnapshot,
     ): ScreenedUniverseRefresh {
-        if (isUsable(run)) {
-            return ScreenedUniverseRefresh(run, UniverseRefreshOutcome.REFRESHED)
+        // A run that admitted at least one coin is a real universe and replaces the cache.
+        if (isUsable(run)) return ScreenedUniverseRefresh(run, UniverseRefreshOutcome.REFRESHED)
+
+        // Nothing admitted is a failed refresh only when the venue was never read. A run
+        // that screened pairs and admitted none is a verdict on the gate, not a broken
+        // feed.
+        val venueAnswered = run.screenedPairs > 0
+        val cached = previous?.takeIf { it.coins.isNotEmpty() }
+
+        return when {
+            cached != null && venueAnswered ->
+                ScreenedUniverseRefresh(cached, UniverseRefreshOutcome.NOTHING_QUALIFIED)
+            cached != null ->
+                ScreenedUniverseRefresh(cached, UniverseRefreshOutcome.KEPT_PREVIOUS)
+            venueAnswered ->
+                ScreenedUniverseRefresh(null, UniverseRefreshOutcome.NOTHING_QUALIFIED_NO_CACHE)
+            else ->
+                ScreenedUniverseRefresh(null, UniverseRefreshOutcome.NO_DATA)
         }
-        // Nothing admitted is only a failure when the venue was never read. A run that
-        // screened pairs and admitted none is a verdict on the gate, not a broken feed —
-        // and that holds whether or not there was a cache to fall back on.
-        val tickerSilent = run.screenedPairs == 0
-        val usablePrevious =
-            previous?.takeIf { it.coins.isNotEmpty() }
-                ?: return ScreenedUniverseRefresh(
-                    null,
-                    if (tickerSilent) {
-                        UniverseRefreshOutcome.NO_DATA
-                    } else {
-                        UniverseRefreshOutcome.NOTHING_QUALIFIED_NO_CACHE
-                    },
-                )
-        val outcome =
-            if (tickerSilent) {
-                UniverseRefreshOutcome.KEPT_PREVIOUS
-            } else {
-                UniverseRefreshOutcome.NOTHING_QUALIFIED
-            }
-        return ScreenedUniverseRefresh(usablePrevious, outcome)
     }
 }

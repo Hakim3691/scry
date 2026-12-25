@@ -10,8 +10,8 @@ package org.daemonlogic.scry.domain.ensemble
  * those error scores, what weights may the ensemble actually run with, per horizon and
  * per mounted tier?
  *
- * The three tiers are not cosmetic. A device that mounted only the core tri-factor must
- * never carry a W4/W5 weight, because a weight on a model that is not there is a
+ * The tiers are not cosmetic. A device that mounted only the core tri-factor must
+ * never carry a W4 weight, because a weight on a model that is not there is a
  * permanent under-weighting of the models that are. So an unmounted component is
  * exactly 0.0, and the remaining components are renormalised to sum to 1.000 — the
  * invariant the whole forecast ladder depends on.
@@ -50,7 +50,6 @@ enum class EnsembleTier(
 ) {
     TRI_FACTOR(3),
     QUAD_FACTOR(4),
-    PENTA_FACTOR(5),
 }
 
 /** One model's error on the 30-day rolling-context evaluation of a horizon. */
@@ -74,13 +73,12 @@ data class CalibratedHorizonWeights(
     val w1Kinematic: Double,
     val w2PainPath: Double,
     val w3Confluence: Double,
-    val w4ChronosBolt: Double,
-    val w5TimesFm: Double,
+    val w4Chronos: Double,
     val orchestrationSource: String,
 ) {
     /** The invariant: a mounted tier distributes exactly its full budget. */
     val sumWeights: Double
-        get() = w1Kinematic + w2PainPath + w3Confluence + w4ChronosBolt + w5TimesFm
+        get() = w1Kinematic + w2PainPath + w3Confluence + w4Chronos
 }
 
 /**
@@ -124,14 +122,6 @@ class ThirtyDayBinanceCalibrationPipeline {
         val w1 = normalized.getOrElse(0) { 0.0 }
         val w2 = normalized.getOrElse(1) { 0.0 }
         val w3 = normalized.getOrElse(2) { 0.0 }
-        val w4 = normalized.getOrElse(3) { 0.0 }
-        val w5 =
-            if (tier.modelCount == 5) {
-                (1.0 - (w1 + w2 + w3 + w4)).coerceAtLeast(0.0)
-            } else {
-                0.0
-            }
-
         val source = if (needle3Available) NEEDLE3_SOURCE else DETERMINISTIC_SOURCE
 
         // The last active component absorbs the residual so the tier sums to 1.000.
@@ -146,7 +136,6 @@ class ThirtyDayBinanceCalibrationPipeline {
                     w2,
                     adjustedW3,
                     0.0,
-                    0.0,
                     source,
                 )
             }
@@ -160,20 +149,6 @@ class ThirtyDayBinanceCalibrationPipeline {
                     w2,
                     w3,
                     adjustedW4,
-                    0.0,
-                    source,
-                )
-            }
-            EnsembleTier.PENTA_FACTOR -> {
-                CalibratedHorizonWeights(
-                    symbol,
-                    horizon,
-                    tier,
-                    w1,
-                    w2,
-                    w3,
-                    w4,
-                    w5,
                     source,
                 )
             }

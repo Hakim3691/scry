@@ -43,17 +43,8 @@ fun CoinDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val selected = coins.firstOrNull { it.symbol == selectedSymbol }
-    val label =
-        if (selected != null) {
-            "${selected.symbol.replace("USDT", "")} (${Formatters.formatPrice5Dec(selected.lastPrice)})"
-        } else if (selectedSymbol.isNotBlank()) {
-            selectedSymbol
-        } else {
-            "Select coin"
-        }
-    val matches =
-        if (query.isBlank()) coins else coins.filter { it.symbol.contains(query, ignoreCase = true) }
+    val matches = matchesFor(coins, query)
+    val label = selectedLabel(coins, selectedSymbol)
 
     Box(
         modifier =
@@ -99,7 +90,7 @@ fun CoinDropdown(
                     modifier = Modifier.testTag("coin_option_${coin.symbol}"),
                     text = {
                         Text(
-                            "${coin.symbol.replace("USDT", "")} (${Formatters.formatPrice5Dec(coin.lastPrice)})",
+                            coinLabel(coin),
                             color = TextPrimary,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -114,3 +105,26 @@ fun CoinDropdown(
         }
     }
 }
+
+/** Label text shown in the closed dropdown. */
+private fun selectedLabel(
+    coins: List<ScreenedCoin>,
+    selectedSymbol: String,
+): String =
+    when {
+        selectedSymbol.isBlank() -> "Select coin"
+        else -> coins.firstOrNull { it.symbol == selectedSymbol }?.let(::coinLabel) ?: selectedSymbol
+    }
+
+/** The visible menu rows for [query], ignoring case and surrounding whitespace. */
+private fun matchesFor(
+    coins: List<ScreenedCoin>,
+    query: String,
+): List<ScreenedCoin> {
+    val term = query.trim()
+    if (term.isEmpty()) return coins
+    return coins.filter { it.symbol.contains(term, ignoreCase = true) }
+}
+
+/** `BTC (87250.00000)` style label for one coin row. */
+private fun coinLabel(coin: ScreenedCoin): String = "${coin.symbol.removeSuffix("USDT")} (${Formatters.formatPrice5Dec(coin.lastPrice)})"

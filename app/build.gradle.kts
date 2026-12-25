@@ -15,12 +15,50 @@ ktlint {
   android.set(true)
 }
 
-val versionCodeOffset = 10_000
-val localVersionBand = 1_000_000
+/**
+ * Base for every generated `versionCode`.
+ *
+ * `versionCode` must only ever rise: Android refuses to install an APK whose
+ * versionCode is lower than the installed copy and reports it as "package
+ * appears to be invalid". Earlier schemes (a CI run number, a local band or a
+ * one-off 2_000_000 override) could produce a code lower than an already
+ * published build, so the next APK refused to install over the last one. This
+ * base sits above every code shipped so far. Each release tag (`v1.0.N`) adds a
+ * fixed step of [tagVersionStep], so the code advances with the tag and cannot
+ * fall behind it when git history changes.
+ */
+val versionCodeBase = 20_000_000
+val tagVersionStep = 10_000
 
-val gitCommitCount =
-  providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
-    .standardOutput.asText.map { it.trim().toIntOrNull() ?: 0 }
+fun gitText(vararg args: String): String =
+  providers
+    .exec {
+      commandLine(listOf("git") + args)
+      isIgnoreExitValue = true
+    }
+    .standardOutput.asText.get().trim()
+
+val latestTag =
+  gitText("tag", "--sort=-v:refname", "--merged", "HEAD", "--list", "v*")
+    .lineSequence()
+    .firstOrNull()
+    .orEmpty()
+val latestTagNumber =
+  Regex("""^v\d+\.\d+\.(\d+)$""").matchEntire(latestTag)?.groupValues?.get(1)?.toIntOrNull()
+val commitsSinceTag =
+  if (latestTagNumber == null) {
+    0
+  } else {
+    gitText("rev-list", "--count", "$latestTag..HEAD").toIntOrNull() ?: 0
+  }
+val gitCommitCount = gitText("rev-list", "--count", "HEAD").toIntOrNull() ?: 0
+val computedVersionCode =
+  if (latestTagNumber == null) {
+    versionCodeBase + gitCommitCount
+  } else {
+    versionCodeBase + latestTagNumber * tagVersionStep +
+      commitsSinceTag.coerceIn(0, tagVersionStep - 1)
+  }
 
 android {
   namespace = "org.daemonlogic.scry"
@@ -31,13 +69,6 @@ android {
     minSdk = 24
     targetSdk = 36
 
-    val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
-    val commitCount = gitCommitCount.get()
-    val computedVersionCode = if (buildNumber > 0) {
-      versionCodeOffset + maxOf(buildNumber, commitCount)
-    } else {
-      versionCodeOffset + localVersionBand + commitCount
-    }
     versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: computedVersionCode
     val buildSha = System.getenv("GIT_SHA") ?: "dev"
     versionName = "1.0.$versionCode+$buildSha"

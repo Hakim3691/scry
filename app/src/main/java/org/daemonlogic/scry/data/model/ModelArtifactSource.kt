@@ -38,10 +38,8 @@ data class ModelArtifactSource(
 }
 
 /**
- * The published ONNX artifacts the dock installs.
- *
- * Both are ONNX Runtime builds of the upstream TSFMs, quantized to INT8 for
- * on-device inference. Sizes and SHA-256 digests are pinned to the exact bytes
+ * The published artifacts the dock installs: Chronos-3 (W4), Needle 3 and the
+ * News Catalyst Engine. Sizes and SHA-256 digests are pinned to the exact bytes
  * that were released, so [ModelArtifactInstaller] verifies what it mounts (see
  * `ModelArtifactSourceContractTest`, run in CI).
  */
@@ -70,30 +68,10 @@ object ModelArtifacts {
         )
 
     /**
-     * TimesFM 3.0, INT8, context 128 / horizon 64 — the ONNX export published for
-     * `google/timesfm-3.0-pytorch` (the upstream checkpoint ships safetensors only).
-     * The export folds normalization into the graph, so the adapter hands it raw
-     * prices and reads price-space quantiles back. Its licence is the upstream
-     * non-commercial TimesFM licence: the app downloads it from the exporter and
-     * does not redistribute the weights.
-     */
-    val TIMESFM =
-        ModelArtifactSource(
-            modelId = "timesfm",
-            displayName = "TimesFM 3.0",
-            microcopy = "Long-context transformer",
-            repoId = "yasserrmd/timesfm-3.0-onnx",
-            filePath = "timesfm3-int8-full-c128-h64.onnx",
-            sizeBytes = 338_353_269L,
-            sha256 = "24b41f1e72ca5c980b21ba336e7ee1f8319dd91fbcfda0944ba22784649ffb61",
-            upstreamUrl = "https://huggingface.co/google/timesfm-3.0-pytorch",
-        )
-
-    /**
      * Cactus Needle 3 - the on-device edge/orchestration model of §30.
      *
-     * Unlike the two TSFMs above this is a `.cact` checkpoint: the bytes are
-     * downloaded and verified here exactly like any other artifact, while the
+     * This is a `.cact` checkpoint: the bytes are downloaded and verified here
+     * exactly like any other artifact, while the
      * Cactus static engine (android-arm64/libneedle.a + needle.h, pinned in
      * [org.daemonlogic.scry.domain.decision.DecisionModelCatalog]) is what will
      * actually execute them. Size and digest were taken from the published file
@@ -133,25 +111,7 @@ object ModelArtifacts {
             upstreamUrl = "https://huggingface.co/agentlans/deberta-v3-xsmall-tweet-sentiment",
         )
 
-    /**
-     * Kronos-small (v1.1.3) — the W6 Candlestick Engine's external weights.
-     * Published safetensors checkpoint of `NeoQuasar/Kronos-small` (24.7M
-     * parameters), pinned to the exact blob size and SHA-256 reported by the
-     * host so the installer rejects a truncated or altered download.
-     */
-    val KRONOS =
-        ModelArtifactSource(
-            modelId = "kronos",
-            displayName = "Kronos-small",
-            microcopy = "Candlestick K-line forecaster",
-            repoId = "NeoQuasar/Kronos-small",
-            filePath = "model.safetensors",
-            sizeBytes = 98_980_656L,
-            sha256 = "b082dfcbd8e8c142a725c8bbb99781802f38fec81210e13479effb32b3c3e020",
-            upstreamUrl = "https://huggingface.co/NeoQuasar/Kronos-small",
-        )
-
-    val ALL: List<ModelArtifactSource> = listOf(CHRONOS, TIMESFM, KRONOS, NEEDLE3, NEWS_CATALYST)
+    val ALL: List<ModelArtifactSource> = listOf(CHRONOS, NEEDLE3, NEWS_CATALYST)
 
     fun byId(modelId: String): ModelArtifactSource? = ALL.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) }
 }

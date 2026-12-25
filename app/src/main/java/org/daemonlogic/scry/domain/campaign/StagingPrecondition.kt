@@ -52,7 +52,7 @@ enum class ComponentAvailability {
  * in one place that a BDD scenario can exercise directly.
  */
 data class StagingObservations(
-    /** Model tiers of the persisted forecast ladder, e.g. `Tri-Factor`, `Penta-Factor`. */
+    /** Model tiers of the persisted forecast ladder, e.g. `Tri-Factor`, `Quad-Factor`. */
     val forecastModelTypes: List<String> = emptyList(),
     /** Distinct forecast horizons in that ladder, e.g. `5m`, `15m`, `1h`. */
     val forecastHorizons: Set<String> = emptySet(),
@@ -131,8 +131,8 @@ object StagingPrecondition {
     /** The evidence a cold pipeline actually has: nothing observed, nothing ready. */
     fun unobserved(): StagingPreconditionVerdict = evaluate(emptyMap())
 
-    /** Model tiers that carry the TSFM block; a tri-factor ladder does not. */
-    val TSFM_MODEL_TYPES = setOf("Quad-Factor", "Penta-Factor", "Hexa-Factor")
+    /** Model tiers that carry W4 Chronos; a tri-factor ladder does not. */
+    val TSFM_MODEL_TYPES = setOf("Quad-Factor")
 
     /** The window the §22 liquidation heatmap describes. */
     const val HEATMAP_FRESHNESS_MS = 24L * 60L * 60L * 1000L

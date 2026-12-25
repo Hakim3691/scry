@@ -14,7 +14,7 @@ import java.security.MessageDigest
  * check would still accept same-size garbage. The only proof is the pinned SHA-256
  * the download was verified against in the first place.
  *
- * Hashing TimesFM (261 MB) on every launch would be wasteful, so the caller keeps a
+ * Hashing a large model file on every launch would be wasteful, so the caller keeps a
  * cheap `length:lastModified` token for files it has already verified and only
  * re-hashes when that token changes (a rewrite, a restore, a corruption).
  *

@@ -275,32 +275,45 @@ interface EnsembleWeightsDao {
     suspend fun clearAll()
 }
 
+/**
+ * The cached active (non-dead) coin universe.
+ *
+ * The table is small and read on every app start, so it has plain synchronous DAO
+ * methods that callers run on the IO dispatcher.
+ */
 @Dao
 interface ActiveCoinsDao {
     @Query("SELECT * FROM active_coins")
     suspend fun getAll(): List<ActiveCoinsEntity>
 
     @Query("SELECT * FROM active_coins")
-    fun getAllFlow(): kotlinx.coroutines.flow.Flow<List<ActiveCoinsEntity>>
+    fun getAllFlow(): Flow<List<ActiveCoinsEntity>>
 
-    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(coins: List<ActiveCoinsEntity>)
 
     @Query("DELETE FROM active_coins")
     suspend fun clearAll()
 
-    @androidx.room.Transaction
+    /**
+     * Replaces the whole cached universe in one transaction.
+     *
+     * A failed insert rolls back the delete, so a failed refresh can never leave an
+     * empty dropdown behind.
+     */
+    @Transaction
     suspend fun replaceAll(coins: List<ActiveCoinsEntity>) {
         clearAll()
         insertAll(coins)
     }
 }
 
+/** Metadata for the cached active coin universe: at most one row, with id = 1. */
 @Dao
 interface CoinUniverseMetaDao {
     @Query("SELECT * FROM coin_universe_meta WHERE id = 1")
     suspend fun get(): CoinUniverseMetaEntity?
 
-    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(meta: CoinUniverseMetaEntity)
 }

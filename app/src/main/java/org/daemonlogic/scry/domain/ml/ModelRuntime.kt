@@ -41,8 +41,8 @@ enum class InferenceBackend(
  * A model file on device plus the metadata required to deploy it safely.
  *
  * [licenseApproved] exists because the PRD explicitly requires model licensing
- * validation before a production checkpoint is selected (TimesFM 3.0 weights, for
- * example, carry restrictions). An artifact that is not approved is never loaded,
+ * validation before a production checkpoint is selected. An artifact that is not
+ * approved is never loaded,
  * even when the file and the runtime are both present.
  */
 data class ModelArtifact(

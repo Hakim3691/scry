@@ -8,7 +8,7 @@ import org.junit.Test
  * §14 / Unified Spec Part III §10 — New Fourth Forecasting Factor (TSFM) parity.
  *
  * The fourth factor is the Chronos-3 ONNX adapter, which sits alongside the
- * tri-factor core and (optionally) the TimesFM fifth factor. This spec drives it,
+ * tri-factor core as the only TSFM ensemble member. This spec drives it,
  * so breaking ONNX parity or re-introducing a cloud model breaks the build.
  *
  * Spec Ref: §14 New Fourth Forecasting Factor, Part III §10

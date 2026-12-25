@@ -401,9 +401,9 @@ object QuantMath {
                 var wAlpha = 0.5 * empiricalAlpha + 0.5 * 0.35
 
                 val total = wK + wP + wAlpha
-                // Keep ΣW = 1.000 across the whole ensemble: mounted W4/W5 members keep
-                // their share and the core tri-factor is fitted into the remaining budget.
-                val coreBudget = (1.0 - modelState.weight4 - modelState.weight5 - modelState.weight6).coerceAtLeast(0.0)
+                // Keep sum(W) = 1.000 across the whole ensemble: a mounted W4 keeps
+                // its share and the core tri-factor is fitted into the remaining budget.
+                val coreBudget = (1.0 - modelState.weight4).coerceAtLeast(0.0)
                 if (total > 0 && coreBudget > 0) {
                     modelState.weightK = wK / total * coreBudget
                     modelState.weightP = wP / total * coreBudget

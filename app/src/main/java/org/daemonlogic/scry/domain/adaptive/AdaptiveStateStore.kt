@@ -10,8 +10,6 @@ data class AdaptiveStateSnapshot(
     val weightP: Double,
     val weightAlpha: Double,
     val weight4: Double,
-    val weight5: Double,
-    val weight6: Double,
     val mode: String,
     val regimeMeans: DoubleArray,
     val regimeVariances: DoubleArray,
@@ -21,7 +19,7 @@ data class AdaptiveStateSnapshot(
 /**
  * Compact on-disk state for the adaptive layer.
  *
- * One tiny `key=value` text file (a few hundred bytes) persists the W1–W5
+ * One tiny `key=value` text file (a few hundred bytes) persists the W1-W4
  * weights, the Market Regime Engine's fitted emissions and the River-equivalent
  * meta-labeler parameters plus its sample count. The file is written atomically
  * (staging file then rename) so a killed process cannot leave a half state.
@@ -43,8 +41,6 @@ object AdaptiveStateStore {
                 appendLine("weightP=${num(modelState.weightP)}")
                 appendLine("weightAlpha=${num(modelState.weightAlpha)}")
                 appendLine("weight4=${num(modelState.weight4)}")
-                appendLine("weight5=${num(modelState.weight5)}")
-                appendLine("weight6=${num(modelState.weight6)}")
                 appendLine("mode=${modelState.mode}")
                 appendLine("regimeMeans=${join(regime.exportMeans())}")
                 appendLine("regimeVariances=${join(regime.exportVariances())}")
@@ -97,8 +93,6 @@ object AdaptiveStateStore {
             weightP = values["weightP"]?.toDoubleOrNull() ?: return null,
             weightAlpha = values["weightAlpha"]?.toDoubleOrNull() ?: return null,
             weight4 = values["weight4"]?.toDoubleOrNull() ?: return null,
-            weight5 = values["weight5"]?.toDoubleOrNull() ?: return null,
-            weight6 = values["weight6"]?.toDoubleOrNull() ?: 0.0,
             mode = values["mode"] ?: "Baseline Init",
             regimeMeans = regimeMeans,
             regimeVariances = regimeVariances,
@@ -127,8 +121,6 @@ object AdaptiveStateStore {
         modelState.weightP = snapshot.weightP
         modelState.weightAlpha = snapshot.weightAlpha
         modelState.weight4 = snapshot.weight4
-        modelState.weight5 = snapshot.weight5
-        modelState.weight6 = snapshot.weight6
         modelState.mode = snapshot.mode
         regime.restore(snapshot.regimeMeans, snapshot.regimeVariances)
         metaLabeler.restore(snapshot.meta)

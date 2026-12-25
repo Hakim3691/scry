@@ -28,12 +28,21 @@ On-device crypto price prediction for Android (`org.daemonlogic.scry`, arm64-v8a
 
 ## Release secrets
 
-The release workflow needs these GitHub repository secrets (environment `release`):
+The release workflow can use these GitHub repository secrets (environment `release`):
 
 - `ANDROID_KEYSTORE_BASE64` - base64-encoded release keystore.
 - `ANDROID_KEYSTORE_PASSWORD` - keystore password.
 - `ANDROID_KEY_ALIAS` - signing key alias.
 - `ANDROID_KEY_PASSWORD` - signing key password.
+- `RELEASE_CERT_SHA256` - expected certificate SHA-256 fingerprint.
+
+When `ANDROID_KEYSTORE_BASE64` is not set, the workflow restores the committed
+`debug.keystore.base64`. That is the same identity every published Scry APK uses,
+so each new release installs in place over the previous one.
+
+`versionCode` comes from the highest `v*` tag plus the commits since that tag,
+starting at `20_000_000`, so it only ever rises and never falls behind a
+published build.
 
 ## Offline guarantee
 

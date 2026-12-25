@@ -109,7 +109,7 @@ data class DecisionReport(
  *    find no convergence and stand aside.
  *
  * @param kinematicPct kinematic ensemble leg (K+P+Alpha) at the reference horizon, in %
- * @param tsfmPct mounted TSFM ensemble leg (Chronos+TimesFM) at the same horizon, in %
+ * @param tsfmPct mounted W4 Chronos ensemble leg at the same horizon, in %
  * @param bidRatioPct share of top-of-book notional resting on the bid, 0..100, or null
  *   when no usable book was read (C-39)
  * @param confluenceConfidence the engine's own confluence confidence [0,1]

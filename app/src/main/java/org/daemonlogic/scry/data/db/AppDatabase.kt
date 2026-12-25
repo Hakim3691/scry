@@ -91,22 +91,12 @@ abstract class AppDatabase : RoomDatabase() {
     /** Active (non-dead) coin universe cache. */
     abstract fun activeCoinsDao(): ActiveCoinsDao
 
-    /** Active (non-dead) coin universe cache (singular alias). */
-    fun activeCoinDao(): ActiveCoinsDao = activeCoinsDao()
-
-    /** Alias for [activeCoinsDao]. */
-    fun activeCoins(): ActiveCoinsDao = activeCoinsDao()
-
-    /** Alias for [coinUniverseMetaDao]. */
-    fun coinUniverseMeta(): CoinUniverseMetaDao = coinUniverseMetaDao()
-
-    /** Alias for [coinUniverseMetaDao]. */
-    fun coinUniverseMetasDao(): CoinUniverseMetaDao = coinUniverseMetaDao()
-
     /** Metadata for the active coin universe cache. */
     abstract fun coinUniverseMetaDao(): CoinUniverseMetaDao
 
     companion object {
+        private const val DATABASE_NAME = "alphapulse_db"
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -261,19 +251,12 @@ abstract class AppDatabase : RoomDatabase() {
                     // Idempotent: a table that already carries the column (a partially
                     // migrated device, or a fixture built at the current schema and then
                     // stepped back) must upgrade rather than fail with "duplicate column".
-                    var present = false
-                    db.query("PRAGMA table_info(`screened_coins`)").use { cursor ->
-                        val name = cursor.getColumnIndexOrThrow("name")
-                        while (cursor.moveToNext()) {
-                            if (cursor.getString(name) == "firstAdmittedAtMillis") present = true
-                        }
-                    }
-                    if (!present) {
-                        db.execSQL(
-                            "ALTER TABLE `screened_coins` ADD COLUMN `firstAdmittedAtMillis` " +
-                                "INTEGER NOT NULL DEFAULT 0",
-                        )
-                    }
+                    addColumnIfMissing(
+                        db = db,
+                        table = "screened_coins",
+                        column = "firstAdmittedAtMillis",
+                        definition = "INTEGER NOT NULL DEFAULT 0",
+                    )
                 }
             }
 
@@ -347,6 +330,9 @@ abstract class AppDatabase : RoomDatabase() {
 
         /**
          * Scry: caches the active (non-dead) coin universe in Room.
+         *
+         * Both tables come from their schema objects, so the migration creates the
+         * exact layout Room expects for [ActiveCoinsEntity] and [CoinUniverseMetaEntity].
          */
         internal val MIGRATION_19_20 =
             object : Migration(19, 20) {
@@ -358,7 +344,9 @@ abstract class AppDatabase : RoomDatabase() {
 
         /**
          * Scry: rebuilds the active-coin cache tables so their schema matches the
-         * entities exactly (fixes a Room identity-hash mismatch on upgrade).
+         * entities exactly. A device that reached version 20 with an older table layout
+         * would otherwise fail Room's identity check on open. Both tables are caches,
+         * so recreating them costs no user data.
          */
         internal val MIGRATION_20_21 =
             object : Migration(20, 21) {
@@ -370,23 +358,37 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * Adds a column only when it is missing, so a migration can be re-run safely.
+         */
         private fun addColumnIfMissing(
             db: SupportSQLiteDatabase,
             table: String,
             column: String,
             definition: String,
         ) {
-            var present = false
-            db.query("PRAGMA table_info(`$table`)").use { cursor ->
-                val name = cursor.getColumnIndex("name")
-                while (cursor.moveToNext()) {
-                    if (name >= 0 && cursor.getString(name) == column) present = true
-                }
-            }
-            if (!present) {
-                db.execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $definition")
-            }
+            if (hasColumn(db, table, column)) return
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $definition")
         }
+
+        /** True when [table] already has a column named [column]. */
+        private fun hasColumn(
+            db: SupportSQLiteDatabase,
+            table: String,
+            column: String,
+        ): Boolean =
+            db.query("PRAGMA table_info(`$table`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                if (nameIndex < 0) return@use false
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameIndex) == column) {
+                        found = true
+                        break
+                    }
+                }
+                found
+            }
 
         /**
          * A fresh install creates the catalogue table empty, so the published rows
@@ -400,38 +402,38 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
-        fun getDatabase(context: Context): AppDatabase =
-            INSTANCE ?: synchronized(this) {
-                val instance =
-                    Room
-                        .databaseBuilder(
-                            context.applicationContext,
-                            AppDatabase::class.java,
-                            "alphapulse_db",
-                        ).addMigrations(
-                            MIGRATION_3_4,
-                            MIGRATION_4_5,
-                            MIGRATION_5_6,
-                            MIGRATION_6_7,
-                            MIGRATION_7_8,
-                            MIGRATION_8_9,
-                            MIGRATION_9_10,
-                            MIGRATION_10_11,
-                            MIGRATION_11_12,
-                            MIGRATION_12_13,
-                            MIGRATION_13_14,
-                            MIGRATION_14_15,
-                            MIGRATION_15_16,
-                            MIGRATION_16_17,
-                            MIGRATION_17_18,
-                            MIGRATION_18_19,
-                            MIGRATION_19_20,
-                            MIGRATION_20_21,
-                        ).addCallback(CATALOGUE_SEED)
-                        .fallbackToDestructiveMigration()
-                        .build()
-                INSTANCE = instance
-                instance
+        /** Returns the single shared database instance, creating it on first use. */
+        fun getDatabase(context: Context): AppDatabase {
+            INSTANCE?.let { return it }
+            return synchronized(this) {
+                INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
             }
+        }
+
+        private fun buildDatabase(context: Context): AppDatabase =
+            Room
+                .databaseBuilder(context, AppDatabase::class.java, DATABASE_NAME)
+                .addMigrations(
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                    MIGRATION_9_10,
+                    MIGRATION_10_11,
+                    MIGRATION_11_12,
+                    MIGRATION_12_13,
+                    MIGRATION_13_14,
+                    MIGRATION_14_15,
+                    MIGRATION_15_16,
+                    MIGRATION_16_17,
+                    MIGRATION_17_18,
+                    MIGRATION_18_19,
+                    MIGRATION_19_20,
+                    MIGRATION_20_21,
+                ).addCallback(CATALOGUE_SEED)
+                .fallbackToDestructiveMigration()
+                .build()
     }
 }

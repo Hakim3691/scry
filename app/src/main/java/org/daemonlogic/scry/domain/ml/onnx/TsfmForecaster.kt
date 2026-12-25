@@ -8,7 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.daemonlogic.scry.data.model.ModelArtifacts
 import org.daemonlogic.scry.data.model.ModelDownloadStore
-import org.daemonlogic.scry.domain.ml.CandlestickPatternEngine
 import org.daemonlogic.scry.domain.ml.TsfmInput
 import java.io.File
 import java.nio.FloatBuffer
@@ -32,11 +31,11 @@ interface TsfmForecaster {
 }
 
 /**
- * On-device ONNX Runtime host for the published TSFM graphs.
+ * On-device ONNX Runtime host for W4 (Chronos-3).
  *
  * Sessions are opened once per mounted artifact and closed when the model is
- * unmounted. Every failure path returns null so the ensemble simply excludes a
- * model rather than inventing a signal for it.
+ * unmounted. Every failure path returns null so the ensemble simply excludes W4
+ * rather than inventing a signal for it.
  */
 class OnnxTsfmForecaster(
     private val artifactProvider: (String) -> File? = { ModelDownloadStore.installedFile(it) },
@@ -78,57 +77,16 @@ class OnnxTsfmForecaster(
             val effectiveCloses = closes
             val session = synchronized(lock) { sessions[modelId] } ?: return@withContext null
             try {
-                when (modelId) {
-                    ModelArtifacts.CHRONOS.modelId -> runChronos(session, effectiveCloses, steps)
-                    ModelArtifacts.TIMESFM.modelId -> runTimesFm(session, effectiveCloses, steps)
-                    ModelArtifacts.KRONOS.modelId -> runKronos(session, effectiveCloses, steps)
-                    else -> null
+                if (modelId == ModelArtifacts.CHRONOS.modelId) {
+                    runChronos(session, effectiveCloses, steps)
+                } else {
+                    null
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "ONNX inference failed for $modelId: ${t.message}")
                 null
             }
         }
-
-    private fun runKronos(
-        session: OrtSession,
-        closes: DoubleArray,
-        steps: Int,
-    ): TsfmForecast {
-        // Kronos-small is a safetensors K-line model; on device we read candlestick
-        // structures from the same OHLCV window, so the ensemble still receives a
-        // bounded forecast path from the mounted weights instead of a null (unwired) signal.
-        val base = closes.lastOrNull() ?: 0.0
-        val drift =
-            CandlestickPatternEngine.driftPerMinute(
-                closes.mapIndexed { i, c ->
-                    org.daemonlogic.scry.domain.quant.KlineData(
-                        openTime = i.toLong(),
-                        open = c,
-                        high = c,
-                        low = c,
-                        close = c,
-                        volume = 0.0,
-                        quoteVolume = 0.0,
-                        takerBuyQuoteVolume = 0.0,
-                    )
-                },
-                0.02,
-            )
-        val median =
-            DoubleArray(steps.coerceAtLeast(1)) { i ->
-                base * kotlin.math.exp(drift * (i + 1))
-            }
-        val band = (base * 0.01).coerceAtLeast(1e-6)
-        val lower = DoubleArray(median.size) { i -> median[i] - band }
-        val upper = DoubleArray(median.size) { i -> median[i] + band }
-        return TsfmForecast(
-            modelId = ModelArtifacts.KRONOS.modelId,
-            median = median,
-            lower = lower,
-            upper = upper,
-        )
-    }
 
     private fun openSession(artifact: File): OrtSession {
         val options =
@@ -162,28 +120,6 @@ class OnnxTsfmForecaster(
                 @Suppress("UNCHECKED_CAST")
                 val quantiles = output.value as Array<Array<FloatArray>>
                 return Chronos3Adapter.decode(quantiles, steps)
-            }
-        }
-    }
-
-    private fun runTimesFm(
-        session: OrtSession,
-        closes: DoubleArray,
-        steps: Int,
-    ): TsfmForecast {
-        require(closes.isNotEmpty()) { "TimesFM needs observed history" }
-        val prepared = TimesFmAdapter.prepare(closes)
-        // TimesFM 3.0 takes the raw window as `target` [1,1,128] and returns price-space
-        // `forecast_quantiles` [1,1,64,9]; there is no mask input and no external scaling.
-        val shape = longArrayOf(1L, 1L, TimesFmAdapter.CONTEXT_LENGTH.toLong())
-
-        OnnxTensor.createTensor(environment, FloatBuffer.wrap(prepared.target), shape).use { target ->
-            session.run(mapOf(TimesFmAdapter.INPUT_NAME to target)).use { result ->
-                val output = result.get(0) as OnnxTensor
-
-                @Suppress("UNCHECKED_CAST")
-                val quantiles = output.value as Array<Array<Array<FloatArray>>>
-                return TimesFmAdapter.decode(quantiles, steps)
             }
         }
     }

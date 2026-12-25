@@ -81,8 +81,6 @@ object ShadowModelTrainer {
                         shadowState.weightP,
                         shadowState.weightAlpha,
                         shadowState.weight4,
-                        shadowState.weight5,
-                        shadowState.weight6,
                     ),
                 regimeMeans = shadowRegime.exportMeans(),
                 regimeVariances = shadowRegime.exportVariances(),
@@ -95,8 +93,6 @@ object ShadowModelTrainer {
                                 EnsembleWeighting.TRANSFORMER_ID,
                                 EnsembleWeighting.ALPHA_ID,
                                 EnsembleWeighting.CHRONOS_ID,
-                                EnsembleWeighting.TIMESFM_ID,
-                                EnsembleWeighting.KRONOS_ID,
                             )
                     },
             )
@@ -108,7 +104,7 @@ object ModelHotSwapManager {
     const val WEIGHT_SUM_TOLERANCE: Double = 1e-4
 
     fun validate(candidate: ShadowCandidate): Boolean {
-        if (candidate.weights.size != 6) return false
+        if (candidate.weights.size != 4) return false
         if (candidate.weights.any { !it.isFinite() || it < -1e-12 }) return false
         val total = candidate.weights.sum()
         if (!total.isFinite() || abs(total - 1.0) > WEIGHT_SUM_TOLERANCE) return false
@@ -136,8 +132,6 @@ object ModelHotSwapManager {
                 weightP = weights[1]
                 weightAlpha = weights[2]
                 weight4 = weights[3]
-                weight5 = weights[4]
-                weight6 = weights[5]
                 mode = "Nightly Trained"
             }
         val probeRegime = MarketRegimeEngine()
@@ -158,8 +152,6 @@ object ModelHotSwapManager {
         liveState.weightP = candidateState.weightP
         liveState.weightAlpha = candidateState.weightAlpha
         liveState.weight4 = candidateState.weight4
-        liveState.weight5 = candidateState.weight5
-        liveState.weight6 = candidateState.weight6
         liveState.mode = candidateState.mode
         regime.restore(candidate.regimeMeans, candidate.regimeVariances)
         metaLabeler.restore(candidate.meta)

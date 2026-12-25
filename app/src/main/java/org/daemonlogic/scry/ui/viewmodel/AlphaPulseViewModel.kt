@@ -10,7 +10,9 @@ package org.daemonlogic.scry.ui.viewmodel
  */
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -53,6 +55,7 @@ import org.daemonlogic.scry.domain.quality.MicrostructureGuard
 import org.daemonlogic.scry.domain.quant.MarkovRegimeResult
 import org.daemonlogic.scry.domain.quant.ModelState
 import org.daemonlogic.scry.domain.screener.ReferenceCoins
+import org.daemonlogic.scry.domain.screener.ScreenedUniverseRefresh
 import org.daemonlogic.scry.domain.screener.ScreenedUniverseRevalidation
 import org.daemonlogic.scry.domain.screener.UniverseCatalog
 import org.daemonlogic.scry.domain.screener.UniverseRefreshOutcome
@@ -67,6 +70,12 @@ import java.util.Locale
 
 /** Horizon whose calibrated weights feed the live ensemble (the §29 reference horizon). */
 private const val CALIBRATION_REFERENCE_HORIZON = "15m"
+
+/** Log tag for view-model diagnostics. */
+private const val TAG = "AlphaPulseViewModel"
+
+/** File name of the exported universe CSV. */
+private const val UNIVERSE_CSV_NAME = "AlphaPulse_Filtered_Universe.csv"
 
 data class AlphaPulseUiState(
     val pipelineRunning: Boolean = true,
@@ -311,6 +320,171 @@ internal fun AlphaPulseUiState.universeCandidates(): List<ScreenedCoin> =
         under10Only = under10Only,
     )
 
+/** Accuracy and readiness numbers derived from one coin's predictions. */
+internal data class PredictionReadiness(
+    val totalSettled: Int,
+    val coneHitRatePct: Double?,
+    val ltfHitRatePct: Double?,
+    val ltfSettled: Int,
+    val mtfHitRatePct: Double?,
+    val mtfSettled: Int,
+    val htfHitRatePct: Double?,
+    val htfSettled: Int,
+    val isLtfReady: Boolean,
+    val isMtfReady: Boolean,
+    val isHtfReady: Boolean,
+)
+
+/**
+ * Computes hit rates and readiness badges for [predictions].
+ *
+ * LTF covers 1m+5m, MTF covers 15m+30m and HTF covers 1h. The count-based gates are
+ * the original readiness rule; a tier can also qualify with a >= 60% cone hit rate
+ * over at least 10 settled predictions, so one lucky hit never lights a badge.
+ */
+internal fun predictionReadiness(predictions: List<PredictionEntity>): PredictionReadiness {
+    val settled = predictions.filter { it.settled }
+
+    fun tierRate(horizons: Set<String>): Pair<Double?, Int> {
+        val tierSettled = settled.filter { it.horizonId in horizons }
+        return coneHitRatePct(tierSettled) to tierSettled.size
+    }
+
+    fun passesHitGate(
+        rate: Double?,
+        n: Int,
+    ): Boolean = rate != null && n >= 10 && rate >= 60.0
+
+    val (ltfRate, ltfN) = tierRate(setOf("1m", "5m"))
+    val (mtfRate, mtfN) = tierRate(setOf("15m", "30m"))
+    val (htfRate, htfN) = tierRate(setOf("1h"))
+
+    val count1m = settled.count { it.horizonId == "1m" }
+    val count5m = settled.count { it.horizonId == "5m" }
+    val count15m = settled.count { it.horizonId == "15m" }
+    val count30m = settled.count { it.horizonId == "30m" }
+    val count1h = settled.count { it.horizonId == "1h" }
+
+    return PredictionReadiness(
+        totalSettled = settled.size,
+        coneHitRatePct = coneHitRatePct(settled),
+        ltfHitRatePct = ltfRate,
+        ltfSettled = ltfN,
+        mtfHitRatePct = mtfRate,
+        mtfSettled = mtfN,
+        htfHitRatePct = htfRate,
+        htfSettled = htfN,
+        isLtfReady = (count1m >= 2 && count5m >= 1) || passesHitGate(ltfRate, ltfN),
+        isMtfReady = (count15m >= 2 && count30m >= 1) || passesHitGate(mtfRate, mtfN),
+        isHtfReady = (count30m >= 2 && count1h >= 1) || passesHitGate(htfRate, htfN),
+    )
+}
+
+/** Share of [settled] predictions whose realized price landed inside the cone. */
+private fun coneHitRatePct(settled: List<PredictionEntity>): Double? =
+    if (settled.isEmpty()) {
+        null
+    } else {
+        settled.count { it.inCone == true }.toDouble() / settled.size * 100.0
+    }
+
+/**
+ * The notice shown when a refresh did not replace the universe, or null on success.
+ *
+ * A silent ticker is reported as a failed refresh; a venue that answered and admitted
+ * nothing is reported as a screen with no qualifiers. The funnel summary is appended
+ * when present.
+ */
+internal fun retainedUniverseNotice(
+    outcome: UniverseRefreshOutcome,
+    cachedAgeLabel: String?,
+    funnelSummary: String?,
+): String? =
+    when (outcome) {
+        UniverseRefreshOutcome.KEPT_PREVIOUS ->
+            "Universe refresh failed — still showing the universe from $cachedAgeLabel"
+        UniverseRefreshOutcome.NOTHING_QUALIFIED ->
+            "No coin passed the screen this run — still showing the universe from $cachedAgeLabel"
+        UniverseRefreshOutcome.NO_DATA ->
+            "Universe refresh failed — no cached universe to show"
+        UniverseRefreshOutcome.NOTHING_QUALIFIED_NO_CACHE ->
+            "No coin passed the screen this run — nothing cached to fall back on"
+        UniverseRefreshOutcome.REFRESHED -> null
+    }?.let { notice ->
+        funnelSummary?.takeIf { it.isNotBlank() }?.let { "$notice · $it" } ?: notice
+    }
+
+/** The universe CSV offered by the export button: a header plus every visible coin. */
+internal fun universeCsv(rows: List<ScreenedCoin>): String =
+    buildString {
+        appendLine("symbol,lastPrice,calmarRatio,sharpeRatio,volume")
+        rows.forEach { coin ->
+            appendLine(
+                listOf(
+                    coin.symbol,
+                    coin.lastPrice,
+                    coin.calmarRatio,
+                    coin.sharpeRatio,
+                    coin.volume,
+                ).joinToString(","),
+            )
+        }
+    }
+
+/** CSV for the selected asset's pattern ledger rows, as the export button writes it. */
+internal fun patternLedgerCsv(
+    entries: List<PatternLedgerEntry>,
+    selectedSymbol: String,
+): String {
+    val baseAsset = selectedSymbol.removeSuffix("USDT")
+    val scopedEntries =
+        if (baseAsset.isNotBlank()) {
+            entries.filter { it.asset.equals(baseAsset, ignoreCase = true) }
+        } else {
+            entries
+        }
+    return buildString {
+        appendLine("timestamp,symbol,horizon,predictedPattern,realizedPattern,fitLoss,inCone")
+        for (entry in scopedEntries) {
+            val timestamp = String.format(Locale.US, "%d", entry.issuedTimestamp)
+            val symbol = entry.asset.removeSuffix("USDT")
+            val fitLoss = entry.fitLoss?.let { String.format(Locale.US, "%.2f", it) }.orEmpty()
+            // Same rule the screen counts: a settled row that matched its prediction.
+            val inCone =
+                if (entry.settled && entry.realizedPattern == entry.predictedPatternName) {
+                    "true"
+                } else {
+                    ""
+                }
+            append(
+                "$timestamp,$symbol,${entry.horizon},${entry.predictedPatternName}," +
+                    "${entry.realizedPattern.orEmpty()},$fitLoss,$inCone\n",
+            )
+        }
+    }
+}
+
+/** CSV for the trade-decision ledger rows, as the export button writes them. */
+internal fun decisionLedgerCsv(rows: List<DecisionLedgerRow>): String =
+    buildString {
+        appendLine("issued_at,symbol,horizon,state,confidence,source,reason,result,realized")
+        for (row in rows) {
+            val record = row.record
+            val result =
+                when (row.hit) {
+                    true -> "HIT"
+                    false -> "MISS"
+                    null -> "PENDING"
+                }
+            val realized = row.realizedPrice?.let { String.format(Locale.US, "%.5f", it) }.orEmpty()
+            append(
+                "${record.issuedTimestamp},${record.symbol},${record.referenceHorizon}," +
+                    "${record.state},${String.format(Locale.US, "%.4f", record.confidence)}," +
+                    "${record.source},\"${record.reason.replace("\"", "'")}\",$result,$realized\n",
+            )
+        }
+    }
+
 class AlphaPulseViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -335,7 +509,6 @@ class AlphaPulseViewModel(
 
     /** In-flight guard for the once-per-load active coin universe fetch. */
     private var activeCoinsLoadJob: Job? = null
-    private var coinUniverseLoadJob: Job? = null
 
     /**
      * C-71: the session clock is persisted, so a recreated view model resumes it instead
@@ -474,7 +647,11 @@ class AlphaPulseViewModel(
         if (activeUniverseJob?.isActive == true) return
         activeUniverseJob =
             viewModelScope.launch {
-                val coins = runCatching { repository.loadActiveUniverse() }.getOrNull().orEmpty()
+                val coins =
+                    runCatching { repository.loadActiveUniverse() }
+                        .onFailure { Log.w(TAG, "Active universe refresh failed: ${it.message}") }
+                        .getOrNull()
+                        .orEmpty()
                 if (coins.isNotEmpty()) {
                     _uiState.update { it.copy(allActiveCoins = coins) }
                 }
@@ -483,36 +660,44 @@ class AlphaPulseViewModel(
 
     /**
      * Scry PRD: load the cached active (non-dead) coin universe immediately on startup,
-     * run the validity check once (coalesced via the in-flight guard), and refresh +
-     * upsert only when missing, stale, or invalid. Never re-fetched on search, toggle,
-     * or coin switch.
+     * check its validity once (coalesced by the in-flight guard), and refresh + store it
+     * only when missing, stale or invalid. Search, toggles and coin switches never
+     * trigger a new fetch.
      */
     fun ensureActiveCoinsLoaded(force: Boolean = false) {
-        if (activeCoinsLoadJob?.isActive == true || coinUniverseLoadJob?.isActive == true) return
+        if (activeCoinsLoadJob?.isActive == true) return
         activeCoinsLoadJob =
             viewModelScope.launch {
-                coinUniverseLoadJob = activeCoinsLoadJob
-                // Load cached coins from Room immediately.
-                val cached = runCatching { repository.loadCachedActiveCoins() }.getOrNull().orEmpty()
-                if (cached.isNotEmpty()) {
-                    _uiState.update { it.copy(allActiveCoins = cached) }
-                }
-                // Validity check once on load.
-                val valid = runCatching { repository.isCoinUniverseValid() }.getOrDefault(false)
-                if (!force && valid && cached.isNotEmpty()) return@launch
-                // Refresh and upsert only when missing, stale, or invalid.
-                val fresh = runCatching { repository.refreshActiveCoins() }.getOrNull()
-                if (!fresh.isNullOrEmpty()) {
+                val cached = loadCachedActiveCoinsIntoState()
+                val cacheIsValid =
+                    runCatching { repository.isCoinUniverseValid() }
+                        .onFailure { Log.w(TAG, "Coin universe validation failed: ${it.message}") }
+                        .getOrDefault(false)
+                if (!force && cacheIsValid && cached.isNotEmpty()) return@launch
+
+                val fresh =
+                    runCatching { repository.refreshActiveCoins() }
+                        .onFailure { Log.w(TAG, "Coin universe refresh failed: ${it.message}") }
+                        .getOrNull()
+                        .orEmpty()
+                if (fresh.isNotEmpty()) {
                     _uiState.update { it.copy(allActiveCoins = fresh) }
                 }
             }
     }
 
-    /** Alias for [ensureActiveCoinsLoaded]. */
-    fun loadActiveCoinsOnce(forceRefresh: Boolean = false) = ensureActiveCoinsLoaded(forceRefresh)
-
-    /** Alias for [ensureActiveCoinsLoaded]. */
-    fun ensureCoinUniverseLoaded() = ensureActiveCoinsLoaded()
+    /** Shows the cached active coins immediately and returns them for validation. */
+    private suspend fun loadCachedActiveCoinsIntoState(): List<ScreenedCoin> {
+        val cached =
+            runCatching { repository.loadCachedActiveCoins() }
+                .onFailure { Log.w(TAG, "Could not read cached active coins: ${it.message}") }
+                .getOrNull()
+                .orEmpty()
+        if (cached.isNotEmpty()) {
+            _uiState.update { it.copy(allActiveCoins = cached) }
+        }
+        return cached
+    }
 
     /**
      * C-62: this view model is not the only writer of the shared selection (the engine
@@ -550,7 +735,8 @@ class AlphaPulseViewModel(
     /** Mirrors persisted download state into the UI and rebalances on every new mount. */
     private fun observeModelDownloads() {
         viewModelScope.launch {
-            var previouslyReady = ModelDownloadStore.readyModelIds().toSet()
+            var previouslyMounted =
+                EnsembleWeighting.mountedExtraIds(ModelDownloadStore.readyModelIds()).toSet()
             ModelDownloadStore.states.collect { downloads ->
                 val readyIds =
                     downloads.values
@@ -558,12 +744,12 @@ class AlphaPulseViewModel(
                         .map { it.modelId }
                         .sorted()
                 val mounted = EnsembleWeighting.mountedExtraIds(readyIds)
-                val newlyReady = readyIds.toSet() - previouslyReady
+                val newlyMounted = mounted.filter { it !in previouslyMounted }
 
                 _uiState.update { state ->
                     // Fresh instance so recomposition observes the rebalanced weights.
                     val rebalanced = state.modelState.copy()
-                    if (newlyReady.isNotEmpty()) {
+                    if (newlyMounted.isNotEmpty()) {
                         EnsembleWeighting.rebalanceForMountedModels(rebalanced, mounted)
                     }
                     state.copy(
@@ -574,13 +760,13 @@ class AlphaPulseViewModel(
                     )
                 }
 
-                if (readyIds.toSet() != previouslyReady) {
+                if (mounted.toSet() != previouslyMounted) {
                     viewModelScope.launch { repository.syncMountedTsfmModels(mounted) }
                 }
 
-                if (newlyReady.isNotEmpty()) {
+                if (newlyMounted.isNotEmpty()) {
                     val label =
-                        newlyReady.first().let { id ->
+                        newlyMounted.first().let { id ->
                             ModelArtifacts.byId(id)?.displayName ?: id
                         }
                     _uiState.update {
@@ -591,13 +777,11 @@ class AlphaPulseViewModel(
                         )
                     }
 
-                    // Mounting changes the candidate set, so the active asset is
-                    // calibrated again rather than keeping a split that predates
-                    // the new model.
+                    // Mounting W4 changes the ensemble split, so recalibrate the active asset.
                     val active = _uiState.value.selectedSymbol
                     if (active.isNotBlank()) calibrateSelectedCoin(active)
                 }
-                previouslyReady = readyIds.toSet()
+                previouslyMounted = mounted.toSet()
             }
         }
     }
@@ -657,79 +841,35 @@ class AlphaPulseViewModel(
                 .collectLatest { symbol ->
                     // Re-key on selection: no coin means no rows, and a coin switch drops
                     // the previous coin's snapshot before the new symbol's query emits.
-                    if (symbol.isBlank()) {
-                        _uiState.update { state -> state.withClearedPredictions() }
-                        return@collectLatest
-                    }
                     _uiState.update { state ->
-                        if (state.selectedSymbol != symbol) {
-                            state
-                        } else {
+                        if (symbol.isBlank() || state.selectedSymbol == symbol) {
                             state.withClearedPredictions()
+                        } else {
+                            state
                         }
                     }
+                    if (symbol.isBlank()) return@collectLatest
+
                     repository.getPredictionsBySymbolFlow(symbol).collect { coinList ->
                         _uiState.update { state ->
                             // A late emission from a superseded symbol is refused, not shown.
                             if (state.selectedSymbol != symbol) return@update state
                             val scopedList = coinList.filter { it.symbol == symbol }
-
-                            val settled = scopedList.filter { it.settled }
-                            val hitRate =
-                                if (settled.isNotEmpty()) {
-                                    (settled.count { it.inCone == true }.toDouble() / settled.size) * 100.0
-                                } else {
-                                    null
-                                }
-
-                            // Per-tier cone hit rate (LTF=1m+5m, MTF=15m+30m, HTF=1h). The global rate is
-                            // dominated by high-frequency 1m settlements and overstated MTF/HTF readiness.
-                            fun tierRate(horizons: Set<String>): Pair<Double?, Int> {
-                                val tierSettled = settled.filter { it.horizonId in horizons }
-                                val rate =
-                                    if (tierSettled.isEmpty()) {
-                                        null
-                                    } else {
-                                        (tierSettled.count { it.inCone == true }.toDouble() / tierSettled.size) * 100.0
-                                    }
-                                return Pair(rate, tierSettled.size)
-                            }
-                            val (ltfRate, ltfN) = tierRate(setOf("1m", "5m"))
-                            val (mtfRate, mtfN) = tierRate(setOf("15m", "30m"))
-                            val (htfRate, htfN) = tierRate(setOf("1h"))
-
-                            // Readiness telemetry: original count-based gates OR cone hit rate ≥ 60% with a
-                            // minimum sample of 10 settled predictions in that tier (guards against short-
-                            // history tiers lighting up on one lucky hit).
-                            val count1m = settled.count { it.horizonId == "1m" }
-                            val count5m = settled.count { it.horizonId == "5m" }
-                            val count15m = settled.count { it.horizonId == "15m" }
-                            val count30m = settled.count { it.horizonId == "30m" }
-                            val count1h = settled.count { it.horizonId == "1h" }
-
-                            fun passesHitGate(
-                                rate: Double?,
-                                n: Int,
-                            ): Boolean = rate != null && n >= 10 && rate >= 60.0
-
-                            val isLTF = (count1m >= 2 && count5m >= 1) || passesHitGate(ltfRate, ltfN)
-                            val isMTF = (count15m >= 2 && count30m >= 1) || passesHitGate(mtfRate, mtfN)
-                            val isHTF = (count30m >= 2 && count1h >= 1) || passesHitGate(htfRate, htfN)
-
+                            val readiness = predictionReadiness(scopedList)
                             val next =
                                 state.copy(
                                     predictions = scopedList,
-                                    totalSettledForCoin = settled.size,
-                                    coneHitRateForCoin = hitRate,
-                                    ltfHitRate = ltfRate,
-                                    mtfHitRate = mtfRate,
-                                    htfHitRate = htfRate,
-                                    isLTFReady = isLTF,
-                                    isMTFReady = isMTF,
-                                    isHTFReady = isHTF,
-                                    ltfSettled = ltfN,
-                                    mtfSettled = mtfN,
-                                    htfSettled = htfN,
+                                    totalSettledForCoin = readiness.totalSettled,
+                                    coneHitRateForCoin = readiness.coneHitRatePct,
+                                    ltfHitRate = readiness.ltfHitRatePct,
+                                    mtfHitRate = readiness.mtfHitRatePct,
+                                    htfHitRate = readiness.htfHitRatePct,
+                                    isLTFReady = readiness.isLtfReady,
+                                    isMTFReady = readiness.isMtfReady,
+                                    isHTFReady = readiness.isHtfReady,
+                                    ltfSettled = readiness.ltfSettled,
+                                    mtfSettled = readiness.mtfSettled,
+                                    htfSettled = readiness.htfSettled,
                                 )
                             // A settlement in the price ledger is what settles the verdicts that
                             // rode on that forecast, so regrade whenever either list changes.
@@ -846,91 +986,101 @@ class AlphaPulseViewModel(
     fun bootPipeline(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             // Instant startup from the Room cache, with its age.
-            val cached = repository.loadCachedScreenedUniverse()
-            if (cached != null) {
-                // Scry PRD Feature 2: launch stays on the coin selector until the
-                // user chooses a coin; loading the cache must not auto-select a row.
-                _uiState.update { it.copy(screenedCoins = cached.coins, isReady = true) }
+            if (showFreshCachedUniverse(forceRefresh)) return@launch
 
-                if (!forceRefresh && cached.isFresh(System.currentTimeMillis())) {
-                    _uiState.update { it.copy(pipelineRunning = false, pipelineProgress = 1.0f) }
-                    refreshActiveUniverseInBackground()
-                    return@launch
-                }
-            }
-
-            _uiState.update {
-                it.copy(
-                    pipelineRunning = true,
-                    pipelineSecondsRemaining = 60,
-                    pipelineProgress = 0.05f,
-                )
-            }
-
-            countdownJob?.cancel()
-            countdownJob =
-                viewModelScope.launch {
-                    var seconds = 60
-                    while (seconds > 0 && isActive) {
-                        delay(1000)
-                        seconds--
-                        _uiState.update { it.copy(pipelineSecondsRemaining = seconds) }
-                    }
-                }
-
+            startScreeningBanner()
             val refresh =
-                repository.runInstitutionalScreening { title, sub, prog ->
+                try {
+                    repository.runInstitutionalScreening { title, subtitle, progress ->
+                        _uiState.update {
+                            it.copy(
+                                pipelineStepTitle = title,
+                                pipelineStepSubtitle = subtitle,
+                                pipelineProgress = progress,
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    countdownJob?.cancel()
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Universe screening failed: ${e.message}", e)
+                    countdownJob?.cancel()
                     _uiState.update {
                         it.copy(
-                            pipelineStepTitle = title,
-                            pipelineStepSubtitle = sub,
-                            pipelineProgress = prog,
+                            pipelineRunning = false,
+                            pipelineProgress = 1.0f,
+                            isReady = true,
+                            snackbarMessage =
+                                "Universe refresh failed — ${e.message ?: "unknown error"}",
                         )
                     }
+                    return@launch
                 }
-            val screened = refresh.snapshot?.coins ?: emptyList()
-            // C-37: a silent ticker is a failed refresh; a venue that answered and admitted
-            // nothing is a screen with no qualifiers. Saying "refresh failed" for the second
-            // blamed the network for the gate's own verdict — and saying nothing at all when
-            // there was no cache left an empty screen with no explanation.
-            val cachedAge = refresh.snapshot?.ageLabel(System.currentTimeMillis())
-            // §65 / C-37: the run's funnel rides with the notice, so a universe that shrank
-            // says which leg rejected the pairs instead of only that it shrank.
-            val funnelNote =
-                refresh.funnel
-                    ?.summary()
-                    ?.let { " · $it" }
-                    .orEmpty()
-            val retainedNotice =
-                when (refresh.outcome) {
-                    UniverseRefreshOutcome.KEPT_PREVIOUS ->
-                        "Universe refresh failed — still showing the universe from $cachedAge"
-                    UniverseRefreshOutcome.NOTHING_QUALIFIED ->
-                        "No coin passed the screen this run — still showing the universe from $cachedAge"
-                    UniverseRefreshOutcome.NO_DATA ->
-                        "Universe refresh failed — no cached universe to show"
-                    UniverseRefreshOutcome.NOTHING_QUALIFIED_NO_CACHE ->
-                        "No coin passed the screen this run — nothing cached to fall back on"
-                    UniverseRefreshOutcome.REFRESHED -> null
-                }?.plus(funnelNote)
-
-            countdownJob?.cancel()
-            _uiState.update {
-                it.copy(
-                    pipelineRunning = false,
-                    pipelineProgress = 1.0f,
-                    isReady = true,
-                    screenedCoins = screened,
-                    // A successful run replaces the full active list outright; a failed
-                    // run (empty list) keeps what was loaded before, like the cache rule.
-                    allActiveCoins = refresh.activeCoins.ifEmpty { it.allActiveCoins },
-                    snackbarMessage = retainedNotice ?: it.snackbarMessage,
-                )
-            }
-
-            // Scry PRD Feature 2: no automatic selection after a universe refresh.
-            // Selecting a coin is the only transition into the results tab.
+            applyScreeningRefresh(refresh)
         }
+    }
+
+    /**
+     * Shows the cached universe immediately. Returns true when the cache is fresh enough
+     * to reuse, so the caller can skip the scan.
+     */
+    private suspend fun showFreshCachedUniverse(forceRefresh: Boolean): Boolean {
+        val cached = repository.loadCachedScreenedUniverse() ?: return false
+        // Scry PRD Feature 2: launch stays on the coin selector until the user chooses
+        // a coin; loading the cache must not auto-select a row.
+        _uiState.update { it.copy(screenedCoins = cached.coins, isReady = true) }
+        if (forceRefresh || !cached.isFresh(System.currentTimeMillis())) return false
+        _uiState.update { it.copy(pipelineRunning = false, pipelineProgress = 1.0f) }
+        refreshActiveUniverseInBackground()
+        return true
+    }
+
+    /** Shows the progress banner with its 60-second countdown. */
+    private fun startScreeningBanner() {
+        _uiState.update {
+            it.copy(
+                pipelineRunning = true,
+                pipelineSecondsRemaining = 60,
+                pipelineProgress = 0.05f,
+            )
+        }
+        countdownJob?.cancel()
+        countdownJob =
+            viewModelScope.launch {
+                var seconds = 60
+                while (seconds > 0 && isActive) {
+                    delay(1_000)
+                    seconds--
+                    _uiState.update { it.copy(pipelineSecondsRemaining = seconds) }
+                }
+            }
+    }
+
+    /** Publishes a finished screening run: rows, active universe and any retained notice. */
+    private fun applyScreeningRefresh(refresh: ScreenedUniverseRefresh) {
+        countdownJob?.cancel()
+        val screened = refresh.snapshot?.coins.orEmpty()
+        val notice =
+            retainedUniverseNotice(
+                outcome = refresh.outcome,
+                cachedAgeLabel = refresh.snapshot?.ageLabel(System.currentTimeMillis()),
+                funnelSummary = refresh.funnel?.summary(),
+            )
+        _uiState.update { state ->
+            state.copy(
+                pipelineRunning = false,
+                pipelineProgress = 1.0f,
+                isReady = true,
+                screenedCoins = screened,
+                // A successful run replaces the full active list outright; a failed
+                // run (empty list) keeps what was loaded before, like the cache rule.
+                allActiveCoins = refresh.activeCoins.ifEmpty { state.allActiveCoins },
+                snackbarMessage = notice ?: state.snackbarMessage,
+            )
+        }
+        // Scry PRD Feature 2: no automatic selection after a universe refresh.
+        // Selecting a coin is the only transition into the results tab.
     }
 
     fun selectCoin(symbol: String) {
@@ -938,11 +1088,11 @@ class AlphaPulseViewModel(
         // A coin visible only under ALL ACTIVE is selectable too; prefer the screened row
         // when the symbol is in both because it carries the quant metrics. Reference
         // rows from the start-state fallback are selectable on a clean/offline launch.
-        val coin =
-            state.screenedCoins.firstOrNull { it.symbol == symbol }
-                ?: state.allActiveCoins.firstOrNull { it.symbol == symbol }
-                ?: ReferenceCoins.find(symbol)
-                ?: return
+        val coin = resolveSelectableCoin(state, symbol)
+        if (coin == null) {
+            Log.w(TAG, "Ignoring selection of unknown coin $symbol")
+            return
+        }
         // Publish the selected screen state first so the shared-selection observer sees
         // the new symbol and does not start a second evaluation for the same pick.
         _uiState.update { current ->
@@ -960,8 +1110,25 @@ class AlphaPulseViewModel(
         // C-62: the workspace's one selection is written here and read by the engine.
         selectionStore.select(symbol)
         repository.wsManager.connect(symbol)
-        // Supersede any evaluation still running for the previous symbol: cancel it
-        // first, then start a fresh cycle that also drives the periodic loop.
+        startSelectedCoinEvaluation(symbol)
+        calibrateSelectedCoin(symbol)
+    }
+
+    /** Picks the row to show for [symbol] from the screened, active or reference lists. */
+    private fun resolveSelectableCoin(
+        state: AlphaPulseUiState,
+        symbol: String,
+    ): ScreenedCoin? =
+        state.screenedCoins.firstOrNull { it.symbol == symbol }
+            ?: state.allActiveCoins.firstOrNull { it.symbol == symbol }
+            ?: ReferenceCoins.find(symbol)
+
+    /**
+     * Supersedes any evaluation still running for the previous symbol and starts a fresh
+     * cycle for [symbol]. The selected coin stays marked "evaluating" until the run ends;
+     * a failure is shown on screen and never crashes the app.
+     */
+    private fun startSelectedCoinEvaluation(symbol: String) {
         evaluationJob?.cancel()
         startAssetCycle(immediate = false)
         evaluationJob =
@@ -971,24 +1138,24 @@ class AlphaPulseViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _uiState.update { current ->
-                        if (current.selectedSymbol != symbol) {
-                            current
-                        } else {
-                            current.copy(evaluationError = e.message ?: e.javaClass.simpleName)
-                        }
+                    Log.w(TAG, "Evaluation job failed for $symbol: ${e.message}")
+                    updateIfStillSelected(symbol) {
+                        it.copy(evaluationError = e.message ?: e.javaClass.simpleName)
                     }
                 } finally {
-                    _uiState.update { current ->
-                        if (current.selectedSymbol != symbol) {
-                            current
-                        } else {
-                            current.copy(isEvaluating = false)
-                        }
-                    }
+                    updateIfStillSelected(symbol) { it.copy(isEvaluating = false) }
                 }
             }
-        calibrateSelectedCoin(symbol)
+    }
+
+    /** Applies [transform] only while [symbol] is still the selected coin. */
+    private fun updateIfStillSelected(
+        symbol: String,
+        transform: (AlphaPulseUiState) -> AlphaPulseUiState,
+    ) {
+        _uiState.update { current ->
+            if (current.selectedSymbol == symbol) transform(current) else current
+        }
     }
 
     /**
@@ -1009,7 +1176,9 @@ class AlphaPulseViewModel(
         calibrationJob =
             viewModelScope.launch {
                 val report =
-                    runCatching { repository.calibrateCoin(symbol, ready) }.getOrNull()
+                    runCatching { repository.calibrateCoin(symbol, ready) }
+                        .onFailure { Log.w(TAG, "Calibration failed for $symbol: ${it.message}") }
+                        .getOrNull()
                         ?: return@launch
                 if (_uiState.value.selectedSymbol != symbol) return@launch
 
@@ -1027,9 +1196,14 @@ class AlphaPulseViewModel(
 
     fun toggleUnder10Only(enabled: Boolean) {
         _uiState.update { it.withUniverseSwitches(under10Only = enabled) }
-        val filtered = getFilteredCoins()
-        if (filtered.isNotEmpty() && filtered.none { it.symbol == _uiState.value.selectedSymbol }) {
-            selectCoin(filtered.first().symbol)
+        keepSelectionVisible()
+    }
+
+    /** Re-selects the first visible coin when the current selection is no longer listed. */
+    private fun keepSelectionVisible() {
+        val visible = getFilteredCoins()
+        if (visible.isNotEmpty() && visible.none { it.symbol == _uiState.value.selectedSymbol }) {
+            selectCoin(visible.first().symbol)
         }
     }
 
@@ -1053,10 +1227,7 @@ class AlphaPulseViewModel(
     fun toggleShowAllUniverse(enabled: Boolean) {
         _uiState.update { it.withUniverseSwitches(showAllActive = enabled) }
         if (enabled && _uiState.value.allActiveCoins.isEmpty()) refreshActiveUniverseInBackground()
-        val filtered = getFilteredCoins()
-        if (filtered.isNotEmpty() && filtered.none { it.symbol == _uiState.value.selectedSymbol }) {
-            selectCoin(filtered.first().symbol)
-        }
+        keepSelectionVisible()
     }
 
     fun setHorizonFilter(filter: String) {
@@ -1084,73 +1255,67 @@ class AlphaPulseViewModel(
 
     /** One evaluation for the currently selected coin (see [startAssetCycle]). */
     private suspend fun evaluateSelectedAsset() {
-        run {
-            val symbol = _uiState.value.selectedSymbol
-            if (symbol.isNotBlank()) {
-                try {
-                    val currentModel = _uiState.value.modelState
-                    val liveHeadlines = _uiState.value.liveHeadlinesFor(symbol)
-                    val result =
-                        repository.executeAssetEvaluation(
-                            symbol = symbol,
-                            modelState = currentModel,
-                            activeExtraModels = ModelDownloadStore.readyModelIds(),
-                            newsHeadlines = liveHeadlines,
-                        )
-                    _uiState.update { state ->
-                        // C-38: the evaluation describes the coin it was started for. If
-                        // the user has moved on, its prices and forecast are dropped
-                        // rather than written under the new selection.
-                        if (!state.acceptsEvaluation(symbol)) {
-                            state
-                        } else {
-                            state.copy(
-                                spotPrice = result.spotPrice,
-                                spotChange = result.spotChange,
-                                high24h = result.high24h,
-                                low24h = result.low24h,
-                                rsi = result.rsi,
-                                macdSignal = result.macdSignal,
-                                markovRegime = result.markovRegime,
-                                netImbalanceUsdt = result.netImbalanceUsdt,
-                                bidRatioPct = result.bidRatioPct,
-                                heatmapSource = result.heatmapSource,
-                                alphaPoc = result.alphaMetrics.poc,
-                                alphaVah = result.alphaMetrics.vah,
-                                alphaVal = result.alphaMetrics.valPrice,
-                                forecastTargets = result.forecastTargets,
-                                chartPoints = result.chartPoints,
-                                executiveBrief = result.executiveBrief,
-                                decision = result.decision,
-                                screenerSignals = result.screenerSignals,
-                                strategySignals = result.strategySignals,
-                                painPathPrior = result.painPathPrior,
-                                modelState = currentModel.copy(),
-                            )
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    e.printStackTrace()
+        val symbol = _uiState.value.selectedSymbol
+        if (symbol.isBlank()) return
+        try {
+            val currentModel = _uiState.value.modelState
+            val liveHeadlines = _uiState.value.liveHeadlinesFor(symbol)
+            val result =
+                repository.executeAssetEvaluation(
+                    symbol = symbol,
+                    modelState = currentModel,
+                    activeExtraModels = ModelDownloadStore.readyModelIds(),
+                    newsHeadlines = liveHeadlines,
+                )
+            _uiState.update { state ->
+                // C-38: the evaluation describes the coin it was started for. If the user
+                // has moved on, its prices and forecast are dropped rather than written
+                // under the new selection.
+                if (!state.acceptsEvaluation(symbol)) {
+                    state
+                } else {
+                    state.copy(
+                        spotPrice = result.spotPrice,
+                        spotChange = result.spotChange,
+                        high24h = result.high24h,
+                        low24h = result.low24h,
+                        rsi = result.rsi,
+                        macdSignal = result.macdSignal,
+                        markovRegime = result.markovRegime,
+                        netImbalanceUsdt = result.netImbalanceUsdt,
+                        bidRatioPct = result.bidRatioPct,
+                        heatmapSource = result.heatmapSource,
+                        alphaPoc = result.alphaMetrics.poc,
+                        alphaVah = result.alphaMetrics.vah,
+                        alphaVal = result.alphaMetrics.valPrice,
+                        forecastTargets = result.forecastTargets,
+                        chartPoints = result.chartPoints,
+                        executiveBrief = result.executiveBrief,
+                        decision = result.decision,
+                        screenerSignals = result.screenerSignals,
+                        strategySignals = result.strategySignals,
+                        painPathPrior = result.painPathPrior,
+                        modelState = currentModel.copy(),
+                        evaluationError = null,
+                    )
                 }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Evaluation failed for $symbol: ${e.message}", e)
+            updateIfStillSelected(symbol) {
+                it.copy(evaluationError = e.message ?: e.javaClass.simpleName)
             }
         }
     }
 
     fun clearLedger() {
         viewModelScope.launch {
-            repository.clearLedger()
+            runCatching { repository.clearLedger() }
+                .onFailure { Log.w(TAG, "Could not clear the ledger: ${it.message}") }
             _uiState.update {
-                it.copy(
-                    predictions = emptyList(),
-                    totalSettledForCoin = 0,
-                    coneHitRateForCoin = null,
-                    isLTFReady = false,
-                    isMTFReady = false,
-                    isHTFReady = false,
-                    snackbarMessage = "Prediction ledger cleared",
-                )
+                it.withClearedPredictions().copy(snackbarMessage = "Prediction ledger cleared")
             }
         }
     }
@@ -1185,49 +1350,14 @@ class AlphaPulseViewModel(
     fun export4TabUniverseCsv() {
         viewModelScope.launch {
             try {
-                val context = getApplication<Application>().applicationContext
-                val file = File(context.cacheDir, "AlphaPulse_Filtered_Universe.csv")
                 // v1.1.3: the export respects both switches (ALL ACTIVE and <= $10 Only).
-                val rows = getFilteredCoins()
-                file.writeText(
-                    buildString {
-                        appendLine("symbol,lastPrice,calmarRatio,sharpeRatio,volume")
-                        rows.forEach { coin ->
-                            appendLine(
-                                listOf(
-                                    coin.symbol,
-                                    coin.lastPrice,
-                                    coin.calmarRatio,
-                                    coin.sharpeRatio,
-                                    coin.volume,
-                                ).joinToString(","),
-                            )
-                        }
-                    },
+                shareCsvFile(
+                    fileName = UNIVERSE_CSV_NAME,
+                    content = universeCsv(getFilteredCoins()),
+                    chooserTitle = "Export 4-Tab Universe Audit CSV",
                 )
-                if (file.exists()) {
-                    val uri =
-                        FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            file,
-                        )
-                    val intent =
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "text/csv"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    val chooser =
-                        Intent.createChooser(intent, "Export 4-Tab Universe Audit CSV").apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    context.startActivity(chooser)
-                } else {
-                    _uiState.update { it.copy(snackbarMessage = "Universe CSV will be ready after next scan") }
-                }
             } catch (e: Exception) {
+                Log.w(TAG, "Universe CSV export failed: ${e.message}")
                 _uiState.update { it.copy(snackbarMessage = "Export ready in local storage") }
             }
         }
@@ -1238,38 +1368,18 @@ class AlphaPulseViewModel(
             try {
                 // The pattern ledger is state the screen already holds; the price
                 // predictions flow is a different table and has no `.value` to read.
-                val allEntries: List<PatternLedgerEntry> = _uiState.value.patternLedger
-                val selectedSymbol = _uiState.value.selectedSymbol
-                val baseAsset = selectedSymbol.removeSuffix("USDT")
-                val filteredEntries =
-                    if (baseAsset.isNotBlank()) {
-                        allEntries.filter { it.asset.equals(baseAsset, ignoreCase = true) }
-                    } else {
-                        allEntries
-                    }
-
-                // Build CSV content: timestamp, symbol, horizon, predictedPattern, realizedPattern, fitLoss, inCone
-                val sb = StringBuilder()
-                sb.append("timestamp,symbol,horizon,predictedPattern,realizedPattern,fitLoss,inCone\n")
-                for (entry in filteredEntries) {
-                    val ts = String.format(Locale.US, "%d", entry.issuedTimestamp)
-                    val sym = entry.asset.replace("USDT", "")
-                    val horz = entry.horizon
-                    val predPattern = entry.predictedPatternName
-                    val rezPattern = entry.realizedPattern ?: ""
-                    val fitLoss = entry.fitLoss?.let { String.format(Locale.US, "%.2f", it) } ?: ""
-                    // Same rule the screen counts: a settled row that matched its prediction.
-                    val inCone = if (entry.settled && entry.realizedPattern == entry.predictedPatternName) "true" else ""
-                    sb.append("$ts,$sym,$horz,$predPattern,$rezPattern,$fitLoss,$inCone\n")
-                }
-
-                val csvContent = sb.toString()
+                val content =
+                    patternLedgerCsv(
+                        entries = _uiState.value.patternLedger,
+                        selectedSymbol = _uiState.value.selectedSymbol,
+                    )
                 shareCsvFile(
                     fileName = "AlphaPulse_Pattern_Ledger_${System.currentTimeMillis()}.csv",
-                    content = csvContent,
+                    content = content,
                     chooserTitle = "Export Pattern Ledger CSV",
                 )
             } catch (e: Exception) {
+                Log.w(TAG, "Pattern ledger export failed: ${e.message}")
                 _uiState.update { it.copy(snackbarMessage = "Export ready in local storage") }
             }
         }
@@ -1284,38 +1394,19 @@ class AlphaPulseViewModel(
     fun exportDecisionLedgerCsv() {
         viewModelScope.launch {
             try {
-                val rows = _uiState.value.decisionLedger
-                val sb =
-                    StringBuilder(
-                        "issued_at,symbol,horizon,state,confidence,source,reason,result,realized\n",
-                    )
-                for (row in rows) {
-                    val record = row.record
-                    val result =
-                        when (row.hit) {
-                            true -> "HIT"
-                            false -> "MISS"
-                            null -> "PENDING"
-                        }
-                    val realized = row.realizedPrice?.let { String.format(Locale.US, "%.5f", it) } ?: ""
-                    sb.append(
-                        "${record.issuedTimestamp},${record.symbol},${record.referenceHorizon}," +
-                            "${record.state},${String.format(Locale.US, "%.4f", record.confidence)}," +
-                            "${record.source},\"${record.reason.replace("\"", "'")}\",$result,$realized\n",
-                    )
-                }
-
                 shareCsvFile(
                     fileName = "AlphaPulse_Trade_Decisions_${System.currentTimeMillis()}.csv",
-                    content = sb.toString(),
+                    content = decisionLedgerCsv(_uiState.value.decisionLedger),
                     chooserTitle = "Export Trade Decisions CSV",
                 )
             } catch (e: Exception) {
+                Log.w(TAG, "Decision ledger export failed: ${e.message}")
                 _uiState.update { it.copy(snackbarMessage = "Export ready in local storage") }
             }
         }
     }
 
+    /** Writes [content] to a cache file named [fileName] and opens the system share sheet. */
     private fun shareCsvFile(
         fileName: String,
         content: String,
@@ -1324,14 +1415,21 @@ class AlphaPulseViewModel(
         val context = getApplication<Application>().applicationContext
         val file = File(context.cacheDir, fileName)
         file.writeText(content)
+        shareCachedFile(context, file, chooserTitle)
+    }
 
+    /** Shares an already written file through the app's FileProvider. */
+    private fun shareCachedFile(
+        context: Context,
+        file: File,
+        chooserTitle: String,
+    ) {
         val uri =
             FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
                 file,
             )
-
         val intent =
             Intent(Intent.ACTION_SEND).apply {
                 type = "text/csv"
@@ -1339,7 +1437,6 @@ class AlphaPulseViewModel(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-
         val chooser =
             Intent.createChooser(intent, chooserTitle).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

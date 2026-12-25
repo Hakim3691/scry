@@ -281,6 +281,35 @@ fun PredictionLedgerSection(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.width(85.dp),
                         )
+                        Box(modifier = Modifier.width(90.dp)) {
+                            if (item.settled) {
+                                val hit = item.inCone == true
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(if (hit) GreenGlow else RedGlow)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = if (hit) "\u2713 In Cone" else "\u2717 Breach",
+                                        color = if (hit) BrandBullish else BrandBearish,
+                                        fontSize = 9.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            } else {
+                                val countdown = if (diff == 0L) "Validating..." else "In $m:$s"
+                                Text(
+                                    text = countdown,
+                                    color = BrandAmber,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                         Text(
                             text = String.format(Locale.US, "%.2f", item.pUp),
                             color = TextSecondary,
@@ -295,6 +324,7 @@ fun PredictionLedgerSection(
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier.width(55.dp),
                         )
+                        // Modelled YES ask baseline (risk-neutral 0.50 + half-spread), not a venue quote.
                         Text(
                             text = item.marketYesAskPrice?.let { String.format(Locale.US, "%.4f", it) } ?: "--",
                             color = TextSecondary,
@@ -337,35 +367,6 @@ fun PredictionLedgerSection(
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier.width(80.dp),
                         )
-                        Box(modifier = Modifier.width(90.dp)) {
-                            if (item.settled) {
-                                val hit = item.inCone == true
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(if (hit) GreenGlow else RedGlow)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = if (hit) "\u2713 In Cone" else "\u2717 Breach",
-                                        color = if (hit) BrandBullish else BrandBearish,
-                                        fontSize = 9.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            } else {
-                                val countdown = if (diff == 0L) "Validating..." else "In $m:$s"
-                                Text(
-                                    text = countdown,
-                                    color = BrandAmber,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
                         Text(
                             text = item.learningAction,
                             color = TextTertiary,

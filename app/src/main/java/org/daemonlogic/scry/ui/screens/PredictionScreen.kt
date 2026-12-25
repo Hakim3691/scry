@@ -102,8 +102,8 @@ fun PredictionScreen(
             coins = uiState?.allActiveCoins.orEmpty(),
             selectedSymbol = selectedSymbol,
             onCoinSelected = { symbol ->
+                // Switch the coin in place so the new coin's predictions stay on screen.
                 vm?.selectCoin(symbol)
-                onChangeCoin()
             },
         )
 

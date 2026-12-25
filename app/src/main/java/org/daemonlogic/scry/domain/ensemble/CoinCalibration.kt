@@ -12,9 +12,9 @@ import kotlin.math.sqrt
  * The online AdamW step learns one prediction at a time, which is slow and
  * reacts late to a coin whose volatility profile is nothing like the last one.
  * This calibration answers a different, coarser question before trading starts:
- * *over the last 30 days of this specific asset, which mounted TSFM actually
- * predicted its horizon-sized moves better?* The answer becomes the W4/W5 split
- * for that coin and horizon, persisted so a restart does not forget it.
+ * *over the last 30 days of this specific asset, how well did Chronos-3 (W4)
+ * predict its horizon-sized moves?* The result becomes W4's share for that coin
+ * and horizon, persisted so a restart does not forget it.
  *
  * What is measured
  * ----------------
@@ -27,10 +27,9 @@ import kotlin.math.sqrt
  *
  * Weighting
  * ---------
- * The TSFM budget is the same one the dock already grants on mount
- * ([EnsembleWeighting.MOUNTED_MEMBER_WEIGHT] per model), split by inverse MAE.
- * The core tri-factor keeps the remaining budget, so ΣW = 1.000 still holds and
- * a 30-day window can never hand the ensemble to a single model.
+ * W4 receives the same share the dock grants on mount
+ * ([EnsembleWeighting.MOUNTED_MEMBER_WEIGHT]). The core tri-factor keeps the
+ * remaining budget, so sum(W) = 1.000 still holds.
  *
  * Spec Ref: §20 Adaptive Ensemble Learning, §23 Forecast Scheduling,
  * §31 Model Ensemble Health
@@ -81,8 +80,8 @@ enum class CalibrationPlanSource {
  * @property symbol normalised market symbol, e.g. `BTCUSDT`
  * @property windowDays days of history requested (30 unless overridden)
  * @property horizons horizons to score
- * @property modelIds mounted TSFM ids, in canonical W4/W5 order; empty means
- *   nothing can be scored and no work should be done
+ * @property modelIds mounted W4 id (`chronos`); empty means nothing can be
+ *   scored and no work should be done
  * @property dispatchedBy who chose this plan
  * @property reason the dispatcher's own sentence, kept for the audit trail
  */
@@ -210,12 +209,9 @@ object EnsembleCalibration {
     }
 
     /**
-     * Turn inverse error into this horizon's W4/W5 split.
-     *
-     * A model with no usable score keeps its equal share rather than being
-     * dropped: the dock mounted it, so the ensemble must still account for it.
-     * Members are only ever assigned a share they are mounted for, and the core
-     * tri-factor keeps exactly the budget the mount contract leaves it.
+     * Weights for one horizon. With W4 as the only mounted model, its share is
+     * fixed at [EnsembleWeighting.MOUNTED_MEMBER_WEIGHT] and the core tri-factor
+     * keeps the rest. The 30-day scores stay in the report as evidence.
      */
     fun weightsForHorizon(
         mountedModelIds: Collection<String>,
@@ -224,45 +220,9 @@ object EnsembleCalibration {
         val mounted = EnsembleWeighting.mountedExtraIds(mountedModelIds)
         val state = ModelState()
         EnsembleWeighting.rebalanceForMountedModels(state, mounted)
-        if (mounted.isEmpty()) return state
-
-        val usable =
-            scores.filter { score ->
-                score.modelId in mounted &&
-                    score.samples > 0 &&
-                    score.mae.isFinite() &&
-                    score.mae > 0.0
-            }
-        if (usable.isEmpty()) return state
-
-        val inverse = usable.associate { it.modelId to 1.0 / it.mae }
-        // A mounted model that could not be scored must not be penalised for it;
-        // it receives the average inverse error of the models that could be.
-        val fallback = inverse.values.average()
-        val shares = mounted.associateWith { id -> inverse[id] ?: fallback }
-        val total = shares.values.sum()
-        if (total <= 0.0 || !total.isFinite()) return state
-
-        val budget = (EnsembleWeighting.MOUNTED_MEMBER_WEIGHT * mounted.size).coerceAtMost(1.0)
-        state.weight4 =
-            if (EnsembleWeighting.CHRONOS_ID in mounted) {
-                budget * (shares[EnsembleWeighting.CHRONOS_ID] ?: 0.0) / total
-            } else {
-                0.0
-            }
-        state.weight5 =
-            if (EnsembleWeighting.TIMESFM_ID in mounted) {
-                budget * (shares[EnsembleWeighting.TIMESFM_ID] ?: 0.0) / total
-            } else {
-                0.0
-            }
-        state.weight6 =
-            if (EnsembleWeighting.KRONOS_ID in mounted) {
-                budget * (shares[EnsembleWeighting.KRONOS_ID] ?: 0.0) / total
-            } else {
-                0.0
-            }
-        state.mode = CALIBRATED_MODE
+        if (scores.any { it.modelId == EnsembleWeighting.CHRONOS_ID && it.samples > 0 }) {
+            state.mode = CALIBRATED_MODE
+        }
         return state
     }
 

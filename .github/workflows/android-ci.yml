@@ -42,5 +42,17 @@ jobs:
             exit 1
           fi
 
+      - name: Restore debug keystore
+        run: |
+          base64 -d debug.keystore.base64 > debug.keystore
+          chmod 600 debug.keystore
+
       - name: Run gates
         run: ./gradlew ktlintCheck detekt testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Verify APK packaging
+        run: |
+          APK=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$BT/zipalign" -c -P 16 4 "$APK"
+          python3 tools/check_apk_16kb.py "$APK"

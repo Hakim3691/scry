@@ -2,15 +2,12 @@ package org.daemonlogic.scry.domain.ensemble
 
 import org.daemonlogic.scry.domain.adaptive.AdaptiveConfig
 import org.daemonlogic.scry.domain.quant.ModelState
-import java.lang.Math
-import java.lang.Math.sqrt
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.sqrt
 import kotlin.math.max as kotlinMax
 
-/** One member of the live forecast ensemble. The three core members are always
- * active; the mounted TSFM members (W4–W6) join once their weights are downloaded.
- */
+/** One member of the live forecast ensemble: W1-W3 deterministic legs and W4 (Chronos-3). */
 data class EnsembleMember(
     val id: String,
     val weightSymbol: String,
@@ -23,71 +20,37 @@ data class WeightedMember(
     val weight: Double,
 )
 
-/** Single source of truth for the ensemble size contract (3 -> 4 -> 5 -> 6 models).
+/**
+ * Single source of truth for the W1-W4 ensemble contract.
  *
- * Mounting a TSFM member rebalances the whole ensemble so ΣW = 1.000: the new
- * member receives [MOUNTED_MEMBER_WEIGHT] and the core tri-factor members are
+ * The ensemble has exactly four possible members: W1 momentum, W2 liquidity pain
+ * path, W3 alpha residual and W4 Chronos-3. Mounting W4 rebalances the whole ensemble
+ * so sum(W) = 1.000: W4 receives [MOUNTED_MEMBER_WEIGHT] and the core tri-factor is
  * scaled down proportionally into the remaining budget.
  */
 object EnsembleWeighting {
     const val CORE_MODEL_COUNT = 3
-    const val MAX_MODEL_COUNT = 6
+    const val MAX_MODEL_COUNT = 4
 
-    /** Share of the ensemble handed to each newly mounted TSFM model. */
+    /** Share of the ensemble handed to the mounted W4 model. */
     const val MOUNTED_MEMBER_WEIGHT = 0.10
 
-    /** AdamW optimizer for numerically stable online ensemble learning.
-     * SPEC §20 replaces the legacy 10^5 gradient multiplier with AdamW,
-     * which adapts per-parameter learning rates and maintains inverse
-     * squared gradient estimates for each weight.
-     * Learning rate is per-weight and calibrated via walk-forward validation.
-     */
+    /** AdamW optimizer for numerically stable online ensemble learning. */
     const val ADAMW_LR_INITIAL = 0.01
-
-    /** Second moment estimate (RMSprop-style) for each of the 6 ensemble weights.
-     * Initialized to zero; updated online per settled prediction via applyAdamWStep.
-     * Declared as var so they can be updated online per settled prediction.
-     */
-    var adamw_sqK = mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    var adamw_sqP = mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    var adamw_sqAlpha = mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    var adamw_sqW4 = mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    var adamw_sqW5 = mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    var adamw_sqW6 = mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-
-    /** Bias-corrected learning rate for AdamW.
-     * t = step count; lr = lr_init * sqrt(1 - beta2^t) / (1 - beta1^t)
-     */
-    val adamw_lrCorrected = mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-
-    /** Exponential decay rate for the first moment estimates (default beta1 = 0.9). */
-    const val ADAMW_BETA1 = 0.9f
-
-    /** Exponential decay rate for the second moment estimates (default beta2 = 0.999). */
-    const val ADAMW_BETA2 = 0.999f
-
-    /** Small constant for numerical stability (default epsilon = 1e-8). */
+    const val ADAMW_BETA1 = 0.9
+    const val ADAMW_BETA2 = 0.999
     const val ADAMW_EPSILON = 1e-8
 
-    /** Target allowable error epsilon for ensemble weight updates.
-     * Errors beyond this threshold trigger exponential penalty in the loss function.
-     * Calibrated to keep weight drift within a 0.25% margin per SPEC §20/§45.
-     */
+    /** Target allowable error for the exponential penalty in the loss function. */
     const val ALLOWABLE_ERROR = 0.0025
 
-    /** Exponential penalty steepness: how fast the penalty grows per 0.001 error over the threshold.
-     * Higher values = sharper penalty; 500.0 gives ~e-folding at 0.002 width.
-     */
+    /** Exponential penalty steepness for errors above [ALLOWABLE_ERROR]. */
     const val PENALTY_STEEPNESS = 500.0
 
-    /** Gradient multiplier of the legacy SPA online-SGD step. Kept for backwards
-     * compatibility only; replaced by AdamW in production.
-     */
+    /** Legacy SPA gradient multiplier, kept for callers that still read the constant. */
     const val SGD_GRADIENT_MULTIPLIER = 100_000.0
 
     const val CHRONOS_ID = "chronos"
-    const val TIMESFM_ID = "timesfm"
-    const val KRONOS_ID = "kronos"
     const val MOMENTUM_ID = "momentum"
     const val TRANSFORMER_ID = "transformer"
     const val ALPHA_ID = "alpha-residual"
@@ -109,11 +72,12 @@ object EnsembleWeighting {
     private val MOUNTED_MEMBERS =
         listOf(
             EnsembleMember(CHRONOS_ID, "W4", "Price Engine", "M4(t)"),
-            EnsembleMember(TIMESFM_ID, "W5", "Trajectory Engine", "M5(t)"),
-            EnsembleMember(KRONOS_ID, "W6", "Candlestick Engine", "M6(t)"),
         )
 
-    /** Mounted TSFM ids in canonical W4/W5/W6 order, tolerant of case and duplicates. */
+    /** Per-weight second-moment estimates for AdamW, indexed W1, W2, W3, W4. */
+    private val adamwSecondMoments = DoubleArray(MAX_MODEL_COUNT)
+
+    /** Mounted model ids in canonical order, tolerant of case and duplicates. */
     fun mountedExtraIds(extraModelIds: Collection<String>): List<String> =
         MOUNTED_MEMBERS
             .map { it.id }
@@ -135,8 +99,6 @@ object EnsembleWeighting {
             TRANSFORMER_ID -> state.weightP
             ALPHA_ID -> state.weightAlpha
             CHRONOS_ID -> state.weight4
-            TIMESFM_ID -> state.weight5
-            KRONOS_ID -> state.weight6
             else -> 0.0
         }
 
@@ -150,7 +112,8 @@ object EnsembleWeighting {
         extraModelIds: Collection<String>,
     ): Double = weightVector(state, extraModelIds).sumOf { it.weight }
 
-    /** Rebalance [state] in place so the active members sum to 1.000.
+    /**
+     * Rebalance [state] in place so the active members sum to 1.000.
      * Core weights keep their relative split inside the remaining budget.
      */
     fun rebalanceForMountedModels(
@@ -174,14 +137,11 @@ object EnsembleWeighting {
         }
 
         state.weight4 = if (CHRONOS_ID in mounted) MOUNTED_MEMBER_WEIGHT else 0.0
-        state.weight5 = if (TIMESFM_ID in mounted) MOUNTED_MEMBER_WEIGHT else 0.0
-        state.weight6 = if (KRONOS_ID in mounted) MOUNTED_MEMBER_WEIGHT else 0.0
     }
 
-    /** One settled-prediction step for every active member — the core
-     * K/P/alpha tri-factor and the mounted W4/W5/W6 TSFM members alike — followed
-     * by an abs renormalisation of all six shares so ΣW = 1.000 (spec §20
-     * Adaptive Ensemble Learning).
+    /**
+     * One settled-prediction AdamW step for W1-W4, followed by an abs renormalisation
+     * so sum(W) = 1.000.
      */
     fun applyAdamWStep(
         state: ModelState,
@@ -190,60 +150,54 @@ object EnsembleWeighting {
         muP: Double,
         muAlpha: Double,
         muW4: Double,
-        muW5: Double,
         step: Int,
-        muW6: Double = 0.0,
     ) {
         if (!errorMu.isFinite()) return
 
-        val gradients = doubleArrayOf(muK, muP, muAlpha, muW4, muW5, muW6)
-        val moments = listOf(adamw_sqK, adamw_sqP, adamw_sqAlpha, adamw_sqW4, adamw_sqW5, adamw_sqW6)
-
-        // Update second moment estimates (RMSprop-style)
-        for (i in gradients.indices) {
-            val gradient = gradients[i]
-            val absError = abs(gradient.coerceAtLeast(0.0))
+        val gradients = doubleArrayOf(muK, muP, muAlpha, muW4)
+        for (index in gradients.indices) {
+            val gradient = gradients[index]
+            val magnitude = abs(gradient)
             val penalty =
-                if (absError > ALLOWABLE_ERROR) {
-                    Math.exp(-PENALTY_STEEPNESS * (absError - ALLOWABLE_ERROR))
+                if (magnitude > ALLOWABLE_ERROR) {
+                    exp(-PENALTY_STEEPNESS * (magnitude - ALLOWABLE_ERROR))
                 } else {
                     1.0
                 }
-            moments[i][i] =
+            adamwSecondMoments[index] =
                 (
-                    ADAMW_BETA2 * moments[i][i] +
+                    ADAMW_BETA2 * adamwSecondMoments[index] +
                         (1.0 - ADAMW_BETA2) * gradient * gradient * penalty
                 ).coerceAtLeast(ADAMW_EPSILON)
         }
 
-        // Bias-corrected learning rate
         val t = step.toDouble()
-        val lrCorrected = ADAMW_LR_INITIAL * (Math.sqrt(1.0 - Math.pow(ADAMW_BETA2.toDouble(), t)) / (1.0 - Math.pow(ADAMW_BETA1.toDouble(), t)))
+        val lrCorrected =
+            ADAMW_LR_INITIAL *
+                (sqrt(1.0 - Math.pow(ADAMW_BETA2, t)) / (1.0 - Math.pow(ADAMW_BETA1, t)))
 
-        // Update weights
-        state.weightK += lrCorrected * errorMu * muK / kotlinMax(adamw_sqK[0], ADAMW_EPSILON)
-        state.weightP += lrCorrected * errorMu * muP / kotlinMax(adamw_sqP[1], ADAMW_EPSILON)
-        state.weightAlpha += lrCorrected * errorMu * muAlpha / kotlinMax(adamw_sqAlpha[2], ADAMW_EPSILON)
-        state.weight4 += lrCorrected * errorMu * muW4 / kotlinMax(adamw_sqW4[3], ADAMW_EPSILON)
-        state.weight5 += lrCorrected * errorMu * muW5 / kotlinMax(adamw_sqW5[4], ADAMW_EPSILON)
-        state.weight6 += lrCorrected * errorMu * muW6 / kotlinMax(adamw_sqW6[5], ADAMW_EPSILON)
+        val weights = doubleArrayOf(state.weightK, state.weightP, state.weightAlpha, state.weight4)
+        for (index in weights.indices) {
+            weights[index] +=
+                lrCorrected * errorMu * gradients[index] /
+                kotlinMax(adamwSecondMoments[index], ADAMW_EPSILON)
+        }
+        state.weightK = weights[0]
+        state.weightP = weights[1]
+        state.weightAlpha = weights[2]
+        state.weight4 = weights[3]
 
-        // Renormalise so ΣW = 1.000
         normaliseWeights(state)
-        if (state.weightK + state.weightP + state.weightAlpha +
-            state.weight4 + state.weight5 + state.weight6 > 1e-9
-        ) {
+        if (state.weightK + state.weightP + state.weightAlpha + state.weight4 > 1e-9) {
             state.mode = "Live SGD Active"
         }
     }
 
-    /** Online Multiplicative Weights Update (v1.1.0).
+    /**
+     * Online Multiplicative Weights Update.
      *
-     * Replaces the static W1–W6 split after every closed bar/trade: each active
-     * member is multiplied by `exp(-learningRate * squaredError)`, floored at
-     * [AdaptiveConfig.ENSEMBLE_MIN_WEIGHT] and normalised so the active members
-     * always sum to 1.000. A member with no recorded error is not rewarded or
-     * punished, and an unmounted TSFM member keeps a zero share.
+     * Each active member is multiplied by `exp(-learningRate * squaredError)`, floored at
+     * [AdaptiveConfig.ENSEMBLE_MIN_WEIGHT] and normalised so active members sum to 1.000.
      */
     fun applyMultiplicativeWeightsUpdate(
         state: ModelState,
@@ -251,20 +205,13 @@ object EnsembleWeighting {
         learningRate: Double = AdaptiveConfig.ENSEMBLE_LEARNING_RATE,
         minWeight: Double = AdaptiveConfig.ENSEMBLE_MIN_WEIGHT,
     ) {
-        val mounted =
-            buildList {
-                if (state.weight4 > 0.0) add(CHRONOS_ID)
-                if (state.weight5 > 0.0) add(TIMESFM_ID)
-                if (state.weight6 > 0.0) add(KRONOS_ID)
-            }
+        val mounted = if (state.weight4 > 0.0) listOf(CHRONOS_ID) else emptyList()
         val members = activeMembers(mounted)
         if (members.isEmpty()) return
 
-        val current = DoubleArray(members.size)
         val scaled = DoubleArray(members.size)
         for ((index, member) in members.withIndex()) {
             val share = abs(weightOf(state, member.id))
-            current[index] = share
             val error =
                 squaredErrors[member.id]
                     ?.takeIf { it.isFinite() }
@@ -281,29 +228,26 @@ object EnsembleWeighting {
                 TRANSFORMER_ID -> state.weightP = normalised[index]
                 ALPHA_ID -> state.weightAlpha = normalised[index]
                 CHRONOS_ID -> state.weight4 = normalised[index]
-                TIMESFM_ID -> state.weight5 = normalised[index]
-                KRONOS_ID -> state.weight6 = normalised[index]
             }
         }
         state.mode = "Adaptive MWU Active"
     }
 
-    /** Renormalise the six shares so ΣW = 1.000 without changing their sign mix. */
+    /** Renormalise the four shares so sum(W) = 1.000 without changing their sign mix. */
     private fun normaliseWeights(state: ModelState) {
-        val shareK = abs(state.weightK)
-        val shareP = abs(state.weightP)
-        val shareAlpha = abs(state.weightAlpha)
-        val shareW4 = abs(state.weight4)
-        val shareW5 = abs(state.weight5)
-        val shareW6 = abs(state.weight6)
-        val total = shareK + shareP + shareAlpha + shareW4 + shareW5 + shareW6
+        val shares =
+            doubleArrayOf(
+                abs(state.weightK),
+                abs(state.weightP),
+                abs(state.weightAlpha),
+                abs(state.weight4),
+            )
+        val total = shares.sum()
         if (total > 1e-9) {
-            state.weightK = shareK / total
-            state.weightP = shareP / total
-            state.weightAlpha = shareAlpha / total
-            state.weight4 = shareW4 / total
-            state.weight5 = shareW5 / total
-            state.weight6 = shareW6 / total
+            state.weightK = shares[0] / total
+            state.weightP = shares[1] / total
+            state.weightAlpha = shares[2] / total
+            state.weight4 = shares[3] / total
         }
     }
 
@@ -347,8 +291,6 @@ object EnsembleWeighting {
         when (modelCount) {
             CORE_MODEL_COUNT -> "TRI-FACTOR"
             4 -> "QUAD-FACTOR"
-            5 -> "PENTA-FACTOR"
-            6 -> "HEXA-FACTOR"
             else -> "MULTI-FACTOR"
         }
 
@@ -356,11 +298,10 @@ object EnsembleWeighting {
         when (modelCount) {
             CORE_MODEL_COUNT -> "Tri-Factor"
             4 -> "Quad-Factor"
-            5 -> "Penta-Factor"
-            6 -> "Hexa-Factor"
             else -> "Multi-Factor"
         }
 
+    /** Legacy settled-SGD step for W1-W4; AdamW is the production update. */
     fun applySettledSgdStep(
         state: ModelState,
         errorMu: Double,
@@ -368,34 +309,26 @@ object EnsembleWeighting {
         muP: Double,
         muAlpha: Double,
         muW4: Double,
-        muW5: Double,
-        muW6: Double = 0.0,
     ) {
         if (!errorMu.isFinite()) return
 
-        // Simple settled-SGD step without AdamW bias correction
-        // Learning rate calibrated for settled-prediction convergence
         val lr = 500.0
-
         state.weightK += lr * errorMu * muK
         state.weightP += lr * errorMu * muP
         state.weightAlpha += lr * errorMu * muAlpha
         state.weight4 += lr * errorMu * muW4
-        state.weight5 += lr * errorMu * muW5
-        state.weight6 += lr * errorMu * muW6
 
-        // Renormalise so ΣW = 1.000
         normaliseWeights(state)
         state.mode = "Live SGD Active"
     }
 
     fun forecastTitle(modelCount: Int): String = "${factorLabel(modelCount)} ENSEMBLE TARGET FORECASTS"
 
-    /** Live formula subheader, e.g. `Ensemble_t = W1·M1(t) + W2·M2(t) [ΣW = 1.000]`. */
+    /** Live formula subheader, e.g. `Ensemble_t = W1*M1(t) + ... + W4*M4(t) [sum W = 1.000]`. */
     fun formula(modelCount: Int): String {
         val terms =
             (1..modelCount.coerceIn(CORE_MODEL_COUNT, MAX_MODEL_COUNT))
-                .joinToString(" + ") { "W$it·M$it(t)" }
-        return "Ensemble_t = $terms  [ΣW = 1.000]"
+                .joinToString(" + ") { "W$it*M$it(t)" }
+        return "Ensemble_t = $terms  [sum W = 1.000]"
     }
 }

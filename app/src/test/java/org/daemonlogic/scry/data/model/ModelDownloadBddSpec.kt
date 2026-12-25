@@ -139,7 +139,7 @@ class ModelDownloadBddSpec {
         }
 
     @Test
-    fun `given both artifacts mounted then the ensemble expands to five models`() =
+    fun `given both artifacts mounted then only Chronos joins the ensemble`() =
         runTest {
             // Given both published artifacts downloaded
             ModelDownloadStore.init(context)
@@ -151,19 +151,20 @@ class ModelDownloadBddSpec {
             // When the ensemble resolves its active members
             val ready = ModelDownloadStore.readyModelIds()
 
-            // Then it is a penta-factor ensemble with a normalised weight vector
+            // Then only W4 (Chronos) joins W1-W3; the vector has four members and sums to 1.000
             assertEquals(listOf("chronos", "timesfm"), ready)
-            assertEquals(5, EnsembleWeighting.activeModelCount(ready))
+            assertEquals(4, EnsembleWeighting.activeModelCount(ready))
+            val vector =
+                EnsembleWeighting.weightVector(
+                    org.daemonlogic.scry.domain.quant
+                        .ModelState(),
+                    ready,
+                )
             assertEquals(
-                1.0,
-                EnsembleWeighting
-                    .weightVector(
-                        org.daemonlogic.scry.domain.quant
-                            .ModelState(),
-                        ready,
-                    ).sumOf { it.weight },
-                1e-9,
+                listOf("momentum", "transformer", "alpha-residual", "chronos"),
+                vector.map { it.member.id },
             )
+            assertEquals(1.0, vector.sumOf { it.weight }, 1e-9)
         }
 
     @Test

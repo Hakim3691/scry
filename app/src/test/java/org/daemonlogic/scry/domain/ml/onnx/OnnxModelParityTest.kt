@@ -20,9 +20,8 @@ import kotlin.math.sin
 /**
  * Executes the actual published ONNX graphs through the production adapters.
  *
- * Skipped in ordinary builds; CI enables the 10 MB Chronos run with
- * `VERIFY_ARTIFACT_NETWORK=true`. The 250 MB TimesFM run is opt-in via
- * `VERIFY_LARGE_MODEL=true`.
+ * Skipped in ordinary builds; CI enables the Chronos run with
+ * `VERIFY_ARTIFACT_NETWORK=true`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -51,28 +50,6 @@ class OnnxModelParityTest {
                         forecast.upper.all { it.isFinite() && it > 0.0 },
                 )
                 assertNotNull(forecast.driftPerMinute(closes.last(), 5))
-            }
-        }
-
-    @Test
-    fun `given the published timesfm artifact when forecast then the mean head is returned`() =
-        runTest {
-            assumeTrue(
-                "Set VERIFY_LARGE_MODEL=true to execute the 250 MB TimesFM graph",
-                System.getProperty("verifyLargeModel") == "true",
-            )
-
-            val closes = syntheticCloses()
-            val source = ModelArtifacts.TIMESFM
-            withInstalled(source) { artifact ->
-                val forecaster = forecasterFor(source, artifact)
-                forecaster.syncMountedModels(listOf(source.modelId))
-
-                val forecast = forecaster.forecast(source.modelId, TsfmInput(), closes, 60)
-
-                assertNotNull("TimesFM returned no forecast", forecast)
-                assertPlausible(forecast!!, closes.last())
-                assertNotNull(forecast.driftPerMinute(closes.last(), 30))
             }
         }
 

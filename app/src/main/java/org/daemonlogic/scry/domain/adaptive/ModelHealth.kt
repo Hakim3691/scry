@@ -42,7 +42,7 @@ data class ModelHealth(
     val fallback: String,
 )
 
-/** Process-wide runtime health registry for W1–W5 and the auxiliary engines. */
+/** Process-wide runtime health registry for W1-W4 and the auxiliary engines. */
 object ModelHealthTelemetry {
     const val ABI: String = "arm64-v8a"
 
@@ -50,8 +50,6 @@ object ModelHealthTelemetry {
     const val W2_ID = "w2_context"
     const val W3_ID = "w3_anomaly"
     const val W4_ID = "w4_price"
-    const val W5_ID = "w5_trajectory"
-    const val W6_ID = "w6_candlestick"
     const val NEEDLE3_ID = "needle3_cactus"
     const val RIVER_ID = "river_meta_labeler"
     const val REGIME_ID = "market_regime"
@@ -95,24 +93,6 @@ object ModelHealthTelemetry {
                 SourceType.MODEL,
                 "ONNX Chronos-3 Mini inference",
                 "None",
-            ),
-            ModelHealth(
-                W5_ID,
-                "W5 Trajectory Engine",
-                "TimesFM-3.0 ONNX (google/timesfm-3.0-pytorch export)",
-                ABI,
-                SourceType.MODEL,
-                "ONNX TimesFM-3.0 inference",
-                "None",
-            ),
-            ModelHealth(
-                W6_ID,
-                "W6 Candlestick Engine",
-                "Kronos-small (NeoQuasar/Kronos-small safetensors)",
-                ABI,
-                SourceType.MODEL,
-                "Kronos-small ONNX inference",
-                "Kronos load error",
             ),
             ModelHealth(
                 NEEDLE3_ID,
@@ -164,7 +144,7 @@ object ModelHealthTelemetry {
     private val _entries = MutableStateFlow(defaults.associateBy { it.id })
     val entries: StateFlow<Map<String, ModelHealth>> = _entries.asStateFlow()
 
-    /** All eleven rows in the audit-table order. */
+    /** All nine rows in the audit-table order. */
     fun snapshot(): List<ModelHealth> = defaults.map { _entries.value[it.id] ?: it }
 
     fun entry(id: String): ModelHealth? = _entries.value[id]

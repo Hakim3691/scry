@@ -36,6 +36,12 @@ endif()
 
 add_library(alphapulse_needle SHARED needle_jni.cpp)
 
+# Android 15+ devices with 16 KB memory pages reject APKs whose native libraries
+# have LOAD segments aligned to only 4 KB. Link the bridge for 16 KB pages.
+target_link_options(alphapulse_needle PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,-z,common-page-size=16384")
+
 # `needle.h` is comment-documented and identical for both ABIs.
 target_include_directories(alphapulse_needle PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 

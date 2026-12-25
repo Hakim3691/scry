@@ -27,9 +27,9 @@ data class PredictionEntity(
     val muAlpha: Double,
     /** Drift term of mounted member W4 (Chronos-3); 0.0 while unmounted. */
     @ColumnInfo(defaultValue = "0.0") val muW4: Double = 0.0,
-    /** Drift term of mounted member W5 (TimesFM); 0.0 while unmounted. */
+    /** Legacy W5 column kept for database compatibility; the ensemble is W1-W4 only. */
     @ColumnInfo(defaultValue = "0.0") val muW5: Double = 0.0,
-    /** Drift term of mounted member W6 (Kronos-small); 0.0 while unmounted. */
+    /** Legacy W6 column kept for database compatibility; the ensemble is W1-W4 only. */
     @ColumnInfo(defaultValue = "0.0") val muW6: Double = 0.0,
     val settled: Boolean,
     val realizedPrice: Double? = null,
@@ -41,7 +41,11 @@ data class PredictionEntity(
     @ColumnInfo(defaultValue = "0.0") val pUp: Double = 0.0,
     /** Prediction-market telemetry: probability the price finishes below the strike. */
     @ColumnInfo(defaultValue = "0.0") val pDown: Double = 0.0,
-    /** Prediction-market telemetry: best yes ask price observed on the venue. */
+    /**
+     * Prediction-market telemetry: modelled YES ask baseline (risk-neutral 0.50 plus
+     * the modelled half-spread). No venue order book is wired, so this is a model
+     * value, not an observed venue quote.
+     */
     val marketYesAskPrice: Double? = null,
     /** Prediction-market telemetry: net edge after fees. */
     @ColumnInfo(defaultValue = "0.0") val netEdge: Double = 0.0,
@@ -184,7 +188,9 @@ data class EnsembleWeightsEntity(
     val weightP: Double,
     val weightAlpha: Double,
     val weight4: Double,
-    val weight5: Double,
+    /** Legacy W5 column kept for database compatibility; the ensemble is W1-W4 only. */
+    val weight5: Double = 0.0,
+    /** Legacy W6 column kept for database compatibility; the ensemble is W1-W4 only. */
     @ColumnInfo(defaultValue = "0.0") val weight6: Double = 0.0,
     val lastUpdated: Long = System.currentTimeMillis(),
     val modelVersion: String = "",
@@ -239,13 +245,26 @@ data class DecisionRecordEntity(
 
 /*** Active (non-dead) coin universe cache (Scry PRD) ***/
 
-@Entity(tableName = "active_coins")
+/**
+ * One tradable, non-dead coin in the cached active universe.
+ *
+ * The goal is a small row that can be loaded on app start without a network call.
+ * The columns carry the same defaults as [ActiveCoinsSchema.DDL], so Room's schema
+ * validation accepts tables created by the v19 -> v20 migration.
+ */
+@Entity(tableName = ActiveCoinsSchema.TABLE)
 data class ActiveCoinsEntity(
     @PrimaryKey val symbol: String,
     val lastPrice: Double = 0.0,
 )
 
-@Entity(tableName = "coin_universe_meta")
+/**
+ * Describes the cached active universe: when it was fetched and how long it stays valid.
+ *
+ * A single row (id = 1) holds the metadata; the defaults match [CoinUniverseMetaSchema.DDL]
+ * so migrated tables pass Room's identity check.
+ */
+@Entity(tableName = CoinUniverseMetaSchema.TABLE)
 data class CoinUniverseMetaEntity(
     @PrimaryKey val id: Int = 1,
     val fetchedAtMs: Long = 0L,
@@ -253,21 +272,46 @@ data class CoinUniverseMetaEntity(
     val schemaVersion: Int = 0,
 )
 
+/**
+ * The single source of truth for the `active_coins` table layout.
+ *
+ * [DDL] is used by the migration that creates the table. It must stay identical
+ * to the schema Room derives from [ActiveCoinsEntity], including column order,
+ * NOT NULL constraints and DEFAULT values; otherwise Room rejects the schema on
+ * upgrade with an identity-hash mismatch.
+ */
 object ActiveCoinsSchema {
     const val TABLE = "active_coins"
-    val COLUMNS = listOf("symbol", "lastPrice")
+    const val COLUMN_SYMBOL = "symbol"
+    const val COLUMN_LAST_PRICE = "lastPrice"
+    val COLUMNS = listOf(COLUMN_SYMBOL, COLUMN_LAST_PRICE)
     const val DDL =
-        "CREATE TABLE IF NOT EXISTS `$TABLE` (" +
-            "`symbol` TEXT NOT NULL, `lastPrice` REAL NOT NULL DEFAULT 0.0, " +
-            "PRIMARY KEY(`symbol`))"
+        "CREATE TABLE IF NOT EXISTS `" + TABLE + "` (" +
+            "`" + COLUMN_SYMBOL + "` TEXT NOT NULL, " +
+            "`" + COLUMN_LAST_PRICE + "` REAL NOT NULL DEFAULT 0.0, " +
+            "PRIMARY KEY(`" + COLUMN_SYMBOL + "`))"
 }
 
+/**
+ * The single source of truth for the `coin_universe_meta` table layout.
+ *
+ * Like [ActiveCoinsSchema], [DDL] must match the schema Room derives from
+ * [CoinUniverseMetaEntity], including the DEFAULT clauses that let the migration
+ * create an existing table without rebuilding it.
+ */
 object CoinUniverseMetaSchema {
     const val TABLE = "coin_universe_meta"
-    val COLUMNS = listOf("id", "fetchedAtMs", "ttlMs", "schemaVersion")
+    const val COLUMN_ID = "id"
+    const val COLUMN_FETCHED_AT_MS = "fetchedAtMs"
+    const val COLUMN_TTL_MS = "ttlMs"
+    const val COLUMN_SCHEMA_VERSION = "schemaVersion"
+    val COLUMNS =
+        listOf(COLUMN_ID, COLUMN_FETCHED_AT_MS, COLUMN_TTL_MS, COLUMN_SCHEMA_VERSION)
     const val DDL =
-        "CREATE TABLE IF NOT EXISTS `$TABLE` (" +
-            "`id` INTEGER NOT NULL DEFAULT 1, `fetchedAtMs` INTEGER NOT NULL DEFAULT 0, " +
-            "`ttlMs` INTEGER NOT NULL DEFAULT 0, `schemaVersion` INTEGER NOT NULL DEFAULT 0, " +
-            "PRIMARY KEY(`id`))"
+        "CREATE TABLE IF NOT EXISTS `" + TABLE + "` (" +
+            "`" + COLUMN_ID + "` INTEGER NOT NULL DEFAULT 1, " +
+            "`" + COLUMN_FETCHED_AT_MS + "` INTEGER NOT NULL DEFAULT 0, " +
+            "`" + COLUMN_TTL_MS + "` INTEGER NOT NULL DEFAULT 0, " +
+            "`" + COLUMN_SCHEMA_VERSION + "` INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY(`" + COLUMN_ID + "`))"
 }
