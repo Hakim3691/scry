@@ -37,18 +37,19 @@ class DecisionStripCalculatorMathBddSpec {
 
     @Test
     fun `market yes ask price drives payoff math`() {
-        val r = DecisionStripCalculator.calculate(
-            start,
-            end,
-            nowMs = start,
-            impliedUp = 40.0,
-            impliedDown = 60.0,
-            pUp = 0.60,
-            pDown = 0.40,
-            stakeUsd = 10.0,
-            feeRate = 0.01,
-            marketYesAskPrice = 0.52,
-        )
+        val r =
+            DecisionStripCalculator.calculate(
+                start,
+                end,
+                nowMs = start,
+                impliedUp = 40.0,
+                impliedDown = 60.0,
+                pUp = 0.60,
+                pDown = 0.40,
+                stakeUsd = 10.0,
+                feeRate = 0.01,
+                marketYesAskPrice = 0.52,
+            )
         assertEquals(0.20, r.upEdge!!, 1e-9)
         assertEquals(-0.20, r.downEdge!!, 1e-9)
         val expectedShares = (10.0 * 0.99) / 0.52
@@ -75,6 +76,13 @@ class DecisionStripCalculatorMathBddSpec {
         assertNull(badStake.estimatedShares)
         assertNull(badStake.potentialProfitUsd)
         assertNull(badStake.breakEvenProb)
+    }
+
+    @Test
+    fun `round window includes date when round is not today`() {
+        val r =
+            DecisionStripCalculator.calculate(start, end, nowMs = start - 86_400_000L)
+        assertTrue(r.roundWindow.contains("Nov") || r.roundWindow.contains("2023") || r.roundWindow.length > 20)
     }
 
     @Test

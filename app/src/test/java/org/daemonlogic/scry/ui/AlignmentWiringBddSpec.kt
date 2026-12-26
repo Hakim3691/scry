@@ -30,6 +30,25 @@ class AlignmentWiringBddSpec {
     }
 
     @Test
+    fun `coin selector spot subheader chart and readout share aligned spot`() {
+        val screen = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt").readText()
+        assertTrue(screen.contains("selectedSpotPrice = alignedSpot"))
+        assertTrue(screen.contains("spotPrice = alignedSpot"))
+        assertTrue(screen.contains("spotPrice = alignedSpot"))
+        assertTrue(screen.contains("Spot \${Formatters.formatPrice5Dec"))
+    }
+
+    @Test
+    fun `decision strip odds are formatted to two decimals on load`() {
+        val strip = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/DecisionStrip.kt").readText()
+        assertTrue(strip.contains("String.format(Locale.US, \"%.2f\", initialUp)"))
+        assertTrue(strip.contains("String.format(Locale.US, \"%.2f\", initialDown)"))
+        assertTrue(strip.contains("singleLine = true"))
+        assertTrue(strip.contains("maxLines = 1"))
+        assertTrue(strip.contains("weight(1f)"))
+    }
+
+    @Test
     fun `ledger renders aligned basis and compact stale NONE badge`() {
         val ledger = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/PredictionLedgerSection.kt").readText()
         assertTrue(ledger.contains("basisOf"))
