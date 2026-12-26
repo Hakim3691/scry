@@ -57,6 +57,11 @@ jobs:
           "$BT/zipalign" -c -P 16 4 "$APK"
           python3 tools/check_apk_16kb.py "$APK"
 
+      - name: Test versionCode check logic
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+        run: python3 tools/test_check_version_code.py
+
       - name: Check versionCode never downgrades
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
