@@ -123,7 +123,7 @@ fun PinnedLedgerTable(
                     Modifier
                         .weight(1f)
                         .horizontalScroll(horizontal)
-                        .padding(end = 24.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(end = 40.dp, top = 8.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = scrollHeader,
@@ -182,7 +182,7 @@ fun PinnedLedgerTable(
                             Modifier
                                 .weight(1f)
                                 .horizontalScroll(horizontal)
-                                .padding(end = 12.dp, top = 7.dp, bottom = 7.dp),
+                                .padding(end = 40.dp, top = 7.dp, bottom = 7.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         content = row.scroll,

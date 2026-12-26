@@ -127,35 +127,43 @@ fun DecisionStrip(
             Text(text = "Round: ${result.roundWindow}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(text = "Countdown: ${result.countdown}", color = if (result.isNearExpiry || result.isRoundExpired) Color(0xFFFF5252) else TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(text = "Market: ${result.marketPhase}", color = if (result.marketPhase == "LIVE") Color(0xFF4CAF50) else Color(0xFFFF5252), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Expiry: $expiryText", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text(text = "Price to Beat: ${priceToBeat?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A"} (Auto (prev close))", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(text = "Price to Beat: ${priceToBeat?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(text = "Basis: ${if (result.isProxyBasis) "proxy" else "venue"}", color = if (result.isProxyBasis) Color(0xFFFF5252) else TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "Up %", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            OutlinedTextField(
-                value = upText,
-                onValueChange = {
-                    upText = it
-                    pushState()
-                },
-                singleLine = true,
-                maxLines = 1,
-                // singleLine implies softWrap = false
-                modifier = Modifier.weight(1f).widthIn(min = 72.dp),
-            )
-            Text(text = "Down %", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            OutlinedTextField(
-                value = downText,
-                onValueChange = {
-                    downText = it
-                    pushState()
-                },
-                singleLine = true,
-                maxLines = 1,
-                // singleLine implies softWrap = false
-                modifier = Modifier.weight(1f).widthIn(min = 72.dp),
-            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = "Up %", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                OutlinedTextField(
+                    value = upText,
+                    onValueChange = {
+                        upText = it
+                        pushState()
+                    },
+                    singleLine = true,
+                    maxLines = 1,
+                    // singleLine implies softWrap = false
+                    modifier = Modifier.fillMaxWidth().widthIn(min = 72.dp),
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = "Down %", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                OutlinedTextField(
+                    value = downText,
+                    onValueChange = {
+                        downText = it
+                        pushState()
+                    },
+                    singleLine = true,
+                    maxLines = 1,
+                    // singleLine implies softWrap = false
+                    modifier = Modifier.fillMaxWidth().widthIn(min = 72.dp),
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Vig: ${result.overroundPct?.let { String.format(Locale.US, "%.2f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(
                 text = "Up Edge: ${result.upEdge?.let { String.format(Locale.US, "%.3f", it) } ?: "N/A"}",
@@ -185,18 +193,36 @@ fun DecisionStrip(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "Stake (USDT)", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            OutlinedTextField(
-                value = stakeText,
-                onValueChange = {
-                    stakeText = it
-                    pushState()
-                },
-                singleLine = true,
-                maxLines = 1,
-                // singleLine implies softWrap = false
-                modifier = Modifier.weight(1f).widthIn(min = 72.dp),
-            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = "Stake (USDT)", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                OutlinedTextField(
+                    value = stakeText,
+                    onValueChange = {
+                        stakeText = it
+                        pushState()
+                    },
+                    singleLine = true,
+                    maxLines = 1,
+                    // singleLine implies softWrap = false
+                    modifier = Modifier.fillMaxWidth().widthIn(min = 72.dp),
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = "Fee %", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                OutlinedTextField(
+                    value = feeText,
+                    onValueChange = {
+                        feeText = it
+                        pushState()
+                    },
+                    singleLine = true,
+                    maxLines = 1,
+                    // singleLine implies softWrap = false
+                    modifier = Modifier.fillMaxWidth().widthIn(min = 72.dp),
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("1", "5", "10", "50").forEach { preset ->
                 Text(
                     text = "$$preset",
@@ -211,18 +237,8 @@ fun DecisionStrip(
                             }.padding(horizontal = 4.dp),
                 )
             }
-            Text(text = "Fee %", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            OutlinedTextField(
-                value = feeText,
-                onValueChange = {
-                    feeText = it
-                    pushState()
-                },
-                singleLine = true,
-                maxLines = 1,
-                // singleLine implies softWrap = false
-                modifier = Modifier.weight(1f).widthIn(min = 72.dp),
-            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Est. Shares: ${result.estimatedShares?.let { String.format(Locale.US, "%.4f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(text = "To Win (+$): ${result.potentialProfitUsd?.let { String.format(Locale.US, "%.2f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(text = "Break-Even %: ${result.breakEvenProb?.let { String.format(Locale.US, "%.2f", it * 100.0) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)

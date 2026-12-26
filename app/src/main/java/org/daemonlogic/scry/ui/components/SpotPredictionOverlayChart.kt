@@ -439,6 +439,9 @@ fun SpotPredictionOverlayChart(
         if (horizonFilter != "ALL" && filteredPredictions.isNotEmpty()) {
             LazyRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp),
+                contentPadding =
+                    androidx.compose.foundation.layout
+                        .PaddingValues(end = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(filteredPredictions.take(6).size) { index ->
