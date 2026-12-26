@@ -38,13 +38,19 @@ fun CoinDropdown(
     modifier: Modifier = Modifier,
     coins: List<ScreenedCoin>,
     selectedSymbol: String = "",
+    selectedSpotPrice: Double? = null,
     onCoinSelected: (String) -> Unit = {},
     testTag: String = "coin_dropdown",
 ) {
     var expanded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val matches = matchesFor(coins, query)
-    val label = selectedLabel(coins, selectedSymbol)
+    val label =
+        if (selectedSpotPrice != null && selectedSpotPrice > 0.0) {
+            "${selectedSymbol.removeSuffix("USDT")} (${Formatters.formatPrice5Dec(selectedSpotPrice)})"
+        } else {
+            selectedLabel(coins, selectedSymbol)
+        }
 
     Box(
         modifier =

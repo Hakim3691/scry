@@ -28,6 +28,7 @@ import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
+import org.daemonlogic.scry.ui.theme.TextTertiary
 import org.daemonlogic.scry.ui.viewmodel.DecisionStripState
 import org.daemonlogic.scry.ui.viewmodel.PredictionViewModel
 import java.text.SimpleDateFormat
@@ -154,8 +155,32 @@ fun DecisionStrip(
                 modifier = Modifier.weight(1f).widthIn(min = 72.dp),
             )
             Text(text = "Vig: ${result.overroundPct?.let { String.format(Locale.US, "%.2f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text(text = "Up Edge: ${result.upEdge?.let { String.format(Locale.US, "%.3f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text(text = "Down Edge: ${result.downEdge?.let { String.format(Locale.US, "%.3f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(
+                text = "Up Edge: ${result.upEdge?.let { String.format(Locale.US, "%.3f", it) } ?: "N/A"}",
+                color =
+                    if (result.isRoundExpired) {
+                        TextTertiary
+                    } else if ((result.upEdge ?: 0.0) >= 0) {
+                        Color(0xFF4CAF50)
+                    } else {
+                        Color(0xFFFF5252)
+                    },
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                text = "Down Edge: ${result.downEdge?.let { String.format(Locale.US, "%.3f", it) } ?: "N/A"}",
+                color =
+                    if (result.isRoundExpired) {
+                        TextTertiary
+                    } else if ((result.downEdge ?: 0.0) >= 0) {
+                        Color(0xFF4CAF50)
+                    } else {
+                        Color(0xFFFF5252)
+                    },
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Stake (USDT)", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)

@@ -11,5 +11,12 @@ fun CoinDropdown(
     modifier: Modifier = Modifier,
     coins: List<ScreenedCoin> = emptyList(),
     selectedSymbol: String = "",
+    selectedSpotPrice: Double? = null,
     onCoinSelected: (String) -> Unit = {},
-) = Impl(modifier = modifier, coins = coins, selectedSymbol = selectedSymbol, onCoinSelected = onCoinSelected)
+) = Impl(
+    modifier = modifier,
+    coins = coins,
+    selectedSymbol = selectedSymbol,
+    selectedSpotPrice = selectedSpotPrice,
+    onCoinSelected = onCoinSelected,
+)
