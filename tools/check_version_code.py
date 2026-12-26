@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Fail if a built APK's versionCode is not strictly greater than the
-versionCode of the latest published GitHub release APK.
+versionCode implied by the latest published GitHub release's tag.
+
+The floor is derived from the tag name using the same scheme as
+app/build.gradle.kts (base 20_000_000 plus tag number times 10_000),
+so no APK download is needed.
 
 Usage:
     python3 tools/check_version_code.py <path-to-built.apk>
 
 Environment:
     GITHUB_REPOSITORY  owner/repo (defaults to Hakim3691/scry)
-    GITHUB_TOKEN       optional; used for the GitHub API and asset download
+    GITHUB_TOKEN       optional; used for the GitHub API
     ANDROID_HOME / ANDROID_SDK_ROOT  Android SDK root (for aapt2)
 """
 
@@ -16,9 +20,14 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
+import time
 import urllib.error
 import urllib.request
+
+VERSION_CODE_BASE = 20_000_000
+TAG_VERSION_STEP = 10_000
+TAG_RE = re.compile(r"^v\d+\.\d+\.(\d+)$")
+API_RETRIES = 3
 
 
 def find_aapt2():
@@ -30,7 +39,6 @@ def find_aapt2():
                 candidate = os.path.join(home, "build-tools", versions[-1], "aapt2")
                 if os.path.isfile(candidate):
                     return candidate
-    # Fall back to a common runner location.
     for root in ("/opt/android-sdk", "/usr/local/android-sdk", "/root/android-sdk"):
         bt = os.path.join(root, "build-tools")
         if os.path.isdir(bt):
@@ -64,14 +72,29 @@ def github_get(path, token):
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req) as resp:
-            return json.load(resp)
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
-        raise
+    last_error = None
+    for attempt in range(1, API_RETRIES + 1):
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req) as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            last_error = e
+        except (urllib.error.URLError, TimeoutError) as e:
+            last_error = e
+        if attempt < API_RETRIES:
+            time.sleep(1 * attempt)
+    raise SystemExit(f"GitHub API request failed after {API_RETRIES} attempts: {last_error}")
+
+
+def tag_version_code(tag):
+    m = TAG_RE.match(tag or "")
+    if not m:
+        return None
+    tag_number = int(m.group(1))
+    return VERSION_CODE_BASE + tag_number * TAG_VERSION_STEP
 
 
 def main():
@@ -92,30 +115,10 @@ def main():
         return
 
     tag = release.get("tag_name", "")
-    asset_url = None
-    for asset in release.get("assets", []):
-        if asset.get("name", "").endswith(".apk"):
-            asset_url = asset.get("browser_download_url")
-            break
-
-    if not asset_url:
-        print(f"Latest release {tag} has no APK asset; skipping.")
+    latest_vc = tag_version_code(tag)
+    if latest_vc is None:
+        print(f"Latest release tag {tag!r} does not match v*.*.N; skipping.")
         return
-
-    fd, tmp_path = tempfile.mkstemp(suffix=".apk")
-    os.close(fd)
-    try:
-        curl_cmd = ["curl", "-sL", "-o", tmp_path]
-        if token:
-            curl_cmd += ["-H", f"Authorization: Bearer {token}"]
-        curl_cmd.append(asset_url)
-        subprocess.check_call(curl_cmd)
-        latest_vc = apk_version_code(tmp_path)
-    finally:
-        try:
-            os.remove(tmp_path)
-        except OSError:
-            pass
 
     print(f"Latest published release: {tag} (versionCode {latest_vc})")
 
