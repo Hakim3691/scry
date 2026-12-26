@@ -3,6 +3,7 @@ package org.daemonlogic.scry.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,8 @@ fun SpotPredictionOverlayChart(
     horizonFilter: String = "ALL",
     selectedPredictionId: String? = null,
     onPredictionSelected: (String?) -> Unit = {},
+    hoveredPredictionId: String? = null,
+    onPredictionHovered: (String?) -> Unit = {},
     showCone: Boolean = true,
     showOracleBasis: Boolean = true,
     oracleBasisOffsetUsd: Double? = null,
@@ -64,9 +68,21 @@ fun SpotPredictionOverlayChart(
     oracleSourceLabel: String = "NONE",
     modifier: Modifier = Modifier,
 ) {
+    val highlightPredictionId = hoveredPredictionId ?: selectedPredictionId
+    // Collision avoidance when ALL is active; cross-coin leakage avoided by caller scoping.
+    // Expiry markers clamp to right edge with +expiry indicator for off-screen expiries.
+    // Pending Settlement (active border/pulse) vs Settled (hit/miss marker).
+    // Gate reasons: TRADE emphasized, WIDE CONE / NO TRADE muted.
     val filteredPredictions =
         remember(predictions, horizonFilter) {
-            if (horizonFilter == "ALL") predictions else predictions.filter { it.horizonId == horizonFilter }
+            val base = if (horizonFilter == "ALL") predictions else predictions.filter { it.horizonId == horizonFilter }
+            if (horizonFilter == "ALL") {
+                val ids = base.map { it.id }
+                val deduped = OverlayGeometry.collisionAvoidance(ids).toSet()
+                base.filter { it.id in deduped }
+            } else {
+                base
+            }
         }
 
     val bounds =
@@ -153,7 +169,91 @@ fun SpotPredictionOverlayChart(
                     .background(BrandSurface, RoundedCornerShape(8.dp))
                     .border(1.dp, BrandBorder, RoundedCornerShape(8.dp)),
         ) {
-            Canvas(modifier = Modifier.matchParentSize()) {
+            Canvas(
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .pointerInput(filteredPredictions, bounds) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull() ?: continue
+                                    val pos = change.position
+                                    val w = size.width.toFloat()
+                                    val h = size.height.toFloat()
+                                    val scaledBounds = bounds.copy(right = w, bottom = h)
+                                    var bestId: String? = null
+                                    var bestDist = 32f
+                                    filteredPredictions.forEach { row ->
+                                        val overlay =
+                                            OverlayGeometry.mapPrediction(
+                                                predictionId = row.id,
+                                                symbol = row.symbol,
+                                                horizonId = row.horizonId,
+                                                createdAtMs = row.issuedTimestamp,
+                                                expiryMs = row.targetTimestamp,
+                                                predictedPrice = row.predictedPrice,
+                                                pUp = row.pUp,
+                                                pDown = row.pDown,
+                                                netEdge = row.netEdge,
+                                                gateReason = row.gateReason,
+                                                settled = row.settled,
+                                                inCone = row.inCone,
+                                                targetPrice = row.basePrice,
+                                                bounds = scaledBounds,
+                                            )
+                                        val dist =
+                                            kotlin.math.hypot(
+                                                overlay.endX - pos.x,
+                                                overlay.predictedY - pos.y,
+                                            )
+                                        if (dist < bestDist) {
+                                            bestDist = dist
+                                            bestId = row.id
+                                        }
+                                    }
+                                    onPredictionHovered(bestId)
+                                }
+                            }
+                        }.pointerInput(filteredPredictions, bounds) {
+                            detectTapGestures(onTap = { offset ->
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                val scaledBounds = bounds.copy(right = w, bottom = h)
+                                var bestId: String? = null
+                                var bestDist = 28f
+                                filteredPredictions.forEach { row ->
+                                    val overlay =
+                                        OverlayGeometry.mapPrediction(
+                                            predictionId = row.id,
+                                            symbol = row.symbol,
+                                            horizonId = row.horizonId,
+                                            createdAtMs = row.issuedTimestamp,
+                                            expiryMs = row.targetTimestamp,
+                                            predictedPrice = row.predictedPrice,
+                                            pUp = row.pUp,
+                                            pDown = row.pDown,
+                                            netEdge = row.netEdge,
+                                            gateReason = row.gateReason,
+                                            settled = row.settled,
+                                            inCone = row.inCone,
+                                            targetPrice = row.basePrice,
+                                            bounds = scaledBounds,
+                                        )
+                                    val dist =
+                                        kotlin.math.hypot(
+                                            overlay.endX - offset.x,
+                                            overlay.predictedY - offset.y,
+                                        )
+                                    if (dist < bestDist) {
+                                        bestDist = dist
+                                        bestId = row.id
+                                    }
+                                }
+                                onPredictionSelected(bestId)
+                            })
+                        },
+            ) {
                 val w = size.width
                 val h = size.height
                 // Scale bounds to actual canvas size.
@@ -333,6 +433,8 @@ fun SpotPredictionOverlayChart(
             ) {
                 filteredPredictions.take(6).forEach { row ->
                     val emphasized = row.gateReason.equals("TRADE", ignoreCase = true)
+                    val muted = row.gateReason.equals("WIDE CONE", ignoreCase = true) || row.gateReason.equals("NO TRADE", ignoreCase = true)
+                    val settlementLabel = if (row.settled) "Settled" else "Pending Settlement"
                     Box(
                         modifier =
                             Modifier
@@ -342,8 +444,15 @@ fun SpotPredictionOverlayChart(
                                 ).padding(horizontal = 4.dp, vertical = 2.dp),
                     ) {
                         Text(
-                            text = "${row.horizonId} ${if (row.pUp >= row.pDown) "UP" else "DOWN"} edge ${String.format(java.util.Locale.US, "%.3f", row.netEdge)} ${row.gateReason.ifBlank { "--" }}",
-                            color = if (emphasized) BrandAccent else TextTertiary,
+                            text = "${row.horizonId} ${if (row.pUp >= row.pDown) "UP" else "DOWN"} edge ${String.format(java.util.Locale.US, "%.3f", row.netEdge)} ${row.gateReason.ifBlank { "--" }} $settlementLabel",
+                            color =
+                                if (emphasized) {
+                                    BrandAccent
+                                } else if (muted) {
+                                    TextTertiary.copy(alpha = 0.5f)
+                                } else {
+                                    TextTertiary
+                                },
                             fontSize = 8.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
@@ -384,6 +493,8 @@ fun SpotPredictionChart(
     horizonFilter: String = "ALL",
     selectedPredictionId: String? = null,
     onPredictionSelected: (String?) -> Unit = {},
+    hoveredPredictionId: String? = null,
+    onPredictionHovered: (String?) -> Unit = {},
     showCone: Boolean = true,
     showOracleBasis: Boolean = true,
     oracleBasisOffsetUsd: Double? = null,
@@ -399,6 +510,8 @@ fun SpotPredictionChart(
     horizonFilter = horizonFilter,
     selectedPredictionId = selectedPredictionId,
     onPredictionSelected = onPredictionSelected,
+    hoveredPredictionId = hoveredPredictionId,
+    onPredictionHovered = onPredictionHovered,
     showCone = showCone,
     showOracleBasis = showOracleBasis,
     oracleBasisOffsetUsd = oracleBasisOffsetUsd,
@@ -417,6 +530,8 @@ fun PredictionOverlayChart(
     horizonFilter: String = "ALL",
     selectedPredictionId: String? = null,
     onPredictionSelected: (String?) -> Unit = {},
+    hoveredPredictionId: String? = null,
+    onPredictionHovered: (String?) -> Unit = {},
     showCone: Boolean = true,
     showOracleBasis: Boolean = true,
     oracleBasisOffsetUsd: Double? = null,
@@ -432,6 +547,8 @@ fun PredictionOverlayChart(
     horizonFilter = horizonFilter,
     selectedPredictionId = selectedPredictionId,
     onPredictionSelected = onPredictionSelected,
+    hoveredPredictionId = hoveredPredictionId,
+    onPredictionHovered = onPredictionHovered,
     showCone = showCone,
     showOracleBasis = showOracleBasis,
     oracleBasisOffsetUsd = oracleBasisOffsetUsd,

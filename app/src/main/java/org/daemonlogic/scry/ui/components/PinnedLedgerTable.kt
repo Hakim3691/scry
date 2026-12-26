@@ -1,6 +1,7 @@
 package org.daemonlogic.scry.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,11 +22,13 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandCard
 import org.daemonlogic.scry.ui.theme.TextTertiary
@@ -47,6 +50,11 @@ import org.daemonlogic.scry.ui.theme.TextTertiary
 data class LedgerPinnedRow(
     val pinned: @Composable RowScope.() -> Unit,
     val scroll: @Composable RowScope.() -> Unit,
+    val selected: Boolean = false,
+    val hovered: Boolean = false,
+    val onClick: (() -> Unit)? = null,
+    val onHover: (() -> Unit)? = null,
+    val onHoverExit: (() -> Unit)? = null,
 )
 
 /** A fixed-width table header label, matching the body text style. */
@@ -132,8 +140,28 @@ fun PinnedLedgerTable(
             }
         } else {
             rows.forEach { row ->
+                val rowModifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (row.onClick != null) Modifier.clickable { row.onClick() } else Modifier)
+                        .then(
+                            if (row.onHover != null) {
+                                Modifier.pointerInput(row) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull() ?: continue
+                                            if (!change.pressed) row.onHover()
+                                        }
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ).then(if (row.selected) Modifier.background(BrandAccent.copy(alpha = 0.12f)) else Modifier)
+                        .then(if (row.hovered && !row.selected) Modifier.background(BrandAccent.copy(alpha = 0.06f)) else Modifier)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = rowModifier,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(

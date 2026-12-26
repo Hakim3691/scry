@@ -80,6 +80,13 @@ fun PredictionLedgerSection(
     emptyMessage: String = "No forecast rows match the active filter",
     showSettled: Boolean = false,
     onToggleSettled: ((Boolean) -> Unit)? = null,
+    selectedPredictionId: String? = null,
+    onPredictionSelected: ((String?) -> Unit)? = null,
+    selectedRowId: String? = null,
+    onRowSelected: ((String?) -> Unit)? = null,
+    hoveredPredictionId: String? = null,
+    onPredictionHovered: ((String?) -> Unit)? = null,
+    onRowHovered: ((String?) -> Unit)? = null,
 ) {
     var internalShowSettled by remember { mutableStateOf(false) }
     val effectiveShowSettled = onToggleSettled?.let { showSettled } ?: internalShowSettled
@@ -92,6 +99,16 @@ fun PredictionLedgerSection(
     }
 
     val filteredList = rows
+    val effectiveSelectedPredictionId = selectedPredictionId ?: selectedRowId
+    val effectiveHoveredPredictionId = hoveredPredictionId
+    val selectPrediction: (String?) -> Unit = { id ->
+        onPredictionSelected?.invoke(id)
+        onRowSelected?.invoke(id)
+    }
+    val hoverPrediction: (String?) -> Unit = { id ->
+        onPredictionHovered?.invoke(id)
+        onRowHovered?.invoke(id)
+    }
     val pendingCount = filteredList.count { !it.settled }
     val settledCount = filteredList.count { it.settled }
 
@@ -372,6 +389,10 @@ fun PredictionLedgerSection(
                             modifier = Modifier.width(130.dp),
                         )
                     },
+                    selected = item.id == effectiveSelectedPredictionId,
+                    hovered = item.id == effectiveHoveredPredictionId,
+                    onClick = { selectPrediction(if (item.id == effectiveSelectedPredictionId) null else item.id) },
+                    onHover = { hoverPrediction(item.id) },
                 )
             }
 

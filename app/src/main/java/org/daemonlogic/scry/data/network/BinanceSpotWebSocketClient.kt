@@ -37,7 +37,7 @@ class BinanceSpotWebSocketClient {
                 val request =
                     Request
                         .Builder()
-                        .url("wss://stream.binance.com:9443/ws/${symbol.lowercase()}@ticker")
+                        .url("wss://stream.binance.com:9443/stream?streams=${symbol.lowercase()}@ticker")
                         .build()
                 val opened = CompletableDeferred<Boolean>()
                 val closed = CompletableDeferred<Unit>()
@@ -56,7 +56,9 @@ class BinanceSpotWebSocketClient {
                                 webSocket: WebSocket,
                                 text: String,
                             ) {
-                                val price = JSONObject(text).optString("c").toDoubleOrNull()
+                                val json = JSONObject(text)
+                                val data = json.optJSONObject("data") ?: json
+                                val price = data.optString("c").toDoubleOrNull()
                                 if (price != null && price > 0.0) {
                                     trySend(price)
                                     backoffMs = 1_000L

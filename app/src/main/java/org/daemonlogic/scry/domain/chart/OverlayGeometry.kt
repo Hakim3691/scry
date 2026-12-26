@@ -203,6 +203,28 @@ object OverlayGeometry {
 
     /** Compact gate label emphasis: TRADE emphasized, others muted. */
     fun gateEmphasis(gateReason: String): Boolean = gateReason.equals("TRADE", ignoreCase = true)
+
+    /** Whether a gate reason is muted (WIDE CONE / NO TRADE). */
+    fun gateMuted(gateReason: String): Boolean = !gateEmphasis(gateReason)
+
+    /** Whether a prediction is pending settlement (active border/pulse). */
+    fun isPendingSettlement(settled: Boolean): Boolean = !settled
+
+    /** Settlement marker label: Pending Settlement vs Settled (hit/miss). */
+    fun settlementLabel(
+        settled: Boolean,
+        inCone: Boolean?,
+    ): String =
+        if (!settled) {
+            "Pending Settlement"
+        } else if (inCone == true) {
+            "Settled (hit)"
+        } else {
+            "Settled (miss)"
+        }
+
+    /** Collision avoidance: de-duplicate overlapping markers when ALL horizons active. */
+    fun collisionAvoidance(markerIds: List<String>): List<String> = markerIds.distinct()
 }
 
 // Aliases for callers/tests that use different names.

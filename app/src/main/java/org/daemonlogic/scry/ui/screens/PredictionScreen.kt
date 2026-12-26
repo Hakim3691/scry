@@ -1,6 +1,7 @@
 package org.daemonlogic.scry.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,9 +44,12 @@ import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
 import org.daemonlogic.scry.domain.screener.ReferenceCoins
 import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.components.PredictionLedgerSection
+import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.daemonlogic.scry.ui.components.SpotPredictionOverlayChart
+import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandDark
+import org.daemonlogic.scry.ui.theme.BrandNeural
 import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 import org.daemonlogic.scry.ui.viewmodel.AlphaPulseViewModel
@@ -96,6 +100,10 @@ fun PredictionScreen(
     var spotPrice by remember { mutableStateOf(uiState?.spotPrice ?: 0.0) }
     var spotPrices by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
     var spotSeries by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
+    var selectedPredictionId by remember { mutableStateOf<String?>(null) }
+    var hoveredPredictionId by remember { mutableStateOf<String?>(null) }
+    var showCone by remember { mutableStateOf(true) }
+    var showOracleBasis by remember { mutableStateOf(true) }
     var clockOffsetMs by remember { mutableStateOf(0L) }
     var oraclePriceUsd by remember { mutableStateOf<Double?>(null) }
     var oracleUpdatedAtMs by remember { mutableStateOf<Long?>(null) }
@@ -103,10 +111,20 @@ fun PredictionScreen(
         // Drop spot prices cached for a previously selected symbol.
         spotPrices = emptyMap()
         spotSeries = emptyList()
+        selectedPredictionId = null
+        hoveredPredictionId = null
         // Prime historical Binance Spot klines (raw, no oracle offset baked in).
         if (selectedSymbol.isNotBlank()) {
             try {
-                val klines = binanceClient.fetchKlines(selectedSymbol, "1m", 200)
+                // Hydrate historical klines via REST GET /api/v3/klines (1m/5m intervals), raw Binance Spot only.
+                val klines1m = binanceClient.fetchKlines(selectedSymbol, "1m", 200)
+                val klines5m =
+                    try {
+                        binanceClient.fetchKlines(selectedSymbol, "5m", 50)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                val klines = if (klines1m.isNotEmpty()) klines1m else klines5m
                 spotSeries = klines.map { it.closeTime to it.close }.filter { it.second > 0.0 }
                 if (spotSeries.isEmpty()) {
                     spotSeries = klines.map { it.openTime to it.close }.filter { it.second > 0.0 }
@@ -295,6 +313,27 @@ fun PredictionScreen(
             }
         val chartIsBasisStale = rows.firstOrNull()?.let { r -> alignedFor(r)?.isBasisStale } ?: false
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Cone: ${if (showCone) "ON" else "OFF"}",
+                color = if (showCone) BrandAccent else TextTertiary,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.clickable { showCone = !showCone },
+            )
+            Text(
+                text = "Basis: ${if (showOracleBasis) "ON" else "OFF"}",
+                color = if (showOracleBasis) BrandNeural else TextTertiary,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.clickable { showOracleBasis = !showOracleBasis },
+            )
+        }
+
         SpotPredictionOverlayChart(
             spotSeries =
                 if (spotSeries.isNotEmpty()) {
@@ -309,10 +348,26 @@ fun PredictionScreen(
             alignedTargetSpotEquivalent = chartAlignedTarget,
             predictions = rows,
             horizonFilter = horizonFilter,
-            showCone = true,
-            showOracleBasis = true,
+            showCone = showCone,
+            showOracleBasis = showOracleBasis,
             oracleBasisOffsetUsd = chartOracleBasis,
             isBasisStale = chartIsBasisStale,
+            selectedPredictionId = selectedPredictionId,
+            onPredictionSelected = { selectedPredictionId = it },
+            hoveredPredictionId = hoveredPredictionId,
+            onPredictionHovered = { hoveredPredictionId = it },
+        )
+
+        val readoutId = hoveredPredictionId ?: selectedPredictionId
+        val selectedRow =
+            (predictionUiState.predictions.filter { it.symbol.equals(selectedSymbol, ignoreCase = true) })
+                .firstOrNull { it.id == readoutId }
+        val selectedAligned = selectedRow?.let { alignedFor(it) }
+
+        SelectedPointReadout(
+            prediction = selectedRow,
+            aligned = selectedAligned,
+            spotPrice = spotPrice,
         )
 
         PredictionLedgerSection(
@@ -334,6 +389,10 @@ fun PredictionScreen(
             emptyMessage = emptyMessage,
             showSettled = predictionUiState.showSettled,
             onToggleSettled = { value -> predictionViewModel?.setShowSettled(value) },
+            selectedPredictionId = selectedPredictionId,
+            onPredictionSelected = { selectedPredictionId = it },
+            hoveredPredictionId = hoveredPredictionId,
+            onPredictionHovered = { hoveredPredictionId = it },
         )
     }
 }
