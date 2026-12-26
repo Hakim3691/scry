@@ -322,7 +322,6 @@ fun PredictionScreen(
                 symbol = selectedSymbol,
                 horizon = stripRow.horizonId,
                 priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow.basePrice,
-                spotPrice = alignedSpotState.spotPrice,
                 spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
                 oracleBasisOffsetUsd = alignedSpotState.oracleBasisOffsetUsd,
                 isBasisStale = alignedSpotState.isBasisStale,

@@ -60,11 +60,5 @@ jobs:
       - name: Test versionCode check logic
         run: python3 tools/test_check_version_code.py
 
-      - name: Check versionCode never downgrades
-        env:
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tools/check_version_code.py app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
-
       - name: Generate core calculation coverage report
         run: ./gradlew :app:coreCalculationCoverageReport

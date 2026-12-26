@@ -33,7 +33,6 @@ fun DecisionStrip(
     symbol: String,
     horizon: String,
     priceToBeat: Double?,
-    spotPrice: Double,
     spotDeltaToTargetUsd: Double?,
     oracleBasisOffsetUsd: Double?,
     isBasisStale: Boolean,
@@ -52,7 +51,6 @@ fun DecisionStrip(
     var downPct by remember(key) { mutableStateOf(if (vmState.downPct != 0.0) vmState.downPct else pDown * 100.0) }
     var stake by remember(key) { mutableStateOf(vmState.stakeUsd) }
     var feePct by remember(key) { mutableStateOf(vmState.feeRate * 100.0) }
-    var priceToBeatOverrideText by remember(key) { mutableStateOf(vmState.priceToBeatOverride?.toString().orEmpty()) }
 
     fun pushState() {
         viewModel?.updateDecisionStripState(
@@ -63,12 +61,11 @@ fun DecisionStrip(
                 downPct = downPct,
                 stakeUsd = stake,
                 feeRate = feePct / 100.0,
-                priceToBeatOverride = priceToBeatOverrideText.toDoubleOrNull(),
+                priceToBeatOverride = null,
             ),
         )
     }
 
-    val effectivePriceToBeat = priceToBeatOverrideText.toDoubleOrNull() ?: priceToBeat
     val result =
         DecisionStripCalculator.calculate(
             roundStartMs = if (roundStartMs > 0L) roundStartMs else System.currentTimeMillis() - 300_000L,
@@ -99,7 +96,7 @@ fun DecisionStrip(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Round: ${result.roundWindow}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(text = "Countdown: ${result.countdown}", color = if (result.isNearExpiry || result.isRoundExpired) Color(0xFFFF5252) else TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text(text = "Price to Beat: ${effectivePriceToBeat?.let { String.format(java.util.Locale.US, "%.5f", it) } ?: "N/A"} (Auto (prev close))", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(text = "Price to Beat: ${priceToBeat?.let { String.format(java.util.Locale.US, "%.5f", it) } ?: "N/A"} (Auto (prev close))", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Up %", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
@@ -139,38 +136,3 @@ fun DecisionStrip(
         }
     }
 }
-
-@Composable
-fun DecisionStripCard(
-    symbol: String,
-    horizon: String,
-    priceToBeat: Double?,
-    spotPrice: Double,
-    spotDeltaToTargetUsd: Double?,
-    oracleBasisOffsetUsd: Double?,
-    isBasisStale: Boolean,
-    oracleSourceLabel: String = "NONE",
-    pUp: Double = 0.0,
-    pDown: Double = 0.0,
-    gateReason: String = "",
-    roundStartMs: Long = 0L,
-    roundEndMs: Long = 0L,
-    viewModel: PredictionViewModel? = null,
-    modifier: Modifier = Modifier,
-) = DecisionStrip(
-    symbol = symbol,
-    horizon = horizon,
-    priceToBeat = priceToBeat,
-    spotPrice = spotPrice,
-    spotDeltaToTargetUsd = spotDeltaToTargetUsd,
-    oracleBasisOffsetUsd = oracleBasisOffsetUsd,
-    isBasisStale = isBasisStale,
-    oracleSourceLabel = oracleSourceLabel,
-    pUp = pUp,
-    pDown = pDown,
-    gateReason = gateReason,
-    roundStartMs = roundStartMs,
-    roundEndMs = roundEndMs,
-    viewModel = viewModel,
-    modifier = modifier,
-)
