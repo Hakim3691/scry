@@ -392,7 +392,7 @@ fun PredictionScreen(
                     } else {
                         emptyList()
                     },
-                spotPrice = spotPrice,
+                spotPrice = alignedSpot,
                 targetPrice = chartTargetPrice,
                 alignedTargetSpotEquivalent = chartAlignedTarget,
                 predictions = rows,

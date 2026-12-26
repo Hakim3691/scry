@@ -237,7 +237,7 @@ fun PredictionLedgerSection(
                     },
                     scroll = {
                         Text(
-                            text = timeFmt.format(Date(item.targetTimestamp)),
+                            text = if (item.targetTimestamp > 0L) timeFmt.format(Date(item.targetTimestamp)) else "--",
                             color = TextSecondary,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
@@ -357,7 +357,7 @@ fun PredictionLedgerSection(
                             }
                         Box(modifier = Modifier.width(70.dp)) {
                             Text(
-                                text = alignedBasis?.let { String.format(Locale.US, "%.2f", it) } ?: "N/A",
+                                text = alignedBasis?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
                                 color = if (alignedBasis == null) BrandAmber else TextSecondary,
                                 fontSize = 9.sp,
                                 fontFamily = FontFamily.Monospace,

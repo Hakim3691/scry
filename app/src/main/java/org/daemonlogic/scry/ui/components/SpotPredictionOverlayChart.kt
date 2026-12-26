@@ -158,7 +158,7 @@ fun SpotPredictionOverlayChart(
                     } else if (isBasisStale) {
                         "Basis: stale"
                     } else {
-                        "Basis: ${String.format(java.util.Locale.US, "%.2f", oracleBasisOffsetUsd)}"
+                        "Basis: ${String.format(java.util.Locale.US, "%.5f", oracleBasisOffsetUsd)}"
                     }
                 Text(
                     text = basisText,
