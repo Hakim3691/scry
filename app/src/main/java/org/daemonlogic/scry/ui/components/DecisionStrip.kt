@@ -2,6 +2,7 @@ package org.daemonlogic.scry.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,12 +24,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.domain.decision.DecisionStripCalculator
+import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.viewmodel.DecisionStripState
 import org.daemonlogic.scry.ui.viewmodel.PredictionViewModel
+import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 
 /** Dark-green themed Decision Strip card. */
 @Composable
@@ -44,6 +49,10 @@ fun DecisionStrip(
     gateReason: String = "",
     roundStartMs: Long = 0L,
     roundEndMs: Long = 0L,
+    isSettled: Boolean = false,
+    clockOffsetMs: Long = 0L,
+    hasNextRound: Boolean = false,
+    onSwitchToNextRound: (() -> Unit)? = null,
     viewModel: PredictionViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -80,8 +89,8 @@ fun DecisionStrip(
 
     val result =
         DecisionStripCalculator.calculate(
-            roundStartMs = if (roundStartMs > 0L) roundStartMs else System.currentTimeMillis() - 300_000L,
-            roundEndMs = if (roundEndMs > 0L) roundEndMs else System.currentTimeMillis() + 300_000L,
+            roundStartMs = roundStartMs,
+            roundEndMs = roundEndMs,
             nowMs = System.currentTimeMillis(),
             impliedUp = upPct,
             impliedDown = downPct,
@@ -94,7 +103,13 @@ fun DecisionStrip(
             isBasisStale = isBasisStale,
             oracleBasisOffsetUsd = oracleBasisOffsetUsd,
             spotDeltaToTargetUsd = spotDeltaToTargetUsd,
+            clockOffsetMs = clockOffsetMs,
+            isSettled = isSettled,
         )
+
+    val expiryFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    expiryFmt.timeZone = TimeZone.getTimeZone("UTC")
+    val expiryText = if (roundEndMs > 0L) expiryFmt.format(java.util.Date(roundEndMs)) else "N/A"
 
     Column(
         modifier =
@@ -108,7 +123,10 @@ fun DecisionStrip(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Round: ${result.roundWindow}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(text = "Countdown: ${result.countdown}", color = if (result.isNearExpiry || result.isRoundExpired) Color(0xFFFF5252) else TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(text = "Market: ${result.marketPhase}", color = if (result.marketPhase == "LIVE") Color(0xFF4CAF50) else Color(0xFFFF5252), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(text = "Expiry: $expiryText", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(text = "Price to Beat: ${priceToBeat?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A"} (Auto (prev close))", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(text = "Basis: ${if (result.isProxyBasis) "proxy" else "venue"}", color = if (result.isProxyBasis) Color(0xFFFF5252) else TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Up %", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
@@ -135,9 +153,9 @@ fun DecisionStrip(
                 // singleLine implies softWrap = false
                 modifier = Modifier.weight(1f).widthIn(min = 72.dp),
             )
-            Text(text = "Vig: ${String.format(Locale.US, "%.2f", result.overroundPct)}%", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text(text = "Up Edge: ${String.format(Locale.US, "%.3f", result.upEdge)}", color = if (result.upEdge >= 0) Color(0xFF4CAF50) else Color(0xFFFF5252), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text(text = "Down Edge: ${String.format(Locale.US, "%.3f", result.downEdge)}", color = if (result.downEdge >= 0) Color(0xFF4CAF50) else Color(0xFFFF5252), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(text = "Vig: ${result.overroundPct?.let { String.format(Locale.US, "%.2f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(text = "Up Edge: ${result.upEdge?.let { String.format(Locale.US, "%.3f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(text = "Down Edge: ${result.downEdge?.let { String.format(Locale.US, "%.3f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Stake (USDT)", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
@@ -152,6 +170,20 @@ fun DecisionStrip(
                 // singleLine implies softWrap = false
                 modifier = Modifier.weight(1f).widthIn(min = 72.dp),
             )
+            listOf("1", "5", "10", "50").forEach { preset ->
+                Text(
+                    text = "$$preset",
+                    color = BrandAccent,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier =
+                        Modifier
+                            .clickable {
+                                stakeText = preset
+                                pushState()
+                            }.padding(horizontal = 4.dp),
+                )
+            }
             Text(text = "Fee %", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             OutlinedTextField(
                 value = feeText,
@@ -169,9 +201,18 @@ fun DecisionStrip(
             Text(text = "Break-Even %: ${result.breakEvenProb?.let { String.format(Locale.US, "%.2f", it * 100.0) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(text = "Order Type: Market", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(text = "Fee Mode: fee-inclusive", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(text = "Trade Gate: $gateReason", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             if (result.isBasisRiskHigh) {
                 Text(text = "BASIS RISK — NO TRADE", color = Color(0xFFFF5252), fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            }
+        }
+        if (hasNextRound && onSwitchToNextRound != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onSwitchToNextRound) {
+                    Text(text = "Next round")
+                }
             }
         }
     }

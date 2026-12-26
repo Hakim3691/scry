@@ -30,9 +30,9 @@ class DecisionStripCalculatorBddSpec {
     @Test
     fun `vig from 41 and 60 percent is one percent`() {
         val r = DecisionStripCalculator.calculate(start, end, nowMs = start, impliedUp = 41.0, impliedDown = 60.0)
-        assertEquals(0.41, r.impliedUpProb, 1e-9)
-        assertEquals(0.60, r.impliedDownProb, 1e-9)
-        assertEquals(1.0, r.overroundPct, 1e-9)
+        assertEquals(0.41, r.impliedUpProb!!, 1e-9)
+        assertEquals(0.60, r.impliedDownProb!!, 1e-9)
+        assertEquals(1.0, r.overroundPct!!, 1e-9)
     }
 
     @Test
@@ -47,8 +47,8 @@ class DecisionStripCalculatorBddSpec {
                 pUp = 0.60,
                 pDown = 0.40,
             )
-        assertEquals(0.20, r.upEdge, 1e-9)
-        assertEquals(-0.15, r.downEdge, 1e-9)
+        assertEquals(0.20, r.upEdge!!, 1e-9)
+        assertEquals(-0.15, r.downEdge!!, 1e-9)
         assertEquals("UP", r.bestSide)
 
         val none = DecisionStripCalculator.calculate(start, end, nowMs = start, impliedUp = 0.6, impliedDown = 0.4, pUp = 0.5, pDown = 0.3)
@@ -57,16 +57,16 @@ class DecisionStripCalculatorBddSpec {
 
     @Test
     fun `payoff guards reject invalid ask price`() {
-        val zero = DecisionStripCalculator.calculate(start, end, nowMs = start, stakeUsd = 10.0, askPrice = 0.0)
+        val zero = DecisionStripCalculator.calculate(start, end, nowMs = start, impliedUp = 40.0, impliedDown = 60.0, stakeUsd = 10.0, askPrice = 0.0)
         assertNull(zero.estimatedShares)
         assertNull(zero.potentialPayoutUsd)
         assertNull(zero.potentialProfitUsd)
         assertNull(zero.breakEvenProb)
 
-        val one = DecisionStripCalculator.calculate(start, end, nowMs = start, stakeUsd = 10.0, askPrice = 1.0)
+        val one = DecisionStripCalculator.calculate(start, end, nowMs = start, impliedUp = 40.0, impliedDown = 60.0, stakeUsd = 10.0, askPrice = 1.0)
         assertNull(one.estimatedShares)
 
-        val ok = DecisionStripCalculator.calculate(start, end, nowMs = start, stakeUsd = 10.0, feeRate = 0.0, askPrice = 0.5)
+        val ok = DecisionStripCalculator.calculate(start, end, nowMs = start, impliedUp = 40.0, impliedDown = 60.0, stakeUsd = 10.0, feeRate = 0.0, askPrice = 0.5)
         assertEquals(20.0, ok.estimatedShares!!, 1e-9)
         assertEquals(20.0, ok.potentialPayoutUsd!!, 1e-9)
         assertEquals(10.0, ok.potentialProfitUsd!!, 1e-9)

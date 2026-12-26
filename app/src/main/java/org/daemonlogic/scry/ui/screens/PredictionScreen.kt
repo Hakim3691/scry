@@ -315,7 +315,10 @@ fun PredictionScreen(
             }
         }
 
-        val stripRow = rows.firstOrNull()
+        var stripIndex by remember { mutableStateOf(0) }
+        LaunchedEffect(selectedSymbol) { stripIndex = 0 }
+        val stripRow = rows.getOrNull(stripIndex) ?: rows.firstOrNull()
+        val nextStripRow = rows.getOrNull(stripIndex + 1)
         if (stripRow != null) {
             val stripAligned = alignedFor(stripRow)
             DecisionStrip(
@@ -331,6 +334,10 @@ fun PredictionScreen(
                 gateReason = stripRow.gateReason,
                 roundStartMs = stripRow.targetTimestamp - stripRow.minutes * 60_000L,
                 roundEndMs = stripRow.targetTimestamp,
+                isSettled = stripRow.settled,
+                clockOffsetMs = clockOffsetMs,
+                hasNextRound = nextStripRow != null,
+                onSwitchToNextRound = if (nextStripRow != null) ({ stripIndex++ }) else null,
                 viewModel = predictionViewModel,
             )
         }

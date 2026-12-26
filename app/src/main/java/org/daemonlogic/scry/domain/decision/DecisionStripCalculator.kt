@@ -11,24 +11,33 @@ object DecisionStripCalculator {
         val countdown: String,
         val isRoundExpired: Boolean,
         val isNearExpiry: Boolean,
-        val impliedUpProb: Double,
-        val impliedDownProb: Double,
-        val overroundPct: Double,
-        val upEdge: Double,
-        val downEdge: Double,
-        val bestSide: String,
-        val estimatedShares: Double?,
-        val potentialPayoutUsd: Double?,
-        val potentialProfitUsd: Double?,
-        val breakEvenProb: Double?,
-        val isBasisRiskHigh: Boolean,
-        val guardrailReason: String,
+        val isEnded: Boolean = isRoundExpired,
+        val isSettled: Boolean = false,
+        val marketPhase: String = if (isRoundExpired) "ENDED" else "LIVE",
+        val impliedUpProb: Double? = null,
+        val impliedDownProb: Double? = null,
+        val overroundPct: Double? = null,
+        val upEdge: Double? = null,
+        val downEdge: Double? = null,
+        val bestSide: String = "NONE",
+        val estimatedShares: Double? = null,
+        val potentialPayoutUsd: Double? = null,
+        val potentialProfitUsd: Double? = null,
+        val breakEvenProb: Double? = null,
+        val isBasisRiskHigh: Boolean = true,
+        val guardrailReason: String = "NO ORACLE PROXY",
+        val isProxyBasis: Boolean = false,
+        val hasValidOdds: Boolean = false,
+        val hasValidStake: Boolean = false,
     )
 
     private fun normalizeProb(value: Double): Double = if (value > 1.0) value / 100.0 else value
 
-    private fun fmtTime(ms: Long): String {
-        val sdf = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private fun fmtTime(
+        ms: Long,
+        includeDate: Boolean,
+    ): String {
+        val sdf = SimpleDateFormat(if (includeDate) "MMM dd HH:mm:ss" else "HH:mm:ss", Locale.US)
         sdf.timeZone = TimeZone.getTimeZone("UTC")
         return sdf.format(Date(ms))
     }
@@ -38,6 +47,12 @@ object DecisionStripCalculator {
         val mins = (total / 60_000L).toInt()
         val secs = ((total % 60_000L) / 1000L).toInt()
         return String.format(Locale.US, "%02d:%02d", mins, secs)
+    }
+
+    private fun dayKey(ms: Long): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("UTC")
+        return sdf.format(Date(ms))
     }
 
     fun calculate(
@@ -55,27 +70,43 @@ object DecisionStripCalculator {
         isBasisStale: Boolean = false,
         oracleBasisOffsetUsd: Double? = null,
         spotDeltaToTargetUsd: Double? = null,
+        clockOffsetMs: Long = 0L,
+        isSettled: Boolean = false,
     ): Result {
-        val impliedUpProb = normalizeProb(impliedUp).coerceIn(0.0, 1.0)
-        val impliedDownProb = normalizeProb(impliedDown).coerceIn(0.0, 1.0)
-        val overroundPct = (impliedUpProb + impliedDownProb - 1.0) * 100.0
-        val upEdge = pUp - impliedUpProb
-        val downEdge = pDown - impliedDownProb
+        val syncedNow = nowMs + clockOffsetMs
+        val hasValidOdds = impliedUp > 0.0 && impliedUp < 100.0 && impliedDown > 0.0 && impliedDown < 100.0
+        val impliedUpProb = if (hasValidOdds) normalizeProb(impliedUp).coerceIn(0.0, 1.0) else null
+        val impliedDownProb = if (hasValidOdds) normalizeProb(impliedDown).coerceIn(0.0, 1.0) else null
+        val overroundPct = if (hasValidOdds && impliedUpProb != null && impliedDownProb != null) (impliedUpProb + impliedDownProb - 1.0) * 100.0 else null
+        val upEdge = if (hasValidOdds && impliedUpProb != null) pUp - impliedUpProb else null
+        val downEdge = if (hasValidOdds && impliedDownProb != null) pDown - impliedDownProb else null
         val bestSide =
-            when {
-                upEdge <= 0.0 && downEdge <= 0.0 -> "NONE"
-                upEdge >= downEdge -> "UP"
-                else -> "DOWN"
+            if (!hasValidOdds) {
+                "NONE"
+            } else {
+                when {
+                    (upEdge ?: 0.0) <= 0.0 && (downEdge ?: 0.0) <= 0.0 -> "NONE"
+                    (upEdge ?: 0.0) >= (downEdge ?: 0.0) -> "UP"
+                    else -> "DOWN"
+                }
             }
 
-        val remaining = roundEndMs - nowMs
-        val isRoundExpired = nowMs >= roundEndMs
+        val remaining = roundEndMs - syncedNow
+        val isRoundExpired = syncedNow >= roundEndMs
         val isNearExpiry = !isRoundExpired && remaining <= 30_000L
-        val roundWindow = "${fmtTime(roundStartMs)} -> ${fmtTime(roundEndMs)}"
+        val includeDate = dayKey(roundStartMs) != dayKey(syncedNow)
+        val roundWindow = "${fmtTime(roundStartMs, includeDate)} -> ${fmtTime(roundEndMs, includeDate)}"
         val countdown = fmtCountdown(remaining)
+        val marketPhase =
+            when {
+                isSettled && isRoundExpired -> "SETTLED"
+                isRoundExpired -> "ENDED"
+                else -> "LIVE"
+            }
 
+        val hasValidStake = stakeUsd > 0.0
         val (estimatedShares, potentialPayoutUsd, potentialProfitUsd, breakEvenProb) =
-            if (askPrice <= 0.0 || askPrice >= 1.0) {
+            if (!hasValidOdds || !hasValidStake || askPrice <= 0.0 || askPrice >= 1.0) {
                 Tuple4(null, null, null, null)
             } else {
                 val shares = (stakeUsd * (1.0 - feeRate)) / askPrice
@@ -85,6 +116,7 @@ object DecisionStripCalculator {
             }
 
         val basis = oracleBasisOffsetUsd
+        val isProxyBasis = oracleSource.contains("PROXY", ignoreCase = true)
         val isBasisRiskHigh =
             when {
                 oracleSource.equals("NONE", ignoreCase = true) -> true
@@ -106,6 +138,9 @@ object DecisionStripCalculator {
             countdown = countdown,
             isRoundExpired = isRoundExpired,
             isNearExpiry = isNearExpiry,
+            isEnded = isRoundExpired,
+            isSettled = isSettled && isRoundExpired,
+            marketPhase = marketPhase,
             impliedUpProb = impliedUpProb,
             impliedDownProb = impliedDownProb,
             overroundPct = overroundPct,
@@ -118,6 +153,9 @@ object DecisionStripCalculator {
             breakEvenProb = breakEvenProb,
             isBasisRiskHigh = isBasisRiskHigh,
             guardrailReason = guardrailReason,
+            isProxyBasis = isProxyBasis,
+            hasValidOdds = hasValidOdds,
+            hasValidStake = hasValidStake,
         )
     }
 
@@ -136,6 +174,8 @@ object DecisionStripCalculator {
         isBasisStale: Boolean = false,
         oracleBasisOffsetUsd: Double? = null,
         spotDeltaToTargetUsd: Double? = null,
+        clockOffsetMs: Long = 0L,
+        isSettled: Boolean = false,
     ): Result =
         calculate(
             roundStartMs,
@@ -152,6 +192,8 @@ object DecisionStripCalculator {
             isBasisStale,
             oracleBasisOffsetUsd,
             spotDeltaToTargetUsd,
+            clockOffsetMs,
+            isSettled,
         )
 
     private data class Tuple4<A, B, C, D>(
