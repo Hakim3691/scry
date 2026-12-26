@@ -40,10 +40,12 @@ import org.daemonlogic.scry.data.network.BinanceSpotWebSocketClient
 import org.daemonlogic.scry.data.network.BscChainlinkClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
 import org.daemonlogic.scry.domain.AlignedPrediction
+import org.daemonlogic.scry.domain.AlignedSpotState
 import org.daemonlogic.scry.domain.alignPredictionToSpot
 import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
 import org.daemonlogic.scry.domain.screener.ReferenceCoins
 import org.daemonlogic.scry.ui.components.CoinDropdown
+import org.daemonlogic.scry.ui.components.DecisionStrip
 import org.daemonlogic.scry.ui.components.PredictionLedgerSection
 import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.daemonlogic.scry.ui.components.SpotPredictionOverlayChart
@@ -205,20 +207,39 @@ fun PredictionScreen(
         }
     }
 
-    val alignedSpot =
+    // Single shared spot snapshot per frame/asset (AlignedSpotState) so the coin selector
+    // label, Spot sub-header, chart pill and readout never drift across UI regions.
+    val alignedSpotState =
         remember(spotPrice, rows, oraclePriceUsd, oracleUpdatedAtMs, clockOffsetMs) {
             if (spotPrice > 0.0 && rows.isNotEmpty()) {
-                alignPredictionToSpot(
-                    spotPriceUsd = spotPrice,
-                    oraclePriceUsd = oraclePriceUsd,
-                    prediction = rows.first(),
-                    oracleUpdatedAtMs = oracleUpdatedAtMs,
-                    clockOffsetMs = clockOffsetMs,
-                ).binanceSpotUsd
+                val aligned =
+                    alignPredictionToSpot(
+                        spotPriceUsd = spotPrice,
+                        oraclePriceUsd = oraclePriceUsd,
+                        prediction = rows.first(),
+                        oracleUpdatedAtMs = oracleUpdatedAtMs,
+                        clockOffsetMs = clockOffsetMs,
+                    )
+                AlignedSpotState(
+                    spotPrice = aligned.binanceSpotUsd,
+                    priceToBeatSpotUsd = aligned.priceToBeatSpotUsd,
+                    targetSpotEquivalentUsd = aligned.targetSpotEquivalentUsd,
+                    spotDeltaToTargetUsd = aligned.spotDeltaToTargetUsd,
+                    oracleBasisOffsetUsd = aligned.oracleBasisOffsetUsd,
+                    isBasisStale = aligned.isBasisStale,
+                )
             } else {
-                spotPrice
+                AlignedSpotState(
+                    spotPrice = spotPrice,
+                    priceToBeatSpotUsd = null,
+                    targetSpotEquivalentUsd = null,
+                    spotDeltaToTargetUsd = null,
+                    oracleBasisOffsetUsd = null,
+                    isBasisStale = false,
+                )
             }
         }
+    val alignedSpot = alignedSpotState.spotPrice
 
     LaunchedEffect(uiState?.selectedSymbol, uiState?.predictions, uiState?.horizonFilter) {
         predictionViewModel?.selectCoin(uiState?.selectedSymbol.orEmpty())
@@ -262,7 +283,7 @@ fun PredictionScreen(
         ChronosDownloadBanner(uiState = uiState, onRetry = { vm?.retryChronosDownload() })
 
         Text(
-            text = "Dropdown",
+            text = "Asset",
             color = TextTertiary,
             fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.bodySmall,
@@ -292,6 +313,27 @@ fun PredictionScreen(
             } else {
                 Spacer(modifier = Modifier.weight(1f))
             }
+        }
+
+        val stripRow = rows.firstOrNull()
+        if (stripRow != null) {
+            val stripAligned = alignedFor(stripRow)
+            DecisionStrip(
+                symbol = selectedSymbol,
+                horizon = stripRow.horizonId,
+                priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow.basePrice,
+                spotPrice = alignedSpotState.spotPrice,
+                spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
+                oracleBasisOffsetUsd = alignedSpotState.oracleBasisOffsetUsd,
+                isBasisStale = alignedSpotState.isBasisStale,
+                oracleSourceLabel = stripAligned?.oracleSource?.name ?: "NONE",
+                pUp = stripRow.pUp,
+                pDown = stripRow.pDown,
+                gateReason = stripRow.gateReason,
+                roundStartMs = stripRow.targetTimestamp - stripRow.minutes * 60_000L,
+                roundEndMs = stripRow.targetTimestamp,
+                viewModel = predictionViewModel,
+            )
         }
 
         val status =

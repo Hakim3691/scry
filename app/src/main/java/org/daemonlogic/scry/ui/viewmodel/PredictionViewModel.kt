@@ -8,6 +8,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.daemonlogic.scry.data.db.PredictionEntity
 
+/** User-entered Decision Strip inputs keyed by `symbol + horizon`. */
+data class DecisionStripState(
+    val upPct: Double = 0.0,
+    val downPct: Double = 0.0,
+    val stakeUsd: Double = 0.0,
+    val feeRate: Double = 0.0,
+    val priceToBeatOverride: Double? = null,
+)
+
 /**
  * View model for the PRICE PREDICTION results screen.
  *
@@ -28,6 +37,7 @@ data class PredictionUiState(
     val pDown: Double = 0.0,
     val netEdge: Double = 0.0,
     val gateReason: String = "",
+    val decisionStripStates: Map<String, DecisionStripState> = emptyMap(),
 )
 
 class PredictionViewModel() : ViewModel() {
@@ -37,7 +47,14 @@ class PredictionViewModel() : ViewModel() {
     val uiState: StateFlow<PredictionUiState> = _uiState.asStateFlow()
 
     fun selectCoin(symbol: String) {
-        _uiState.value = _uiState.value.copy(selectedSymbol = symbol, isLoading = true)
+        // Reset Decision Strip state on coin switch to prevent cross-coin leakage.
+        // State is keyed by symbol + horizon.
+        _uiState.value =
+            _uiState.value.copy(
+                selectedSymbol = symbol,
+                isLoading = true,
+                decisionStripStates = emptyMap(),
+            )
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = false)
         }
@@ -107,6 +124,39 @@ class PredictionViewModel() : ViewModel() {
                 pDown = pDown,
                 netEdge = netEdge,
                 gateReason = gateReason,
+            )
+    }
+
+    /** Key for Decision Strip state: symbol + horizon. */
+    fun decisionStripKey(
+        symbol: String,
+        horizon: String,
+    ): String = symbol + horizon
+
+    fun decisionStripState(
+        symbol: String,
+        horizon: String,
+    ): DecisionStripState = _uiState.value.decisionStripStates[decisionStripKey(symbol, horizon)] ?: DecisionStripState()
+
+    fun decisionStripStateFor(
+        symbol: String,
+        horizon: String,
+    ): DecisionStripState = decisionStripState(symbol, horizon)
+
+    fun getDecisionStripState(
+        symbol: String,
+        horizon: String,
+    ): DecisionStripState = decisionStripState(symbol, horizon)
+
+    fun updateDecisionStripState(
+        symbol: String,
+        horizon: String,
+        state: DecisionStripState,
+    ) {
+        val key = decisionStripKey(symbol, horizon)
+        _uiState.value =
+            _uiState.value.copy(
+                decisionStripStates = _uiState.value.decisionStripStates + (key to state),
             )
     }
 }

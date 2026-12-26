@@ -9,6 +9,7 @@ import org.daemonlogic.scry.domain.alignment.SpotTick as SpotTickImpl
 import org.daemonlogic.scry.domain.alignment.alignPredictionToSpot as alignImpl
 
 typealias AlignedPrediction = AlignedImpl
+typealias AlignedSpotState = org.daemonlogic.scry.domain.alignment.AlignedSpotState
 
 typealias SpotTick = SpotTickImpl
 typealias OracleTick = OracleTickImpl

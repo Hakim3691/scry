@@ -195,7 +195,7 @@ object OverlayGeometry {
     ): Double? {
         if (spot == null || target == null) return null
         if (spot <= 0.0) return null
-        return target - spot
+        return spot - target
     }
 
     /** Whether a prediction is pending settlement. */
@@ -225,6 +225,27 @@ object OverlayGeometry {
 
     /** Collision avoidance: de-duplicate overlapping markers when ALL horizons active. */
     fun collisionAvoidance(markerIds: List<String>): List<String> = markerIds.distinct()
+
+    /**
+     * Clamp a plotted dot/marker strictly to the active X (time) and Y (price) viewport so
+     * out-of-window historical dots never stack in the bottom-left corner.
+     */
+    fun clampDotToViewport(
+        timeMs: Long,
+        price: Double,
+        bounds: ChartBounds,
+    ): Pair<Float, Float> {
+        val clampedTime = timeMs.coerceIn(bounds.minTimeMs, bounds.maxTimeMs)
+        val clampedPrice = price.coerceIn(bounds.minPrice, bounds.maxPrice)
+        return timeToX(clampedTime, bounds) to priceToY(clampedPrice, bounds)
+    }
+
+    /** Whether a time/price point falls inside the active viewport. */
+    fun isInViewport(
+        timeMs: Long,
+        price: Double,
+        bounds: ChartBounds,
+    ): Boolean = timeMs in bounds.minTimeMs..bounds.maxTimeMs && price in bounds.minPrice..bounds.maxPrice
 }
 
 // Aliases for callers/tests that use different names.

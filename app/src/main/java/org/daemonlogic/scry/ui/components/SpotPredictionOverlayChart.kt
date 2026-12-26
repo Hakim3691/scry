@@ -395,14 +395,16 @@ fun SpotPredictionOverlayChart(
                                 end = Offset(overlay.endX, h),
                                 strokeWidth = 1f,
                             )
-                            // predicted price pin
+                            // predicted price pin (viewport-clamped dot)
                             val pinColor =
                                 if (row.settled) {
                                     if (row.inCone == true) BrandBullish else BrandBearish
                                 } else {
                                     BrandAccent
                                 }
-                            drawCircle(color = pinColor, radius = 4f, center = Offset(overlay.endX, overlay.predictedY))
+                            val (dotX, dotY) =
+                                OverlayGeometry.clampDotToViewport(row.targetTimestamp, row.predictedPrice, scaledBounds)
+                            drawCircle(color = pinColor, radius = 4f, center = Offset(dotX, dotY))
                             // direction callout text handled in Compose overlay below
                         }
                     } // Canvas lambda

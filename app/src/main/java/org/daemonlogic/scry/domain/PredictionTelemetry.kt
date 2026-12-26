@@ -105,10 +105,13 @@ object PredictionTelemetryCalculator {
         spreadBufferUsd: Double = 0.0,
     ): PredictionTelemetry {
         val safeSigma = if (sigma.isFinite() && sigma > 0.0) sigma else 1e-9
+        // Price to beat is the previous-horizon close, not the live spot.
+        val priceToBeat =
+            if (oracleReference.isFinite() && oracleReference > 0.0) oracleReference else spot
         val probabilities =
             QuantileProbabilityEstimator.estimate(
                 quantiles(spot, expectedReturn, safeSigma),
-                spot,
+                priceToBeat,
             )
         val pUp = probabilities.pUp.coerceIn(PROBABILITY_FLOOR, 1.0 - PROBABILITY_FLOOR)
         val pDown = 1.0 - pUp
@@ -124,7 +127,7 @@ object PredictionTelemetryCalculator {
             MarketEdgeEvaluator.evaluate(
                 hasSession = true,
                 q50 = predictedPrice,
-                priceToBeat = spot,
+                priceToBeat = priceToBeat,
                 pUp = pUp,
                 marketYesAskPrice = marketAsk,
                 spreadBuffer = spreadBufferUsd.coerceAtLeast(0.0),

@@ -39,7 +39,7 @@ class OverlayGeometryBddSpec {
 
     @Test
     fun `distanceToTarget and pending helpers`() {
-        assertEquals(5.0, OverlayGeometry.distanceToTarget(10.0, 15.0)!!, 0.001)
+        assertEquals(-5.0, OverlayGeometry.distanceToTarget(10.0, 15.0)!!, 0.001)
         assertTrue(OverlayGeometry.isPending(false))
         assertTrue(OverlayGeometry.gateEmphasis("TRADE"))
     }

@@ -164,8 +164,8 @@ class AlignPredictionToSpotBddSpec {
                 spotTimestampMs = 1_000L,
                 assetConfig = AssetOracleRegistry.configFor("BNB"),
             )
-        assertEquals(112.0, out.targetSpotEquivalentUsd!!, 1e-9)
-        assertEquals(12.0, out.spotDeltaToTargetUsd!!, 1e-9)
+        assertEquals(100.0, out.targetSpotEquivalentUsd!!, 1e-9)
+        assertEquals(0.0, out.spotDeltaToTargetUsd!!, 1e-9)
     }
 
     @Test

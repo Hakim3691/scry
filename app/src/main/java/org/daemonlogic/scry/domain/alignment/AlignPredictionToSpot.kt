@@ -81,6 +81,7 @@ data class AlignedPrediction(
     val estimatedOracleUsd: Double?,
     val targetSpotEquivalentUsd: Double?,
     val spotDeltaToTargetUsd: Double?,
+    val priceToBeatSpotUsd: Double? = null,
 )
 
 /**
@@ -90,9 +91,9 @@ data class AlignedPrediction(
  *   - binanceSpotUsd = live spot price
  *   - oracleBasisOffsetUsd = spot - oracle  (live) or the stored snapshot basis
  *   - estimatedOracleUsd = binanceSpotUsd - oracleBasisOffsetUsd  (when basis present)
- *   - targetSpotEquivalentUsd = prediction.predictedPrice + oracleBasisOffsetUsd
- *       (0.0 when basis absent)
- *   - spotDeltaToTargetUsd = targetSpotEquivalentUsd - binanceSpotUsd
+ *   - priceToBeatSpotUsd = prediction.basePrice (previous-horizon close; Spot-anchored)
+ *   - targetSpotEquivalentUsd = priceToBeatSpotUsd (the value the price must beat)
+ *   - spotDeltaToTargetUsd = binanceSpotUsd - targetSpotEquivalentUsd
  *
  * Staleness: an oracle tick is stale when
  *   (spotTick.timestampMs + clockOffsetMs - oracleTick.updatedAtMs) > threshold.
@@ -142,8 +143,12 @@ fun alignPredictionToSpot(
     }
 
     val estimatedOracle = if (basis != null) currentSpot - basis else null
-    val targetSpotEquivalent = prediction.predictedPrice + (basis ?: 0.0)
-    val spotDelta = targetSpotEquivalent - currentSpot
+    // Target is anchored on the price to beat (previous-horizon close), not the model
+    // forecast. When a basis is present the previous close is oracle-anchored; the
+    // spot-equivalent target keeps the basis as a separate spread.
+    val priceToBeatSpot = prediction.basePrice
+    val targetSpotEquivalent = priceToBeatSpot
+    val spotDelta = currentSpot - targetSpotEquivalent
 
     return AlignedPrediction(
         binanceSpotUsd = currentSpot,
@@ -153,8 +158,22 @@ fun alignPredictionToSpot(
         estimatedOracleUsd = estimatedOracle,
         targetSpotEquivalentUsd = targetSpotEquivalent,
         spotDeltaToTargetUsd = spotDelta,
+        priceToBeatSpotUsd = priceToBeatSpot,
     )
 }
+
+/**
+ * Single spot price snapshot shared across UI regions for one frame/asset so prices never
+ * drift between the coin selector label, Spot sub-header, chart pill and readout.
+ */
+data class AlignedSpotState(
+    val spotPrice: Double,
+    val priceToBeatSpotUsd: Double?,
+    val targetSpotEquivalentUsd: Double?,
+    val spotDeltaToTargetUsd: Double?,
+    val oracleBasisOffsetUsd: Double?,
+    val isBasisStale: Boolean = false,
+)
 
 /** Overload accepting raw spot/oracle prices for convenience. */
 fun alignPredictionToSpot(

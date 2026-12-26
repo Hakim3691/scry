@@ -211,6 +211,7 @@ fun PredictionLedgerSection(
         // Responsive table: ASSET and HORIZON stay pinned, the remaining columns
         // scroll together on one shared state, so no header is clipped at 360dp.
         val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+        val roundFmt = SimpleDateFormat("HH:mm", Locale.US)
         val tableRows =
             visibleList.map { item ->
                 val diff = max(0L, item.targetTimestamp - currentTime)
@@ -293,13 +294,24 @@ fun PredictionLedgerSection(
                                 }
                             } else {
                                 val countdown = if (diff == 0L) "Validating..." else "In $m:$s"
-                                Text(
-                                    text = countdown,
-                                    color = BrandAmber,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                // Explicit round window on pending rows (e.g. 20:35–20:40).
+                                val roundStartMs = item.targetTimestamp - item.minutes * 60_000L
+                                val roundWindow = "${roundFmt.format(Date(roundStartMs))}\u2013${roundFmt.format(Date(item.targetTimestamp))}"
+                                Column {
+                                    Text(
+                                        text = countdown,
+                                        color = BrandAmber,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = roundWindow,
+                                        color = TextTertiary,
+                                        fontSize = 8.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
                             }
                         }
                         Text(

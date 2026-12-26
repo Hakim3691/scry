@@ -3,7 +3,6 @@ package org.daemonlogic.scry.ui.components
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -63,15 +60,12 @@ fun SelectedPointReadout(
             "pUp: ${String.format(Locale.US, "%.2f", prediction.pUp)}  pDown: ${String.format(Locale.US, "%.2f", prediction.pDown)}",
             "Yes ask: ${prediction.marketYesAskPrice?.let { String.format(Locale.US, "%.4f", it) } ?: "N/A"}",
             "Net edge: ${String.format(Locale.US, "%.4f", prediction.netEdge)}",
-            if (basisValue == null) "Basis: Unavailable (Spot-only)" else "Basis: ${String.format(Locale.US, "%.2f", basisValue)}",
-            "Oracle basis: ${basisValue?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A"} (spot - oracleReference)",
-            "Basis source: $basisSource  Staleness: $staleness",
+            "Oracle Basis: ${basisValue?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A"} (spot - oracleReference) · $basisSource · $staleness",
             "Gate reason: ${prediction.gateReason.ifBlank { "--" }}",
             "Settlement: $settlement",
         )
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var expanded by remember { mutableStateOf(true) }
 
     Column(
         modifier =
@@ -88,26 +82,18 @@ fun SelectedPointReadout(
             fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            modifier = Modifier.clickable { expanded = !expanded },
         )
-        if (isLandscape) {
-            // Compact 2-column grid in landscape.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    lines.drop(1).take(lines.size / 2).forEach { line ->
-                        Text(text = line, color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    lines.drop(1 + lines.size / 2).forEach { line ->
-                        Text(text = line, color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
-                    }
+        // Compact 2-column grid (portrait and landscape).
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                lines.drop(1).take(lines.size / 2).forEach { line ->
+                    Text(text = line, color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
                 }
             }
-        } else if (expanded) {
-            // Collapsible card in portrait.
-            lines.drop(1).forEach { line ->
-                Text(text = line, color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                lines.drop(1 + lines.size / 2).forEach { line ->
+                    Text(text = line, color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+                }
             }
         }
     }

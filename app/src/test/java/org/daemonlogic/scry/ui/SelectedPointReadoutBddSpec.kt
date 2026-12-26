@@ -31,10 +31,9 @@ class SelectedPointReadoutBddSpec {
     fun `readout shows basis unavailability and oracle basis value`() {
         val readout =
             repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt").readText()
-        assertTrue(readout.contains("Basis: Unavailable (Spot-only)"))
+        assertTrue(readout.contains("Oracle Basis"))
         assertTrue(readout.contains("oracleBasisOffsetUsd"))
-        assertTrue(readout.contains("Basis source"))
-        assertTrue(readout.contains("Staleness"))
+        assertTrue(readout.contains("spot - oracleReference"))
     }
 
     @Test
