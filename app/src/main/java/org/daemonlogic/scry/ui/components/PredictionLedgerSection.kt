@@ -290,6 +290,8 @@ fun PredictionLedgerSection(
                                         fontSize = 9.sp,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             } else {
@@ -304,12 +306,16 @@ fun PredictionLedgerSection(
                                         fontSize = 10.sp,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                     Text(
                                         text = roundWindow,
                                         color = TextTertiary,
                                         fontSize = 8.sp,
                                         fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }

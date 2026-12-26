@@ -438,7 +438,7 @@ fun SpotPredictionOverlayChart(
         // Directional callout chips (compact), hidden when ALL is active (tap-to-inspect).
         if (horizonFilter != "ALL" && filteredPredictions.isNotEmpty()) {
             LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(filteredPredictions.take(6).size) { index ->
