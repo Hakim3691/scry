@@ -50,9 +50,15 @@ jobs:
       - name: Run gates
         run: ./gradlew ktlintCheck detekt testDebugUnitTest assembleDebug --stacktrace
 
-      - name: Verify APK packaging
+            - name: Verify APK packaging
         run: |
           APK=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           "$BT/zipalign" -c -P 16 4 "$APK"
           python3 tools/check_apk_16kb.py "$APK"
+
+      - name: Check versionCode never downgrades
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/check_version_code.py app/build/outputs/apk/debug/app-arm64-v8a-debug.apk

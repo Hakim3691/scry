@@ -55,6 +55,12 @@ jobs:
         run: |
           ./gradlew assembleRelease bundleRelease --stacktrace
 
+      - name: Check versionCode never downgrades
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/check_version_code.py "$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+
       - name: Verify versionCode, signing fingerprint and 16 KB alignment
         env:
           RELEASE_CERT_SHA256: ${{ secrets.RELEASE_CERT_SHA256 }}
