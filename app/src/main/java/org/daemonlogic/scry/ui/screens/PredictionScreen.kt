@@ -15,17 +15,31 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.daemonlogic.scry.core.Formatters
+import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.model.ModelDownloadManager
+import org.daemonlogic.scry.data.network.BinanceSpotWebSocketClient
+import org.daemonlogic.scry.data.network.BscChainlinkClient
+import org.daemonlogic.scry.data.network.ResilientBinanceClient
+import org.daemonlogic.scry.domain.AlignedPrediction
+import org.daemonlogic.scry.domain.alignPredictionToSpot
+import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
 import org.daemonlogic.scry.domain.screener.ReferenceCoins
 import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.components.PredictionLedgerSection
@@ -73,11 +87,124 @@ fun PredictionScreen(
                 .filter { horizonFilter == "ALL" || it.horizonId == horizonFilter }
         }
 
+    val binanceClient = remember { ResilientBinanceClient() }
+    val spotWebSocketClient = remember { BinanceSpotWebSocketClient() }
+    DisposableEffect(spotWebSocketClient) {
+        onDispose { spotWebSocketClient.close() }
+    }
+    var spotPrice by remember { mutableStateOf(uiState?.spotPrice ?: 0.0) }
+    var spotPrices by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+    var clockOffsetMs by remember { mutableStateOf(0L) }
+    var oraclePriceUsd by remember { mutableStateOf<Double?>(null) }
+    var oracleUpdatedAtMs by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(selectedSymbol) {
+        // Drop spot prices cached for a previously selected symbol.
+        spotPrices = emptyMap()
+        try {
+            clockOffsetMs = binanceClient.syncClock()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the previous offset on failure.
+        }
+        // Primary spot source: WebSocket ticks. Runs concurrently with the REST
+        // polling loop below so oracle reads and clock sync still happen.
+        if (selectedSymbol.isNotBlank()) {
+            launch {
+                try {
+                    spotWebSocketClient.priceFlow(selectedSymbol).collect { price ->
+                        if (price > 0.0) {
+                            spotPrice = price
+                            spotPrices = spotPrices + (selectedSymbol to price)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // REST polling below keeps spot and oracle fresh.
+                }
+            }
+        }
+        var backoffMs = 5_000L
+        while (isActive) {
+            if (selectedSymbol.isBlank()) {
+                spotPrice = uiState?.spotPrice ?: 0.0
+                oraclePriceUsd = null
+                oracleUpdatedAtMs = null
+                delay(1_000L)
+                continue
+            }
+            val config = AssetOracleRegistry.configFor(selectedSymbol)
+            val polledSpot =
+                try {
+                    binanceClient.fetchSpotPrice(selectedSymbol)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            if (polledSpot != null && polledSpot > 0.0) {
+                spotPrice = polledSpot
+                spotPrices = spotPrices + (selectedSymbol to polledSpot)
+                backoffMs = 5_000L
+            } else {
+                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+            }
+            if (config.mapped && config.chainlinkBscFeedAddress != null) {
+                val round =
+                    try {
+                        BscChainlinkClient.readLatestRound(config.chainlinkBscFeedAddress)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                oraclePriceUsd = round?.priceUsd
+                oracleUpdatedAtMs = round?.updatedAtMs
+            } else {
+                oraclePriceUsd = null
+                oracleUpdatedAtMs = null
+            }
+            delay(backoffMs)
+        }
+    }
+
+    val alignedSpot =
+        remember(spotPrice, rows, oraclePriceUsd, oracleUpdatedAtMs, clockOffsetMs) {
+            if (spotPrice > 0.0 && rows.isNotEmpty()) {
+                alignPredictionToSpot(
+                    spotPriceUsd = spotPrice,
+                    oraclePriceUsd = oraclePriceUsd,
+                    prediction = rows.first(),
+                    oracleUpdatedAtMs = oracleUpdatedAtMs,
+                    clockOffsetMs = clockOffsetMs,
+                ).binanceSpotUsd
+            } else {
+                spotPrice
+            }
+        }
+
     LaunchedEffect(uiState?.selectedSymbol, uiState?.predictions, uiState?.horizonFilter) {
         predictionViewModel?.selectCoin(uiState?.selectedSymbol.orEmpty())
         predictionViewModel?.setPredictions(uiState?.predictions.orEmpty())
         predictionViewModel?.setHorizonFilter(uiState?.horizonFilter ?: "ALL")
     }
+
+    fun alignedFor(row: PredictionEntity): AlignedPrediction? {
+        val rowSpot = spotPrices[row.symbol] ?: alignedSpot
+        return if (rowSpot > 0.0) {
+            alignPredictionToSpot(
+                spotPriceUsd = rowSpot,
+                oraclePriceUsd = oraclePriceUsd,
+                prediction = row,
+                oracleUpdatedAtMs = oracleUpdatedAtMs,
+                clockOffsetMs = clockOffsetMs,
+            )
+        } else {
+            null
+        }
+    }
+
     val emptyMessage =
         if (predictions.isEmpty()) {
             "No forecast rows for this coin yet"
@@ -112,7 +239,7 @@ fun PredictionScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            val spot = uiState?.spotPrice ?: 0.0
+            val spot = alignedSpot
             if (spot > 0.0) {
                 Text(
                     text = "Spot ${Formatters.formatPrice5Dec(spot)}",
@@ -147,6 +274,16 @@ fun PredictionScreen(
             onClearClick = { vm?.clearLedger() },
             onExportClick = { vm?.exportAndShareAuditCsv() },
             rows = rows,
+            basisOf = { row ->
+                val rowSpot = spotPrices[row.symbol] ?: alignedSpot
+                if (rowSpot > 0.0) {
+                    alignedFor(row)?.oracleBasisOffsetUsd
+                        ?: if (AssetOracleRegistry.isMapped(row.symbol)) row.oracleBasisOffsetUsd else null
+                } else {
+                    row.oracleBasisOffsetUsd
+                }
+            },
+            alignmentOf = { row -> alignedFor(row) },
             emptyMessage = emptyMessage,
             showSettled = predictionUiState.showSettled,
             onToggleSettled = { value -> predictionViewModel?.setShowSettled(value) },

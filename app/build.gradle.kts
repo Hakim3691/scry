@@ -4,6 +4,7 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.ktlint)
   alias(libs.plugins.detekt)
+  id("jacoco")
 }
 
 detekt {
@@ -115,6 +116,7 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      enableUnitTestCoverage = true
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
@@ -150,6 +152,10 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+}
+
+ksp {
+  arg("room.schemaLocation", "${project.projectDir}/schemas")
 }
 
 androidComponents {
@@ -211,4 +217,61 @@ tasks.withType<Test>().configureEach {
   maxHeapSize = "2g"
   systemProperty("verifyArtifactNetwork", System.getProperty("verifyArtifactNetwork") ?: "false")
   systemProperty("verifyLargeModel", System.getProperty("verifyLargeModel") ?: "false")
+}
+
+jacoco {
+  toolVersion = "0.8.12"
+}
+
+tasks.register<JacocoReport>("coreCalculationCoverageReport") {
+  dependsOn("testDebugUnitTest")
+  group = "verification"
+  description = "JaCoCo coverage report for Scry core calculation modules."
+
+  reports {
+    xml.required.set(true)
+    html.required.set(true)
+    csv.required.set(false)
+  }
+
+  val coverageExcludes = listOf(
+    "**/R.class",
+    "**/R$*.class",
+    "**/BuildConfig.*",
+    "**/Manifest*.*",
+    "**/*Test*.*",
+    "android/**/*.*",
+  )
+
+  val kotlinClasses = fileTree("${buildDir}/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes") {
+    include("org/daemonlogic/scry/core/**")
+    include("org/daemonlogic/scry/domain/quant/**")
+    include("org/daemonlogic/scry/domain/MarketEdgeEvaluator*")
+    include("org/daemonlogic/scry/domain/QuantileProbabilityEstimator*")
+    include("org/daemonlogic/scry/domain/alignment/**")
+    include("org/daemonlogic/scry/domain/AlignPredictionToSpot*")
+    include("org/daemonlogic/scry/domain/BucketClockScheduler*")
+    include("org/daemonlogic/scry/domain/HorizonFeedRouter*")
+    exclude(coverageExcludes)
+  }
+  val javaClasses = fileTree("${buildDir}/intermediates/javac/debug/compileDebugJavaWithJavac/classes") {
+    include("org/daemonlogic/scry/core/**")
+    include("org/daemonlogic/scry/domain/quant/**")
+    include("org/daemonlogic/scry/domain/MarketEdgeEvaluator*")
+    include("org/daemonlogic/scry/domain/QuantileProbabilityEstimator*")
+    include("org/daemonlogic/scry/domain/alignment/**")
+    include("org/daemonlogic/scry/domain/AlignPredictionToSpot*")
+    include("org/daemonlogic/scry/domain/BucketClockScheduler*")
+    include("org/daemonlogic/scry/domain/HorizonFeedRouter*")
+    exclude(coverageExcludes)
+  }
+
+  classDirectories.setFrom(files(kotlinClasses, javaClasses))
+  sourceDirectories.setFrom(files("src/main/java", "src/main/kotlin"))
+  executionData.setFrom(
+    fileTree(buildDir) {
+      include("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec")
+      include("jacoco/testDebugUnitTest.exec")
+    },
+  )
 }

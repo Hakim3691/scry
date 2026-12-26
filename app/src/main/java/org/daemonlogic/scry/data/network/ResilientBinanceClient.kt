@@ -409,6 +409,30 @@ open class ResilientBinanceClient {
             }
         }
 
+    /** Synced clock offset (serverTime - localTime) in ms, derived from /api/v3/time. */
+    @Volatile
+    var clockOffsetMs: Long = 0L
+
+    open suspend fun fetchServerTimeMs(): Long =
+        withContext(Dispatchers.IO) {
+            val json = getJsonObject("/api/v3/time")
+            json.optLong("serverTime", System.currentTimeMillis())
+        }
+
+    open suspend fun syncClock(): Long =
+        withContext(Dispatchers.IO) {
+            val server = fetchServerTimeMs()
+            val offset = server - System.currentTimeMillis()
+            clockOffsetMs = offset
+            offset
+        }
+
+    open suspend fun fetchSpotPrice(symbol: String): Double =
+        withContext(Dispatchers.IO) {
+            val json = getJsonObject("/api/v3/ticker/price?symbol=$symbol")
+            json.optString("price").toDoubleOrNull() ?: 0.0
+        }
+
     suspend fun fetchFundingRate(symbol: String = "BTCUSDT"): Double =
         withContext(Dispatchers.IO) {
             try {

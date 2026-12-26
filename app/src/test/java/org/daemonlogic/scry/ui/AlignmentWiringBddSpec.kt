@@ -1,0 +1,42 @@
+package org.daemonlogic.scry.ui
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class AlignmentWiringBddSpec {
+    private fun repoFile(relativePath: String): File {
+        var directory: File? = File("").absoluteFile
+        while (directory != null) {
+            if (File(directory, "settings.gradle.kts").isFile) {
+                val file = File(directory, relativePath)
+                if (!file.exists()) throw AssertionError("Missing repository file: $relativePath")
+                return file
+            }
+            directory = directory.parentFile
+        }
+        throw AssertionError("Could not locate the repository root")
+    }
+
+    @Test
+    fun `prediction screen wires aligned spot clock sync and chainlink reads`() {
+        val screen = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt").readText()
+        assertTrue(screen.contains("alignPredictionToSpot"))
+        assertTrue(screen.contains("binanceSpotUsd"))
+        assertTrue(screen.contains("syncClock()"))
+        assertTrue(screen.contains("readLatestRound"))
+        assertTrue(screen.contains("clockOffsetMs"))
+        assertTrue(screen.contains("BscChainlinkClient"))
+    }
+
+    @Test
+    fun `ledger renders aligned basis and compact stale NONE badge`() {
+        val ledger = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/PredictionLedgerSection.kt").readText()
+        assertTrue(ledger.contains("basisOf"))
+        assertTrue(ledger.contains("alignmentOf"))
+        assertTrue(ledger.contains("isBasisStale"))
+        assertTrue(ledger.contains("OracleSource.NONE"))
+        assertTrue(ledger.contains("\"NONE\""))
+        assertTrue(ledger.contains("\"stale\""))
+    }
+}

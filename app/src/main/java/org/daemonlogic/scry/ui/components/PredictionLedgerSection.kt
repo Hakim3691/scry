@@ -81,6 +81,12 @@ fun PredictionLedgerSection(
     onClearClick: () -> Unit,
     onExportClick: () -> Unit,
     rows: List<PredictionEntity>,
+    /** Per-row aligned basis; defaults to the stored (non-null) entity basis. */
+    basisOf: (PredictionEntity) -> Double? = { it.oracleBasisOffsetUsd },
+    /** Per-row aligned prediction output (stale/source metadata). */
+    alignmentOf: ((PredictionEntity) -> org.daemonlogic.scry.domain.alignment.AlignedPrediction?)? = null,
+    /** Alias for [alignmentOf]. */
+    alignedOf: ((PredictionEntity) -> org.daemonlogic.scry.domain.alignment.AlignedPrediction?)? = null,
     emptyMessage: String = "No forecast rows match the active filter",
     showSettled: Boolean = false,
     onToggleSettled: ((Boolean) -> Unit)? = null,
@@ -339,13 +345,35 @@ fun PredictionLedgerSection(
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier.width(60.dp),
                         )
-                        Text(
-                            text = String.format(Locale.US, "%.2f", item.oracleBasisOffsetUsd),
-                            color = TextSecondary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(70.dp),
-                        )
+                        val alignedBasis = basisOf(item)
+                        val alignment = (alignmentOf ?: alignedOf)?.invoke(item)
+                        val stale = alignment?.isBasisStale == true
+                        val none = alignment?.oracleSource == org.daemonlogic.scry.domain.alignment.OracleSource.NONE || alignedBasis == null
+                        val badgeText =
+                            if (none && alignedBasis == null) {
+                                "NONE"
+                            } else if (stale) {
+                                "stale"
+                            } else {
+                                null
+                            }
+                        Box(modifier = Modifier.width(70.dp)) {
+                            Text(
+                                text = alignedBasis?.let { String.format(Locale.US, "%.2f", it) } ?: "N/A",
+                                color = if (alignedBasis == null) BrandAmber else TextSecondary,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            if (badgeText != null) {
+                                Text(
+                                    text = badgeText,
+                                    color = BrandAmber,
+                                    fontSize = 7.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                )
+                            }
+                        }
                         Text(
                             text = item.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--",
                             color = TextSecondary,
