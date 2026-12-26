@@ -1,14 +1,5 @@
 package org.daemonlogic.scry.data.network
 
-/**
- * A network client that keeps working when the network does not.
- *
- * It retries with backoff, respects rate limits and fails over instead of
- * throwing the whole scan away on one bad response.
- *
- * Spec Ref: §5 Native Networking Layer, §44 Failure Handling
- */
-
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,6 +12,32 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+
+/**
+ * Open so the §52 evaluation spec can substitute exchange fixtures for the network.
+ *
+ * Only the members the evaluation path reads are open; no behaviour changed.
+ */
+
+/** A single Binance kline (candle) used to prime chart horizons. */
+data class Kline(
+    val openTime: Long,
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double,
+    val closeTime: Long = 0L,
+    val volume: Double = 0.0,
+)
+
+/**
+ * A network client that keeps working when the network does not.
+ *
+ * It retries with backoff, respects rate limits and fails over instead of
+ * throwing the whole scan away on one bad response.
+ *
+ * Spec Ref: §5 Native Networking Layer, §44 Failure Handling
+ */
 
 /**
  * Open so the §52 evaluation spec can substitute exchange fixtures for the network.
@@ -432,6 +449,30 @@ open class ResilientBinanceClient {
             val json = getJsonObject("/api/v3/ticker/price?symbol=$symbol")
             json.optString("price").toDoubleOrNull() ?: 0.0
         }
+
+    /** Hydrate historical klines via REST GET /api/v3/klines. Raw Binance Spot only. */
+    open suspend fun fetchKlines(
+        symbol: String,
+        interval: String = "1m",
+        limit: Int = 500,
+    ): List<Kline> {
+        val path = "/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit"
+        val arr = getJsonArray(path)
+        val out = mutableListOf<Kline>()
+        for (i in 0 until arr.length()) {
+            val row = arr.getJSONArray(i)
+            // Binance kline: [openTime, open, high, low, close, volume, closeTime, ...]
+            val openTime = row.optLong(0, 0L)
+            val open = row.optString(1).toDoubleOrNull() ?: 0.0
+            val high = row.optString(2).toDoubleOrNull() ?: 0.0
+            val low = row.optString(3).toDoubleOrNull() ?: 0.0
+            val close = row.optString(4).toDoubleOrNull() ?: 0.0
+            val volume = row.optString(5).toDoubleOrNull() ?: 0.0
+            val closeTime = row.optLong(6, 0L)
+            out.add(Kline(openTime, open, high, low, close, closeTime, volume))
+        }
+        return out
+    }
 
     suspend fun fetchFundingRate(symbol: String = "BTCUSDT"): Double =
         withContext(Dispatchers.IO) {

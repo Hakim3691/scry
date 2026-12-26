@@ -15,9 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,7 +74,7 @@ fun LedgerSettledToggle(
 }
 
 /**
- * One ledger action: LEDGER (export) or TRASH (clear).
+ * One ledger action: export or clear.
  *
  * Ported from AlphaPulse (§21 Prediction Audit Ledger).
  */
@@ -118,8 +117,7 @@ fun LedgerActionButton(
 
 /**
  * The header the ledgers share: title, `Pend:`/`Settled:` counters, a
- * filter-scoped summary line and exactly three actions (`SHOW ALL`, `LEDGER`,
- * `TRASH`).
+ * filter-scoped summary line and the settled toggle plus reset action.
  *
  * Ported from AlphaPulse (§21 Prediction Audit Ledger).
  */
@@ -132,7 +130,6 @@ fun LedgerHeader(
     summaryColor: Color,
     showSettled: Boolean,
     onToggleSettled: () -> Unit,
-    onExportClick: () -> Unit,
     onClearClick: () -> Unit,
     onInfoClick: (() -> Unit)? = null,
 ) {
@@ -232,8 +229,7 @@ fun LedgerHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LedgerSettledToggle(showSettled = showSettled, onToggle = onToggleSettled)
-            LedgerActionButton("LEDGER", Icons.Default.Share, BrandAccent, onExportClick)
-            LedgerActionButton("TRASH", Icons.Default.Delete, BrandBearish, onClearClick)
+            LedgerActionButton("RESET", Icons.Default.Refresh, BrandBearish, onClearClick)
         }
     }
 }

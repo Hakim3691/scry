@@ -40,7 +40,7 @@ import org.daemonlogic.scry.data.local.CandleEntity
         AssetEntity::class, CampaignEntity::class, AuditTrailEntity::class, CandleEntity::class,
     ],
     version = 21,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun predictionDao(): PredictionDao
@@ -101,7 +101,7 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         /** Adds the drift terms of the optionally mounted W4/W5 ensemble members. */
-        private val MIGRATION_3_4 =
+        internal val MIGRATION_3_4 =
             object : Migration(3, 4) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE predictions ADD COLUMN muW4 REAL NOT NULL DEFAULT 0.0")
@@ -110,7 +110,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
         /** Adds the recorded §29 verdicts the audit export joins onto predictions. */
-        private val MIGRATION_4_5 =
+        internal val MIGRATION_4_5 =
             object : Migration(4, 5) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL(
@@ -433,7 +433,6 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_19_20,
                     MIGRATION_20_21,
                 ).addCallback(CATALOGUE_SEED)
-                .fallbackToDestructiveMigration()
                 .build()
     }
 }

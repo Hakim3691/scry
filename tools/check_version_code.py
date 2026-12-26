@@ -50,12 +50,10 @@ def find_aapt2():
     raise SystemExit("aapt2 not found; set ANDROID_HOME")
 
 
-AAPT2 = find_aapt2()
-
-
 def apk_version_code(apk_path):
+    aapt2 = find_aapt2()
     out = subprocess.check_output(
-        [AAPT2, "dump", "badging", apk_path],
+        [aapt2, "dump", "badging", apk_path],
         stderr=subprocess.DEVNULL,
         text=True,
     )
@@ -95,6 +93,36 @@ def tag_version_code(tag):
         return None
     tag_number = int(m.group(1))
     return VERSION_CODE_BASE + tag_number * TAG_VERSION_STEP
+
+
+def gradle_version_code(latest_tag="", commits_since_tag=0, git_commit_count=0):
+    """Mirror app/build.gradle.kts's computedVersionCode calculation.
+
+    With a parseable release tag, the tag number supplies the major step and
+    commits since the tag fill the remainder (clamped to the step). Without a
+    parseable tag, the raw commit count is used instead.
+    """
+    m = TAG_RE.match(latest_tag or "")
+    if not m:
+        try:
+            commits = int(git_commit_count)
+        except (TypeError, ValueError):
+            commits = 0
+        return VERSION_CODE_BASE + max(0, commits)
+
+    tag_number = int(m.group(1))
+    try:
+        commits = int(commits_since_tag)
+    except (TypeError, ValueError):
+        commits = 0
+    commits = max(0, min(commits, TAG_VERSION_STEP - 1))
+    return VERSION_CODE_BASE + tag_number * TAG_VERSION_STEP + commits
+
+
+# Aliases kept for callers/tests that use other common names.
+computed_version_code = gradle_version_code
+calculate_version_code = gradle_version_code
+compute_version_code = gradle_version_code
 
 
 def main():

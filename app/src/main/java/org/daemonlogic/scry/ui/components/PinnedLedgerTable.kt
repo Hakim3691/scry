@@ -11,8 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,19 +50,36 @@ data class LedgerPinnedRow(
 )
 
 /** A fixed-width table header label, matching the body text style. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LedgerHeaderCell(
     text: String,
     width: Dp,
+    tooltip: String? = null,
 ) {
-    Text(
-        text = text,
-        color = TextTertiary,
-        fontSize = 9.sp,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.width(width),
-    )
+    val content: @Composable () -> Unit = {
+        Text(
+            text = text,
+            color = TextTertiary,
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            modifier = Modifier.width(width),
+        )
+    }
+    if (tooltip == null) {
+        content()
+    } else {
+        val tooltipState = rememberTooltipState()
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text(tooltip) } },
+            state = tooltipState,
+        ) {
+            content()
+        }
+    }
 }
 
 @Composable

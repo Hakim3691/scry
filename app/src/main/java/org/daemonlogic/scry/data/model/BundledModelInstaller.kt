@@ -84,9 +84,11 @@ internal object BundledModelInstaller {
     ): Boolean {
         val assetPath = bundledAssetPath(source, assets) ?: return false
 
-        // Already mounted from the same bytes: length is the cheap check, and the
-        // digest was verified when this file was written.
-        if (target.isFile && target.length() == source.sizeBytes) return true
+        // Already mounted from the same bytes: length alone is not enough, since a
+        // truncated or tampered file can share the pinned size. Re-verify the
+        // digest before trusting the mount; otherwise fall through and reinstall
+        // from the bundle (or fail closed when the bundle is unavailable).
+        if (target.isFile && target.length() == source.sizeBytes && sha256(target) == source.sha256) return true
 
         val directory = target.parentFile ?: return false
         directory.mkdirs()

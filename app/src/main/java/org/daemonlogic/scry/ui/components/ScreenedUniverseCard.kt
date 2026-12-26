@@ -5,14 +5,12 @@ package org.daemonlogic.scry.ui.components
  *
  * Ported from AlphaPulse (TopWorkspaceCards.ScreenedUniverseCard and
  * UniverseSelectionLabel) so the Scry start screen uses the exact same selector
- * UI and filtering logic: SHOW ALL, ACTIVE ONLY, ACTIVE UNIVERSE, the searchable
- * combo dropdown with numbered assets and the Verified badge.
+ * UI and filtering logic: searchable combo dropdown with numbered assets.
  */
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,16 +18,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -56,7 +50,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.core.Formatters
@@ -64,11 +57,9 @@ import org.daemonlogic.scry.data.model.ScreenedCoin
 import org.daemonlogic.scry.domain.screener.UniverseCatalog
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandBorder
-import org.daemonlogic.scry.ui.theme.BrandBullish
 import org.daemonlogic.scry.ui.theme.BrandCard
 import org.daemonlogic.scry.ui.theme.BrandSurface
 import org.daemonlogic.scry.ui.theme.TextPrimary
-import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 
 @Composable
@@ -127,89 +118,6 @@ fun ScreenedUniverseCard(
                 .padding(10.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = UniverseSelectionLabel.title(showAllActive),
-                    color = TextTertiary,
-                    fontSize = 8.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .testTag("universe_card_title"),
-                )
-
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    // <= $10 toggle chip
-                    Row(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (under10Only) BrandAccent.copy(alpha = 0.2f) else BrandCard)
-                                .border(1.dp, if (under10Only) BrandAccent.copy(alpha = 0.4f) else BrandBorder, RoundedCornerShape(4.dp))
-                                .clickable { onToggleUnder10(!under10Only) }
-                                .testTag("universe_under10")
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        if (under10Only) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Active",
-                                tint = BrandAccent,
-                                modifier = Modifier.size(9.dp),
-                            )
-                        }
-                        Text(
-                            text = "ACTIVE Only",
-                            color = if (under10Only) BrandAccent else TextSecondary,
-                            fontSize = 7.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-
-                    // The universe export lives in this header.
-                    Row(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(BrandCard)
-                                .border(1.dp, BrandBorder, RoundedCornerShape(4.dp))
-                                .clickable { onExportUniverseClick() }
-                                .testTag("universe_export")
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "ACTIVE UNIVERSE",
-                            tint = BrandBullish,
-                            modifier = Modifier.size(9.dp),
-                        )
-                        Text(
-                            text = "ACTIVE UNIVERSE",
-                            color = BrandBullish,
-                            fontSize = 7.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-            }
-
             // Dropdown trigger button
             Box(
                 modifier =
@@ -349,36 +257,6 @@ fun ScreenedUniverseCard(
                         )
                     }
                 }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = UniverseSelectionLabel.footer(showAllActive),
-                    color = TextTertiary,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .testTag("universe_card_footer"),
-                )
-                Text(
-                    text = UniverseSelectionLabel.badge(visibleCoins.size),
-                    color = BrandAccent,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.testTag("universe_card_badge"),
-                )
             }
         }
     }

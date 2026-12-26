@@ -1,0 +1,1894 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 21,
+    "identityHash": "05f3315a655b891c64a7657e5adc4336",
+    "entities": [
+      {
+        "tableName": "predictions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `symbol` TEXT NOT NULL, `horizonId` TEXT NOT NULL, `horizonLabel` TEXT NOT NULL, `modelType` TEXT NOT NULL, `minutes` INTEGER NOT NULL, `issuedTimestamp` INTEGER NOT NULL, `targetTimestamp` INTEGER NOT NULL, `basePrice` REAL NOT NULL, `predictedPrice` REAL NOT NULL, `upperBound` REAL NOT NULL, `lowerBound` REAL NOT NULL, `muK` REAL NOT NULL, `muP` REAL NOT NULL, `muAlpha` REAL NOT NULL, `muW4` REAL NOT NULL DEFAULT 0.0, `muW5` REAL NOT NULL DEFAULT 0.0, `muW6` REAL NOT NULL DEFAULT 0.0, `settled` INTEGER NOT NULL, `realizedPrice` REAL, `errorDollar` REAL, `errorPct` REAL, `inCone` INTEGER, `learningAction` TEXT NOT NULL, `pUp` REAL NOT NULL DEFAULT 0.0, `pDown` REAL NOT NULL DEFAULT 0.0, `marketYesAskPrice` REAL, `netEdge` REAL NOT NULL DEFAULT 0.0, `oracleBasisOffsetUsd` REAL NOT NULL DEFAULT 0.0, `brierContribution` REAL, `logLossContribution` REAL, `gateReason` TEXT NOT NULL DEFAULT '', `modelProvider` TEXT NOT NULL, `versionTag` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "horizonId",
+            "columnName": "horizonId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "horizonLabel",
+            "columnName": "horizonLabel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modelType",
+            "columnName": "modelType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minutes",
+            "columnName": "minutes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "issuedTimestamp",
+            "columnName": "issuedTimestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetTimestamp",
+            "columnName": "targetTimestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "basePrice",
+            "columnName": "basePrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "predictedPrice",
+            "columnName": "predictedPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "upperBound",
+            "columnName": "upperBound",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lowerBound",
+            "columnName": "lowerBound",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "muK",
+            "columnName": "muK",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "muP",
+            "columnName": "muP",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "muAlpha",
+            "columnName": "muAlpha",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "muW4",
+            "columnName": "muW4",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "muW5",
+            "columnName": "muW5",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "muW6",
+            "columnName": "muW6",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "settled",
+            "columnName": "settled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "realizedPrice",
+            "columnName": "realizedPrice",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "errorDollar",
+            "columnName": "errorDollar",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "errorPct",
+            "columnName": "errorPct",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "inCone",
+            "columnName": "inCone",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "learningAction",
+            "columnName": "learningAction",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pUp",
+            "columnName": "pUp",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "pDown",
+            "columnName": "pDown",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "marketYesAskPrice",
+            "columnName": "marketYesAskPrice",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "netEdge",
+            "columnName": "netEdge",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "oracleBasisOffsetUsd",
+            "columnName": "oracleBasisOffsetUsd",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "brierContribution",
+            "columnName": "brierContribution",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "logLossContribution",
+            "columnName": "logLossContribution",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "gateReason",
+            "columnName": "gateReason",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "modelProvider",
+            "columnName": "modelProvider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "versionTag",
+            "columnName": "versionTag",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "screened_coins",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `lastPrice` REAL NOT NULL, `highPrice` REAL NOT NULL, `lowPrice` REAL NOT NULL, `openPrice` REAL NOT NULL, `volume` REAL NOT NULL, `realTakerBuyRatio` REAL NOT NULL, `displacement` REAL NOT NULL, `exactOI` REAL NOT NULL, `volToOiRatio` REAL NOT NULL, `priceChangePercent` REAL NOT NULL, `calmarRatio` REAL NOT NULL, `sharpeRatio` REAL NOT NULL, `annualizedVol` REAL NOT NULL, `maxDrawdown` REAL NOT NULL, `daysPassedAll` INTEGER NOT NULL, `passedTodayAll` INTEGER NOT NULL, `passed10DRule` INTEGER NOT NULL, `filter1Passed` INTEGER NOT NULL, `filter1Val` TEXT NOT NULL, `filter2Passed` INTEGER NOT NULL, `filter2Val` TEXT NOT NULL, `filter3Passed` INTEGER NOT NULL, `filter3Val` TEXT NOT NULL, `filter4Passed` INTEGER NOT NULL, `filter4Val` TEXT NOT NULL, `rank` INTEGER NOT NULL, `firstAdmittedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`symbol`))",
+        "fields": [
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastPrice",
+            "columnName": "lastPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "highPrice",
+            "columnName": "highPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lowPrice",
+            "columnName": "lowPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "openPrice",
+            "columnName": "openPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "volume",
+            "columnName": "volume",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "realTakerBuyRatio",
+            "columnName": "realTakerBuyRatio",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displacement",
+            "columnName": "displacement",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exactOI",
+            "columnName": "exactOI",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "volToOiRatio",
+            "columnName": "volToOiRatio",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priceChangePercent",
+            "columnName": "priceChangePercent",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "calmarRatio",
+            "columnName": "calmarRatio",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sharpeRatio",
+            "columnName": "sharpeRatio",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "annualizedVol",
+            "columnName": "annualizedVol",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxDrawdown",
+            "columnName": "maxDrawdown",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "daysPassedAll",
+            "columnName": "daysPassedAll",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "passedTodayAll",
+            "columnName": "passedTodayAll",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "passed10DRule",
+            "columnName": "passed10DRule",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filter1Passed",
+            "columnName": "filter1Passed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filter1Val",
+            "columnName": "filter1Val",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filter2Passed",
+            "columnName": "filter2Passed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filter2Val",
+            "columnName": "filter2Val",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filter3Passed",
+            "columnName": "filter3Passed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filter3Val",
+            "columnName": "filter3Val",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filter4Passed",
+            "columnName": "filter4Passed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filter4Val",
+            "columnName": "filter4Val",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rank",
+            "columnName": "rank",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "firstAdmittedAtMillis",
+            "columnName": "firstAdmittedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "symbol"
+          ]
+        }
+      },
+      {
+        "tableName": "trade_buffer",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`tradeId` INTEGER NOT NULL, `symbol` TEXT NOT NULL, `price` REAL NOT NULL, `quantity` REAL NOT NULL, `quoteVolume` REAL NOT NULL, `buyerMaker` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`tradeId`))",
+        "fields": [
+          {
+            "fieldPath": "tradeId",
+            "columnName": "tradeId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "price",
+            "columnName": "price",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quantity",
+            "columnName": "quantity",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quoteVolume",
+            "columnName": "quoteVolume",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "buyerMaker",
+            "columnName": "buyerMaker",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "tradeId"
+          ]
+        }
+      },
+      {
+        "tableName": "order_book_deltas",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `symbol` TEXT NOT NULL, `updateId` INTEGER NOT NULL, `side` TEXT NOT NULL, `price` REAL NOT NULL, `quantity` REAL NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updateId",
+            "columnName": "updateId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "side",
+            "columnName": "side",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "price",
+            "columnName": "price",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quantity",
+            "columnName": "quantity",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "liquidation_heatmap",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `symbol` TEXT NOT NULL, `price` REAL NOT NULL, `notional` REAL NOT NULL, `side` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "price",
+            "columnName": "price",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "notional",
+            "columnName": "notional",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "side",
+            "columnName": "side",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "volume_profile_snapshots",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `symbol` TEXT NOT NULL, `pocPrice` REAL NOT NULL, `vahPrice` REAL NOT NULL, `valPrice` REAL NOT NULL, `vwap` REAL NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pocPrice",
+            "columnName": "pocPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vahPrice",
+            "columnName": "vahPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "valPrice",
+            "columnName": "valPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vwap",
+            "columnName": "vwap",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "model_registry",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`modelId` TEXT NOT NULL, `version` TEXT NOT NULL, `checksumSha256` TEXT NOT NULL, `parameterCount` INTEGER NOT NULL, `sizeBytes` INTEGER NOT NULL, `quantization` TEXT NOT NULL, `backend` TEXT NOT NULL, `latencyMs` INTEGER NOT NULL, `accuracyPct` REAL NOT NULL, `isActive` INTEGER NOT NULL, `licenseStatus` TEXT NOT NULL, `downloadTimestamp` INTEGER NOT NULL, `lastActivated` INTEGER NOT NULL, `notes` TEXT NOT NULL, PRIMARY KEY(`modelId`))",
+        "fields": [
+          {
+            "fieldPath": "modelId",
+            "columnName": "modelId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "version",
+            "columnName": "version",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "checksumSha256",
+            "columnName": "checksumSha256",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parameterCount",
+            "columnName": "parameterCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sizeBytes",
+            "columnName": "sizeBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quantization",
+            "columnName": "quantization",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "backend",
+            "columnName": "backend",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latencyMs",
+            "columnName": "latencyMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accuracyPct",
+            "columnName": "accuracyPct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isActive",
+            "columnName": "isActive",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "licenseStatus",
+            "columnName": "licenseStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "downloadTimestamp",
+            "columnName": "downloadTimestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastActivated",
+            "columnName": "lastActivated",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "modelId"
+          ]
+        }
+      },
+      {
+        "tableName": "session",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sessionId` TEXT NOT NULL, `startedAt` INTEGER NOT NULL, `lastActive` INTEGER NOT NULL, `weightsSnapshot` TEXT NOT NULL, `predictionsSnapshot` TEXT NOT NULL, `orderBookStateSnapshot` TEXT NOT NULL, `regimeState` TEXT NOT NULL, `symbol` TEXT NOT NULL, `versionTag` TEXT NOT NULL, PRIMARY KEY(`sessionId`))",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAt",
+            "columnName": "startedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastActive",
+            "columnName": "lastActive",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weightsSnapshot",
+            "columnName": "weightsSnapshot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "predictionsSnapshot",
+            "columnName": "predictionsSnapshot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "orderBookStateSnapshot",
+            "columnName": "orderBookStateSnapshot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "regimeState",
+            "columnName": "regimeState",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "versionTag",
+            "columnName": "versionTag",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sessionId"
+          ]
+        }
+      },
+      {
+        "tableName": "decision_records",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `symbol` TEXT NOT NULL, `issuedTimestamp` INTEGER NOT NULL, `state` TEXT NOT NULL, `confidence` REAL NOT NULL, `source` TEXT NOT NULL, `referenceHorizon` TEXT NOT NULL, `reason` TEXT NOT NULL, `newsVeto` INTEGER NOT NULL DEFAULT 0, `newsSentiment` REAL NOT NULL DEFAULT 0.0, `regimeState` TEXT NOT NULL DEFAULT '', `executionMode` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "issuedTimestamp",
+            "columnName": "issuedTimestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "confidence",
+            "columnName": "confidence",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "referenceHorizon",
+            "columnName": "referenceHorizon",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reason",
+            "columnName": "reason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "newsVeto",
+            "columnName": "newsVeto",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "newsSentiment",
+            "columnName": "newsSentiment",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "regimeState",
+            "columnName": "regimeState",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "executionMode",
+            "columnName": "executionMode",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "ensemble_weights",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compositeKey` TEXT NOT NULL, `symbol` TEXT NOT NULL, `horizonId` TEXT NOT NULL, `weightK` REAL NOT NULL, `weightP` REAL NOT NULL, `weightAlpha` REAL NOT NULL, `weight4` REAL NOT NULL, `weight5` REAL NOT NULL, `weight6` REAL NOT NULL DEFAULT 0.0, `lastUpdated` INTEGER NOT NULL, `modelVersion` TEXT NOT NULL, PRIMARY KEY(`compositeKey`))",
+        "fields": [
+          {
+            "fieldPath": "compositeKey",
+            "columnName": "compositeKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "horizonId",
+            "columnName": "horizonId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weightK",
+            "columnName": "weightK",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weightP",
+            "columnName": "weightP",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weightAlpha",
+            "columnName": "weightAlpha",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weight4",
+            "columnName": "weight4",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weight5",
+            "columnName": "weight5",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weight6",
+            "columnName": "weight6",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "lastUpdated",
+            "columnName": "lastUpdated",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modelVersion",
+            "columnName": "modelVersion",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compositeKey"
+          ]
+        }
+      },
+      {
+        "tableName": "proactive_audit_ledger",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `asset` TEXT NOT NULL, `positionDirection` TEXT NOT NULL, `entryPrice` REAL NOT NULL, `currentPrice` REAL NOT NULL, `initialRiskR` REAL NOT NULL, `currentPnlR` REAL NOT NULL, `coneCentre` REAL NOT NULL, `coneBoundary` REAL NOT NULL, `coneConfidencePct` REAL NOT NULL, `breachMagnitude` REAL NOT NULL, `sgdRankBefore` INTEGER NOT NULL, `sgdRankAfter` INTEGER NOT NULL, `rerankingMagnitude` INTEGER NOT NULL, `triggerType` TEXT NOT NULL, `proactiveThresholdR` REAL NOT NULL, `actionTaken` TEXT NOT NULL, `exitBeforeHalfR` INTEGER NOT NULL, `exitBeforeOneR` INTEGER NOT NULL, `subsequentlyReachedMinus2R` INTEGER NOT NULL, `finalOutcome` TEXT NOT NULL, `walkForwardCycleId` TEXT NOT NULL, `trainingWindowId` TEXT NOT NULL, `outOfSampleWindowId` TEXT NOT NULL, `parameterSetVersion` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "asset",
+            "columnName": "asset",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "positionDirection",
+            "columnName": "positionDirection",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entryPrice",
+            "columnName": "entryPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentPrice",
+            "columnName": "currentPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "initialRiskR",
+            "columnName": "initialRiskR",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentPnlR",
+            "columnName": "currentPnlR",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "coneCentre",
+            "columnName": "coneCentre",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "coneBoundary",
+            "columnName": "coneBoundary",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "coneConfidencePct",
+            "columnName": "coneConfidencePct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "breachMagnitude",
+            "columnName": "breachMagnitude",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sgdRankBefore",
+            "columnName": "sgdRankBefore",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sgdRankAfter",
+            "columnName": "sgdRankAfter",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rerankingMagnitude",
+            "columnName": "rerankingMagnitude",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "triggerType",
+            "columnName": "triggerType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "proactiveThresholdR",
+            "columnName": "proactiveThresholdR",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "actionTaken",
+            "columnName": "actionTaken",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exitBeforeHalfR",
+            "columnName": "exitBeforeHalfR",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exitBeforeOneR",
+            "columnName": "exitBeforeOneR",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subsequentlyReachedMinus2R",
+            "columnName": "subsequentlyReachedMinus2R",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "finalOutcome",
+            "columnName": "finalOutcome",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "walkForwardCycleId",
+            "columnName": "walkForwardCycleId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trainingWindowId",
+            "columnName": "trainingWindowId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "outOfSampleWindowId",
+            "columnName": "outOfSampleWindowId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parameterSetVersion",
+            "columnName": "parameterSetVersion",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "pattern_ledger",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `issuedTimestamp` INTEGER NOT NULL, `asset` TEXT NOT NULL, `horizon` TEXT NOT NULL, `targetTime` INTEGER NOT NULL, `predictedPatternId` TEXT NOT NULL, `predictedPatternName` TEXT NOT NULL, `predictedCategory` TEXT NOT NULL, `confidence` REAL NOT NULL, `realizedPattern` TEXT, `fitLoss` REAL, `status` TEXT NOT NULL, `sgdAction` TEXT NOT NULL, `settled` INTEGER NOT NULL, `tsfmProvider` TEXT NOT NULL, `tsfmDriftPct` REAL NOT NULL, `tsfmAligned` INTEGER, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "issuedTimestamp",
+            "columnName": "issuedTimestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "asset",
+            "columnName": "asset",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "horizon",
+            "columnName": "horizon",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetTime",
+            "columnName": "targetTime",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "predictedPatternId",
+            "columnName": "predictedPatternId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "predictedPatternName",
+            "columnName": "predictedPatternName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "predictedCategory",
+            "columnName": "predictedCategory",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "confidence",
+            "columnName": "confidence",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "realizedPattern",
+            "columnName": "realizedPattern",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fitLoss",
+            "columnName": "fitLoss",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sgdAction",
+            "columnName": "sgdAction",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "settled",
+            "columnName": "settled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tsfmProvider",
+            "columnName": "tsfmProvider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tsfmDriftPct",
+            "columnName": "tsfmDriftPct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tsfmAligned",
+            "columnName": "tsfmAligned",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "pattern_sgd_weights",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compositeKey` TEXT NOT NULL, `symbol` TEXT NOT NULL, `horizonId` TEXT NOT NULL, `weightsCsv` TEXT NOT NULL, `learningRate` REAL NOT NULL, `steps` INTEGER NOT NULL, `lastLoss` REAL NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`compositeKey`))",
+        "fields": [
+          {
+            "fieldPath": "compositeKey",
+            "columnName": "compositeKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "horizonId",
+            "columnName": "horizonId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weightsCsv",
+            "columnName": "weightsCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "learningRate",
+            "columnName": "learningRate",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "steps",
+            "columnName": "steps",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastLoss",
+            "columnName": "lastLoss",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compositeKey"
+          ]
+        }
+      },
+      {
+        "tableName": "trade_ideas",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `category` TEXT NOT NULL, `winRate` REAL NOT NULL, `avgReturn` REAL NOT NULL, `regimes` TEXT NOT NULL, `trendFollowing` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "winRate",
+            "columnName": "winRate",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avgReturn",
+            "columnName": "avgReturn",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "regimes",
+            "columnName": "regimes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trendFollowing",
+            "columnName": "trendFollowing",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "screened_universe_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `fetchedAtMillis` INTEGER NOT NULL, `screenedPairs` INTEGER NOT NULL, `admittedPairs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fetchedAtMillis",
+            "columnName": "fetchedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "screenedPairs",
+            "columnName": "screenedPairs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "admittedPairs",
+            "columnName": "admittedPairs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "strategy_signal_ledger",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `asset` TEXT NOT NULL, `strategyId` TEXT NOT NULL, `strategyName` TEXT NOT NULL, `direction` TEXT NOT NULL, `entry` REAL, `exit` REAL, `invalidation` REAL, `distanceAtr` REAL, `zoneTouches` INTEGER NOT NULL, `detail` TEXT NOT NULL, `barOpenTime` INTEGER NOT NULL, `issuedTimestamp` INTEGER NOT NULL, `settled` INTEGER NOT NULL, `outcome` TEXT, `resolvedAt` INTEGER, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "asset",
+            "columnName": "asset",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "strategyId",
+            "columnName": "strategyId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "strategyName",
+            "columnName": "strategyName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "direction",
+            "columnName": "direction",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entry",
+            "columnName": "entry",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "exit",
+            "columnName": "exit",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "invalidation",
+            "columnName": "invalidation",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "distanceAtr",
+            "columnName": "distanceAtr",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "zoneTouches",
+            "columnName": "zoneTouches",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "detail",
+            "columnName": "detail",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "barOpenTime",
+            "columnName": "barOpenTime",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "issuedTimestamp",
+            "columnName": "issuedTimestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "settled",
+            "columnName": "settled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "outcome",
+            "columnName": "outcome",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "resolvedAt",
+            "columnName": "resolvedAt",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "active_coins",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `lastPrice` REAL NOT NULL, PRIMARY KEY(`symbol`))",
+        "fields": [
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastPrice",
+            "columnName": "lastPrice",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "symbol"
+          ]
+        }
+      },
+      {
+        "tableName": "coin_universe_meta",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `fetchedAtMs` INTEGER NOT NULL, `ttlMs` INTEGER NOT NULL, `schemaVersion` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fetchedAtMs",
+            "columnName": "fetchedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ttlMs",
+            "columnName": "ttlMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "schemaVersion",
+            "columnName": "schemaVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "crypto_assets",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`symbol` TEXT NOT NULL, `baseAsset` TEXT NOT NULL, `lastPrice` REAL NOT NULL, `priceChange24h` REAL NOT NULL, `quoteVolume24h` REAL NOT NULL, `orderBookSpreadPct` REAL NOT NULL, `fundingRatePct` REAL NOT NULL, `openInterestUsd` REAL NOT NULL, `basisPremiumPct` REAL NOT NULL, `atr5m` REAL NOT NULL, `regime` TEXT NOT NULL, `tacticalBias` INTEGER NOT NULL, `strategicBias` INTEGER NOT NULL, `primaryPainPath` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`symbol`))",
+        "fields": [
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "baseAsset",
+            "columnName": "baseAsset",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastPrice",
+            "columnName": "lastPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priceChange24h",
+            "columnName": "priceChange24h",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quoteVolume24h",
+            "columnName": "quoteVolume24h",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "orderBookSpreadPct",
+            "columnName": "orderBookSpreadPct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fundingRatePct",
+            "columnName": "fundingRatePct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "openInterestUsd",
+            "columnName": "openInterestUsd",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "basisPremiumPct",
+            "columnName": "basisPremiumPct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "atr5m",
+            "columnName": "atr5m",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "regime",
+            "columnName": "regime",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tacticalBias",
+            "columnName": "tacticalBias",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "strategicBias",
+            "columnName": "strategicBias",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "primaryPainPath",
+            "columnName": "primaryPainPath",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "symbol"
+          ]
+        }
+      },
+      {
+        "tableName": "campaign_records",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `asset` TEXT NOT NULL, `familyName` TEXT NOT NULL, `isLong` INTEGER NOT NULL, `regime` TEXT NOT NULL, `role` TEXT NOT NULL, `priorityScore` REAL NOT NULL, `sizeBudgetUsd` REAL NOT NULL, `invalidationScore` INTEGER NOT NULL, `status` TEXT NOT NULL, `entryLadderJson` TEXT NOT NULL, `targetsJson` TEXT NOT NULL, `topReasonsJson` TEXT NOT NULL, `hardStopPrice` REAL NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "asset",
+            "columnName": "asset",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "familyName",
+            "columnName": "familyName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isLong",
+            "columnName": "isLong",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "regime",
+            "columnName": "regime",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priorityScore",
+            "columnName": "priorityScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sizeBudgetUsd",
+            "columnName": "sizeBudgetUsd",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "invalidationScore",
+            "columnName": "invalidationScore",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entryLadderJson",
+            "columnName": "entryLadderJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetsJson",
+            "columnName": "targetsJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "topReasonsJson",
+            "columnName": "topReasonsJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hardStopPrice",
+            "columnName": "hardStopPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "audit_trail",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `asset` TEXT NOT NULL, `campaignId` TEXT NOT NULL, `action` TEXT NOT NULL, `reasonCode` TEXT NOT NULL, `message` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "asset",
+            "columnName": "asset",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "campaignId",
+            "columnName": "campaignId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "action",
+            "columnName": "action",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reasonCode",
+            "columnName": "reasonCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "message",
+            "columnName": "message",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "htf_candles",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `symbol` TEXT NOT NULL, `interval` TEXT NOT NULL, `openTimeUtcMs` INTEGER NOT NULL, `closeTimeUtcMs` INTEGER NOT NULL, `open` REAL NOT NULL, `high` REAL NOT NULL, `low` REAL NOT NULL, `close` REAL NOT NULL, `volume` REAL NOT NULL, `quoteVolume` REAL NOT NULL, `fetchedAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "symbol",
+            "columnName": "symbol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "interval",
+            "columnName": "interval",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "openTimeUtcMs",
+            "columnName": "openTimeUtcMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "closeTimeUtcMs",
+            "columnName": "closeTimeUtcMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "open",
+            "columnName": "open",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "high",
+            "columnName": "high",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "low",
+            "columnName": "low",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "close",
+            "columnName": "close",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "volume",
+            "columnName": "volume",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quoteVolume",
+            "columnName": "quoteVolume",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fetchedAtMs",
+            "columnName": "fetchedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_htf_candles_symbol_interval",
+            "unique": false,
+            "columnNames": [
+              "symbol",
+              "interval"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_htf_candles_symbol_interval` ON `${TABLE_NAME}` (`symbol`, `interval`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '05f3315a655b891c64a7657e5adc4336')"
+    ]
+  }
+}

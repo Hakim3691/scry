@@ -128,5 +128,34 @@ class MainFlowTests(unittest.TestCase):
         self.assertIn("OK", out)
 
 
+class GradleVersionCodeTests(unittest.TestCase):
+    def test_no_tag_uses_commit_count(self):
+        self.assertEqual(cvc.gradle_version_code("", 0, 5), 20_000_005)
+
+    def test_no_tag_missing_commit_count(self):
+        # None commit count is treated as zero.
+        self.assertEqual(cvc.gradle_version_code("", 0, None), 20_000_000)
+
+    def test_tag_with_commits(self):
+        self.assertEqual(cvc.gradle_version_code("v1.0.16", 3, 999), 20_160_003)
+
+    def test_commits_clamped_to_step(self):
+        self.assertEqual(cvc.gradle_version_code("v1.0.16", 9999, 999), 20_169_999)
+
+    def test_negative_commits_clamped_to_zero(self):
+        self.assertEqual(cvc.gradle_version_code("v1.0.16", -5, 999), 20_160_000)
+
+    def test_unparseable_tag_uses_commit_count(self):
+        self.assertEqual(cvc.gradle_version_code("nightly", 3, 7), 20_000_007)
+
+    def test_aliases_match(self):
+        for fn in (cvc.computed_version_code, cvc.calculate_version_code, cvc.compute_version_code):
+            self.assertEqual(fn("v1.0.16", 2, 1), cvc.gradle_version_code("v1.0.16", 2, 1))
+
+    def test_deterministic_repeat(self):
+        results = {cvc.gradle_version_code("v1.0.16", 4, 10) for _ in range(1000)}
+        self.assertEqual(len(results), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

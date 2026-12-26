@@ -58,16 +58,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 
-/** The two horizon camps named under the filter row (AlphaPulse LedgerPresentation). */
-object HorizonGroups {
-    fun captionOf(group: String): String =
-        when (group) {
-            "TACTICAL" -> "Tactical Horizons: scalp pathing, order-book absorption, local wick rejections"
-            "STRATEGIC" -> "Strategic Horizons: macro trend drift, funding squeeze, HTF value-area alignment"
-            else -> ""
-        }
-}
-
 /**
  * PRICE PREDICTION card: header, horizon filter, tactical/strategic captions and
  * the pinned ledger table with live countdowns and the SGD learning action.
@@ -153,7 +143,6 @@ fun PredictionLedgerSection(
             summaryColor = hitRateColor,
             showSettled = effectiveShowSettled,
             onToggleSettled = toggleSettled,
-            onExportClick = onExportClick,
             onClearClick = onClearClick,
         )
 
@@ -197,26 +186,6 @@ fun PredictionLedgerSection(
                         )
                     }
                 }
-            }
-        }
-
-        // §3 addition: name what the two horizon camps are for, so the filter is
-        // not a row of unexplained numbers.
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            listOf("TACTICAL", "STRATEGIC").forEach { group ->
-                Text(
-                    text = HorizonGroups.captionOf(group),
-                    color = TextTertiary,
-                    fontSize = 7.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.weight(1f),
-                )
             }
         }
 
@@ -409,24 +378,24 @@ fun PredictionLedgerSection(
         PinnedLedgerTable(
             pinnedWidth = 153.dp,
             pinnedHeader = {
-                LedgerHeaderCell("ASSET", 60.dp)
-                LedgerHeaderCell("HORIZON", 65.dp)
+                LedgerHeaderCell("ASSET", 60.dp, "Base cryptocurrency symbol for this prediction row.")
+                LedgerHeaderCell("HORIZON", 65.dp, "Forecast timeframe from creation to target expiry (1m, 5m, 15m, 30m, 1h).")
             },
             scrollHeader = {
-                LedgerHeaderCell("TARGET TIME", 75.dp)
-                LedgerHeaderCell("PREDICTED", 75.dp)
-                LedgerHeaderCell("REALIZED", 75.dp)
-                LedgerHeaderCell("DEVIATION", 85.dp)
-                LedgerHeaderCell("CONE STATUS", 90.dp)
-                LedgerHeaderCell("pUp", 55.dp)
-                LedgerHeaderCell("pDown", 55.dp)
-                LedgerHeaderCell("marketYesAskPrice", 70.dp)
-                LedgerHeaderCell("netEdge", 60.dp)
-                LedgerHeaderCell("oracleBasisOffsetUsd", 70.dp)
-                LedgerHeaderCell("brierContribution", 65.dp)
-                LedgerHeaderCell("logLossContribution", 65.dp)
-                LedgerHeaderCell("gateReason", 80.dp)
-                LedgerHeaderCell("SGD LEARNING ACTION", 130.dp)
+                LedgerHeaderCell("TARGET TIME", 75.dp, "Scheduled settlement/expiration timestamp for this prediction.")
+                LedgerHeaderCell("PREDICTED", 75.dp, "Model-forecasted price at the target expiration time.")
+                LedgerHeaderCell("REALIZED", 75.dp, "Actual Spot price recorded at settlement (-- while pending).")
+                LedgerHeaderCell("DEVIATION", 85.dp, "Percentage difference between predicted and realized price.")
+                LedgerHeaderCell("CONE STATUS", 90.dp, "Countdown/validation state while pending, or whether the realized price stayed within the forecast cone.")
+                LedgerHeaderCell("Up Prob", 55.dp, "Model probability of an upward move.")
+                LedgerHeaderCell("Down Prob", 55.dp, "Model probability of a downward move.")
+                LedgerHeaderCell("Yes Ask", 70.dp, "Market ask price for the 'Yes' contract.")
+                LedgerHeaderCell("Net Edge", 60.dp, "Expected edge after fees and costs.")
+                LedgerHeaderCell("Oracle Basis", 70.dp, "Spot minus oracle reference in USD (spot - oracleReference; N/A if unavailable).")
+                LedgerHeaderCell("Brier Score", 65.dp, "Calibration error contribution for this prediction (lower is better).")
+                LedgerHeaderCell("Log Loss", 65.dp, "Logarithmic loss contribution for this prediction (lower is better).")
+                LedgerHeaderCell("Trade Gate", 80.dp, "Execution filter result (TRADE, WIDE CONE, NO TRADE).")
+                LedgerHeaderCell("SGD LEARNING ACTION", 130.dp, "Online learning update status applied after settlement (Pending Settlement until resolved).")
             },
             rows = tableRows,
             emptyContent = {

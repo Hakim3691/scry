@@ -43,6 +43,7 @@ import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
 import org.daemonlogic.scry.domain.screener.ReferenceCoins
 import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.components.PredictionLedgerSection
+import org.daemonlogic.scry.ui.components.SpotPredictionOverlayChart
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandDark
 import org.daemonlogic.scry.ui.theme.TextSecondary
@@ -94,12 +95,28 @@ fun PredictionScreen(
     }
     var spotPrice by remember { mutableStateOf(uiState?.spotPrice ?: 0.0) }
     var spotPrices by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+    var spotSeries by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
     var clockOffsetMs by remember { mutableStateOf(0L) }
     var oraclePriceUsd by remember { mutableStateOf<Double?>(null) }
     var oracleUpdatedAtMs by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(selectedSymbol) {
         // Drop spot prices cached for a previously selected symbol.
         spotPrices = emptyMap()
+        spotSeries = emptyList()
+        // Prime historical Binance Spot klines (raw, no oracle offset baked in).
+        if (selectedSymbol.isNotBlank()) {
+            try {
+                val klines = binanceClient.fetchKlines(selectedSymbol, "1m", 200)
+                spotSeries = klines.map { it.closeTime to it.close }.filter { it.second > 0.0 }
+                if (spotSeries.isEmpty()) {
+                    spotSeries = klines.map { it.openTime to it.close }.filter { it.second > 0.0 }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                spotSeries = emptyList()
+            }
+        }
         try {
             clockOffsetMs = binanceClient.syncClock()
         } catch (e: CancellationException) {
@@ -267,6 +284,36 @@ fun PredictionScreen(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+
+        val chartTargetPrice = rows.firstOrNull()?.basePrice
+        val chartAlignedTarget =
+            rows.firstOrNull()?.let { r -> alignedFor(r)?.targetSpotEquivalentUsd }
+        val chartOracleBasis =
+            rows.firstOrNull()?.let { r ->
+                val rowSpot = spotPrices[r.symbol] ?: alignedSpot
+                if (rowSpot > 0.0) alignedFor(r)?.oracleBasisOffsetUsd else r.oracleBasisOffsetUsd
+            }
+        val chartIsBasisStale = rows.firstOrNull()?.let { r -> alignedFor(r)?.isBasisStale } ?: false
+
+        SpotPredictionOverlayChart(
+            spotSeries =
+                if (spotSeries.isNotEmpty()) {
+                    spotSeries + if (spotPrice > 0.0) listOf(System.currentTimeMillis() to spotPrice) else emptyList()
+                } else if (spotPrice > 0.0) {
+                    listOf(System.currentTimeMillis() to spotPrice)
+                } else {
+                    emptyList()
+                },
+            spotPrice = spotPrice,
+            targetPrice = chartTargetPrice,
+            alignedTargetSpotEquivalent = chartAlignedTarget,
+            predictions = rows,
+            horizonFilter = horizonFilter,
+            showCone = true,
+            showOracleBasis = true,
+            oracleBasisOffsetUsd = chartOracleBasis,
+            isBasisStale = chartIsBasisStale,
+        )
 
         PredictionLedgerSection(
             horizonFilter = horizonFilter,

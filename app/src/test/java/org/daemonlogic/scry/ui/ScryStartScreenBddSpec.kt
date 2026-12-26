@@ -67,10 +67,8 @@ class ScryStartScreenBddSpec {
             card.contains("universe_selector_trigger") && card.contains("Search coin"),
         )
         assertTrue(
-            "The selector must keep the AlphaPulse universe switches and filters",
-            card.contains("Only") &&
-                card.contains("ACTIVE UNIVERSE") &&
-                card.contains("UniverseSelectionLabel.visible("),
+            "The selector must keep the universe visibility logic",
+            card.contains("UniverseSelectionLabel.visible("),
         )
         assertTrue(
             "The dropdown rows must be numbered with reference prices",
