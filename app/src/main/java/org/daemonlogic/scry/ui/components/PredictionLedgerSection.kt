@@ -56,6 +56,7 @@ import org.daemonlogic.scry.ui.theme.TextTertiary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.max
 
 /**
@@ -71,6 +72,7 @@ fun PredictionLedgerSection(
     onClearClick: () -> Unit,
     onExportClick: () -> Unit,
     rows: List<PredictionEntity>,
+    clockOffsetMs: Long = 0L,
     /** Per-row aligned basis; defaults to the stored (non-null) entity basis. */
     basisOf: (PredictionEntity) -> Double? = { it.oracleBasisOffsetUsd },
     /** Per-row aligned prediction output (stale/source metadata). */
@@ -143,6 +145,7 @@ fun PredictionLedgerSection(
             currentTime = System.currentTimeMillis()
         }
     }
+    val syncedNow = currentTime + clockOffsetMs
 
     Column(
         modifier =
@@ -212,9 +215,24 @@ fun PredictionLedgerSection(
         // scroll together on one shared state, so no header is clipped at 360dp.
         val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
         val roundFmt = SimpleDateFormat("HH:mm", Locale.US)
+        timeFmt.timeZone = TimeZone.getTimeZone("UTC")
+        roundFmt.timeZone = TimeZone.getTimeZone("UTC")
+
+        fun dayKey(ms: Long): String {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            sdf.timeZone = TimeZone.getTimeZone("UTC")
+            return sdf.format(Date(ms))
+        }
+
+        fun formatTargetTime(ms: Long): String {
+            val includeDate = dayKey(ms) != dayKey(syncedNow)
+            val sdf = SimpleDateFormat(if (includeDate) "MMM dd HH:mm:ss" else "HH:mm:ss", Locale.US)
+            sdf.timeZone = TimeZone.getTimeZone("UTC")
+            return sdf.format(Date(ms))
+        }
         val tableRows =
             visibleList.map { item ->
-                val diff = max(0L, item.targetTimestamp - currentTime)
+                val diff = max(0L, item.targetTimestamp - syncedNow)
                 val m = (diff / 60000).toString().padStart(2, '0')
                 val s = ((diff % 60000) / 1000).toString().padStart(2, '0')
                 LedgerPinnedRow(
@@ -237,7 +255,7 @@ fun PredictionLedgerSection(
                     },
                     scroll = {
                         Text(
-                            text = if (item.targetTimestamp > 0L) timeFmt.format(Date(item.targetTimestamp)) else "--",
+                            text = if (item.targetTimestamp > 0L) formatTargetTime(item.targetTimestamp) else "--",
                             color = TextSecondary,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
@@ -298,7 +316,14 @@ fun PredictionLedgerSection(
                                 val countdown = if (diff == 0L) "Validating..." else "In $m:$s"
                                 // Explicit round window on pending rows (e.g. 20:35–20:40).
                                 val roundStartMs = item.targetTimestamp - item.minutes * 60_000L
-                                val roundWindow = "${roundFmt.format(Date(roundStartMs))}\u2013${roundFmt.format(Date(item.targetTimestamp))}"
+                                val windowFmt =
+                                    if (dayKey(item.targetTimestamp) != dayKey(syncedNow)) {
+                                        SimpleDateFormat("MMM dd HH:mm", Locale.US)
+                                    } else {
+                                        roundFmt
+                                    }
+                                windowFmt.timeZone = TimeZone.getTimeZone("UTC")
+                                val roundWindow = "${windowFmt.format(Date(roundStartMs))}\u2013${windowFmt.format(Date(item.targetTimestamp))}"
                                 Column {
                                     Text(
                                         text = countdown,

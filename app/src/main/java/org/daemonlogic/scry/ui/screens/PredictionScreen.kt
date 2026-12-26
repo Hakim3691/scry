@@ -326,6 +326,7 @@ fun PredictionScreen(
                 symbol = selectedSymbol,
                 horizon = stripRow.horizonId,
                 priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow.basePrice,
+                marketYesAskPrice = stripRow.marketYesAskPrice ?: 0.52,
                 spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
                 oracleBasisOffsetUsd = alignedSpotState.oracleBasisOffsetUsd,
                 isBasisStale = alignedSpotState.isBasisStale,
@@ -425,7 +426,7 @@ fun PredictionScreen(
         SelectedPointReadout(
             prediction = selectedRow,
             aligned = selectedAligned,
-            spotPrice = spotPrice,
+            spotPrice = alignedSpot,
         )
 
         PredictionLedgerSection(
@@ -445,6 +446,7 @@ fun PredictionScreen(
             },
             alignmentOf = { row -> alignedFor(row) },
             emptyMessage = emptyMessage,
+            clockOffsetMs = clockOffsetMs,
             showSettled = predictionUiState.showSettled,
             onToggleSettled = { value -> predictionViewModel?.setShowSettled(value) },
             selectedPredictionId = selectedPredictionId,

@@ -43,6 +43,7 @@ fun DecisionStrip(
     priceToBeat: Double?,
     spotDeltaToTargetUsd: Double?,
     oracleBasisOffsetUsd: Double?,
+    marketYesAskPrice: Double = 0.52,
     isBasisStale: Boolean,
     oracleSourceLabel: String = "NONE",
     pUp: Double = 0.0,
@@ -100,6 +101,7 @@ fun DecisionStrip(
             stakeUsd = stake,
             feeRate = feePct / 100.0,
             askPrice = 0.5,
+            marketYesAskPrice = marketYesAskPrice,
             oracleSource = oracleSourceLabel,
             isBasisStale = isBasisStale,
             oracleBasisOffsetUsd = oracleBasisOffsetUsd,
@@ -119,7 +121,7 @@ fun DecisionStrip(
                 .background(Color(0xFF0D2B1F), RoundedCornerShape(10.dp))
                 .border(1.dp, BrandBorder, RoundedCornerShape(10.dp))
                 .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "Round: ${result.roundWindow}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)

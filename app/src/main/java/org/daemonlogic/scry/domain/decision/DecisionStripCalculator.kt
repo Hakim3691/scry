@@ -55,6 +55,18 @@ object DecisionStripCalculator {
         return sdf.format(Date(ms))
     }
 
+    /**
+     * Payoff math (fee-inclusive round trip, documented for tests):
+     *   - valid odds: 0 < impliedUp < 100 and 0 < impliedDown < 100 (raw percent or probability accepted)
+     *   - vig (overround) = impliedUpProb + impliedDownProb - 1, in percent
+     *   - upEdge = model pUp - impliedUpProb; downEdge = model pDown - impliedDownProb
+     *   - ask = marketYesAskPrice when it is in (0,1), otherwise the supplied askPrice
+     *   - estimatedShares = stakeUsd * (1 - feeRate) / ask
+     *   - potentialPayoutUsd = estimatedShares * (1 - feeRate)
+     *   - potentialProfitUsd = potentialPayoutUsd - stakeUsd
+     *   - breakEvenProb = ask (probability at which the contract breaks even)
+     * Missing/invalid odds, stake <= 0, or an ask outside (0,1) yield N/A for all payoff fields.
+     */
     fun calculate(
         roundStartMs: Long,
         roundEndMs: Long,
@@ -66,6 +78,7 @@ object DecisionStripCalculator {
         stakeUsd: Double = 0.0,
         feeRate: Double = 0.0,
         askPrice: Double = 0.0,
+        marketYesAskPrice: Double = 0.0,
         oracleSource: String = "NONE",
         isBasisStale: Boolean = false,
         oracleBasisOffsetUsd: Double? = null,
@@ -105,14 +118,15 @@ object DecisionStripCalculator {
             }
 
         val hasValidStake = stakeUsd > 0.0
+        val effectiveAsk = if (marketYesAskPrice > 0.0 && marketYesAskPrice < 1.0) marketYesAskPrice else askPrice
         val (estimatedShares, potentialPayoutUsd, potentialProfitUsd, breakEvenProb) =
-            if (!hasValidOdds || !hasValidStake || askPrice <= 0.0 || askPrice >= 1.0) {
+            if (!hasValidOdds || !hasValidStake || effectiveAsk <= 0.0 || effectiveAsk >= 1.0) {
                 Tuple4(null, null, null, null)
             } else {
-                val shares = (stakeUsd * (1.0 - feeRate)) / askPrice
+                val shares = (stakeUsd * (1.0 - feeRate)) / effectiveAsk
                 val payout = shares * (1.0 - feeRate)
                 val profit = payout - stakeUsd
-                Tuple4(shares, payout, profit, askPrice)
+                Tuple4(shares, payout, profit, effectiveAsk)
             }
 
         val basis = oracleBasisOffsetUsd
@@ -170,6 +184,7 @@ object DecisionStripCalculator {
         stakeUsd: Double = 0.0,
         feeRate: Double = 0.0,
         askPrice: Double = 0.0,
+        marketYesAskPrice: Double = 0.0,
         oracleSource: String = "NONE",
         isBasisStale: Boolean = false,
         oracleBasisOffsetUsd: Double? = null,
@@ -188,6 +203,7 @@ object DecisionStripCalculator {
             stakeUsd,
             feeRate,
             askPrice,
+            marketYesAskPrice,
             oracleSource,
             isBasisStale,
             oracleBasisOffsetUsd,
