@@ -4,20 +4,26 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -25,8 +31,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.chart.OverlayGeometry
 import org.daemonlogic.scry.ui.theme.BrandAccent
@@ -169,269 +177,270 @@ fun SpotPredictionOverlayChart(
                     .background(BrandSurface, RoundedCornerShape(8.dp))
                     .border(1.dp, BrandBorder, RoundedCornerShape(8.dp)),
         ) {
-            Canvas(
-                modifier =
-                    Modifier
-                        .matchParentSize()
-                        .pointerInput(filteredPredictions, bounds) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull() ?: continue
-                                    val pos = change.position
-                                    val w = size.width.toFloat()
-                                    val h = size.height.toFloat()
-                                    val scaledBounds = bounds.copy(right = w, bottom = h)
-                                    var bestId: String? = null
-                                    var bestDist = 32f
-                                    filteredPredictions.forEach { row ->
-                                        val overlay =
-                                            OverlayGeometry.mapPrediction(
-                                                predictionId = row.id,
-                                                symbol = row.symbol,
-                                                horizonId = row.horizonId,
-                                                createdAtMs = row.issuedTimestamp,
-                                                expiryMs = row.targetTimestamp,
-                                                predictedPrice = row.predictedPrice,
-                                                pUp = row.pUp,
-                                                pDown = row.pDown,
-                                                netEdge = row.netEdge,
-                                                gateReason = row.gateReason,
-                                                settled = row.settled,
-                                                inCone = row.inCone,
-                                                targetPrice = row.basePrice,
-                                                bounds = scaledBounds,
-                                            )
-                                        val dist =
-                                            kotlin.math.hypot(
-                                                overlay.endX - pos.x,
-                                                overlay.predictedY - pos.y,
-                                            )
-                                        if (dist < bestDist) {
-                                            bestDist = dist
-                                            bestId = row.id
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+                    Canvas(
+                        modifier =
+                            Modifier
+                                .matchParentSize()
+                                .clipToBounds()
+                                .pointerInput(filteredPredictions, bounds) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull() ?: continue
+                                            val pos = change.position
+                                            val w = size.width.toFloat()
+                                            val h = size.height.toFloat()
+                                            val scaledBounds = bounds.copy(right = w, bottom = h)
+                                            var bestId: String? = null
+                                            var bestDist = 32f
+                                            filteredPredictions.forEach { row ->
+                                                val overlay =
+                                                    OverlayGeometry.mapPrediction(
+                                                        predictionId = row.id,
+                                                        symbol = row.symbol,
+                                                        horizonId = row.horizonId,
+                                                        createdAtMs = row.issuedTimestamp,
+                                                        expiryMs = row.targetTimestamp,
+                                                        predictedPrice = row.predictedPrice,
+                                                        pUp = row.pUp,
+                                                        pDown = row.pDown,
+                                                        netEdge = row.netEdge,
+                                                        gateReason = row.gateReason,
+                                                        settled = row.settled,
+                                                        inCone = row.inCone,
+                                                        targetPrice = row.basePrice,
+                                                        bounds = scaledBounds,
+                                                    )
+                                                val dist =
+                                                    kotlin.math.hypot(
+                                                        overlay.endX - pos.x,
+                                                        overlay.predictedY - pos.y,
+                                                    )
+                                                if (dist < bestDist) {
+                                                    bestDist = dist
+                                                    bestId = row.id
+                                                }
+                                            }
+                                            onPredictionHovered(bestId)
                                         }
                                     }
-                                    onPredictionHovered(bestId)
-                                }
-                            }
-                        }.pointerInput(filteredPredictions, bounds) {
-                            detectTapGestures(onTap = { offset ->
-                                val w = size.width.toFloat()
-                                val h = size.height.toFloat()
-                                val scaledBounds = bounds.copy(right = w, bottom = h)
-                                var bestId: String? = null
-                                var bestDist = 28f
-                                filteredPredictions.forEach { row ->
-                                    val overlay =
-                                        OverlayGeometry.mapPrediction(
-                                            predictionId = row.id,
-                                            symbol = row.symbol,
-                                            horizonId = row.horizonId,
-                                            createdAtMs = row.issuedTimestamp,
-                                            expiryMs = row.targetTimestamp,
-                                            predictedPrice = row.predictedPrice,
-                                            pUp = row.pUp,
-                                            pDown = row.pDown,
-                                            netEdge = row.netEdge,
-                                            gateReason = row.gateReason,
-                                            settled = row.settled,
-                                            inCone = row.inCone,
-                                            targetPrice = row.basePrice,
-                                            bounds = scaledBounds,
-                                        )
-                                    val dist =
-                                        kotlin.math.hypot(
-                                            overlay.endX - offset.x,
-                                            overlay.predictedY - offset.y,
-                                        )
-                                    if (dist < bestDist) {
-                                        bestDist = dist
-                                        bestId = row.id
+                                }.clipToBounds()
+                                .pointerInput(filteredPredictions, bounds) {
+                                    detectTapGestures(onTap = { offset ->
+                                        val w = size.width.toFloat()
+                                        val h = size.height.toFloat()
+                                        val scaledBounds = bounds.copy(right = w, bottom = h)
+                                        var bestId: String? = null
+                                        var bestDist = 28f
+                                        filteredPredictions.forEach { row ->
+                                            val overlay =
+                                                OverlayGeometry.mapPrediction(
+                                                    predictionId = row.id,
+                                                    symbol = row.symbol,
+                                                    horizonId = row.horizonId,
+                                                    createdAtMs = row.issuedTimestamp,
+                                                    expiryMs = row.targetTimestamp,
+                                                    predictedPrice = row.predictedPrice,
+                                                    pUp = row.pUp,
+                                                    pDown = row.pDown,
+                                                    netEdge = row.netEdge,
+                                                    gateReason = row.gateReason,
+                                                    settled = row.settled,
+                                                    inCone = row.inCone,
+                                                    targetPrice = row.basePrice,
+                                                    bounds = scaledBounds,
+                                                )
+                                            val dist =
+                                                kotlin.math.hypot(
+                                                    overlay.endX - offset.x,
+                                                    overlay.predictedY - offset.y,
+                                                )
+                                            if (dist < bestDist) {
+                                                bestDist = dist
+                                                bestId = row.id
+                                            }
+                                        }
+                                        onPredictionSelected(bestId)
+                                    })
+                                },
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        // Scale bounds to actual canvas size.
+                        val scaledBounds = bounds.copy(right = w, bottom = h)
+
+                        // Minimal gridlines (horizontal only, 4 lines).
+                        val gridColor = Color(0x22FFFFFF)
+                        for (i in 1..3) {
+                            val y = h * i / 4f
+                            drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+                        }
+
+                        // Spot line.
+                        if (spotSeries.isNotEmpty()) {
+                            val path = Path()
+                            var first = true
+                            spotSeries.forEach { (t, p) ->
+                                if (p > 0.0) {
+                                    val x = OverlayGeometry.timeToX(t, scaledBounds)
+                                    val y = OverlayGeometry.priceToY(p, scaledBounds)
+                                    if (first) {
+                                        path.moveTo(x, y)
+                                        first = false
+                                    } else {
+                                        path.lineTo(x, y)
                                     }
                                 }
-                                onPredictionSelected(bestId)
-                            })
-                        },
-            ) {
-                val w = size.width
-                val h = size.height
-                // Scale bounds to actual canvas size.
-                val scaledBounds = bounds.copy(right = w, bottom = h)
+                            }
+                            drawPath(path, BrandAccent, style = Stroke(width = 2f))
+                        }
 
-                // Minimal gridlines (horizontal only, 4 lines).
-                val gridColor = Color(0x22FFFFFF)
-                for (i in 1..3) {
-                    val y = h * i / 4f
-                    drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
-                }
-
-                // Spot line.
-                if (spotSeries.isNotEmpty()) {
-                    val path = Path()
-                    var first = true
-                    spotSeries.forEach { (t, p) ->
-                        if (p > 0.0) {
-                            val x = OverlayGeometry.timeToX(t, scaledBounds)
-                            val y = OverlayGeometry.priceToY(p, scaledBounds)
-                            if (first) {
-                                path.moveTo(x, y)
-                                first = false
-                            } else {
-                                path.lineTo(x, y)
+                        // Oracle basis reference line (dashed) only when available & not stale.
+                        if (showOracleBasis && oracleBasisOffsetUsd != null && !isBasisStale) {
+                            val oraclePrice = spotPrice - oracleBasisOffsetUsd
+                            if (oraclePrice > 0.0) {
+                                val y = OverlayGeometry.priceToY(oraclePrice, scaledBounds)
+                                // dashed
+                                var x = 0f
+                                while (x < w) {
+                                    drawLine(
+                                        color = BrandNeural.copy(alpha = 0.6f),
+                                        start = Offset(x, y),
+                                        end = Offset((x + 8f).coerceAtMost(w), y),
+                                        strokeWidth = 1.5f,
+                                    )
+                                    x += 16f
+                                }
                             }
                         }
-                    }
-                    drawPath(path, BrandAccent, style = Stroke(width = 2f))
-                }
 
-                // Oracle basis reference line (dashed) only when available & not stale.
-                if (showOracleBasis && oracleBasisOffsetUsd != null && !isBasisStale) {
-                    val oraclePrice = spotPrice - oracleBasisOffsetUsd
-                    if (oraclePrice > 0.0) {
-                        val y = OverlayGeometry.priceToY(oraclePrice, scaledBounds)
-                        // dashed
-                        var x = 0f
-                        while (x < w) {
+                        // Target / price-to-beat horizontal dotted line.
+                        val targetLinePrice = alignedTargetSpotEquivalent ?: targetPrice
+                        if (targetLinePrice != null && targetLinePrice > 0.0) {
+                            val y = OverlayGeometry.priceToY(targetLinePrice, scaledBounds)
+                            var x = 0f
+                            while (x < w) {
+                                drawLine(
+                                    color = BrandAmber,
+                                    start = Offset(x, y),
+                                    end = Offset((x + 4f).coerceAtMost(w), y),
+                                    strokeWidth = 1.5f,
+                                )
+                                x += 10f
+                            }
+                        }
+
+                        // Cone band for active (non-settled) predictions when enabled.
+                        if (showCone) {
+                            filteredPredictions.filter { !it.settled }.forEach { row ->
+                                val overlay =
+                                    OverlayGeometry.mapPrediction(
+                                        predictionId = row.id,
+                                        symbol = row.symbol,
+                                        horizonId = row.horizonId,
+                                        createdAtMs = row.issuedTimestamp,
+                                        expiryMs = row.targetTimestamp,
+                                        predictedPrice = row.predictedPrice,
+                                        pUp = row.pUp,
+                                        pDown = row.pDown,
+                                        netEdge = row.netEdge,
+                                        gateReason = row.gateReason,
+                                        settled = row.settled,
+                                        inCone = row.inCone,
+                                        targetPrice = row.basePrice,
+                                        bounds = scaledBounds,
+                                    )
+                                // translucent band around predicted price
+                                val halfBand = (row.upperBound - row.lowerBound) / 2.0
+                                if (halfBand > 0.0) {
+                                    val yTop = OverlayGeometry.priceToY(row.predictedPrice + halfBand, scaledBounds)
+                                    val yBot = OverlayGeometry.priceToY(row.predictedPrice - halfBand, scaledBounds)
+                                    drawRect(
+                                        color = BrandAccent.copy(alpha = 0.08f),
+                                        topLeft = Offset(overlay.startX, yTop),
+                                        size =
+                                            androidx.compose.ui.geometry
+                                                .Size(overlay.endX - overlay.startX, yBot - yTop),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Prediction expiry markers + duration spans.
+                        filteredPredictions.forEach { row ->
+                            val overlay =
+                                OverlayGeometry.mapPrediction(
+                                    predictionId = row.id,
+                                    symbol = row.symbol,
+                                    horizonId = row.horizonId,
+                                    createdAtMs = row.issuedTimestamp,
+                                    expiryMs = row.targetTimestamp,
+                                    predictedPrice = row.predictedPrice,
+                                    pUp = row.pUp,
+                                    pDown = row.pDown,
+                                    netEdge = row.netEdge,
+                                    gateReason = row.gateReason,
+                                    settled = row.settled,
+                                    inCone = row.inCone,
+                                    targetPrice = row.basePrice,
+                                    bounds = scaledBounds,
+                                )
+                            // duration span (vertical dashed-ish line at expiry)
+                            val expiryColor = if (row.settled) TextTertiary else BrandAmber
                             drawLine(
-                                color = BrandNeural.copy(alpha = 0.6f),
-                                start = Offset(x, y),
-                                end = Offset((x + 8f).coerceAtMost(w), y),
-                                strokeWidth = 1.5f,
+                                color = expiryColor.copy(alpha = 0.6f),
+                                start = Offset(overlay.endX, 0f),
+                                end = Offset(overlay.endX, h),
+                                strokeWidth = 1f,
                             )
-                            x += 16f
+                            // predicted price pin
+                            val pinColor =
+                                if (row.settled) {
+                                    if (row.inCone == true) BrandBullish else BrandBearish
+                                } else {
+                                    BrandAccent
+                                }
+                            drawCircle(color = pinColor, radius = 4f, center = Offset(overlay.endX, overlay.predictedY))
+                            // direction callout text handled in Compose overlay below
                         }
-                    }
-                }
+                    } // Canvas lambda
+                } // inner Box
 
-                // Target / price-to-beat horizontal dotted line.
-                val targetLinePrice = alignedTargetSpotEquivalent ?: targetPrice
-                if (targetLinePrice != null && targetLinePrice > 0.0) {
-                    val y = OverlayGeometry.priceToY(targetLinePrice, scaledBounds)
-                    var x = 0f
-                    while (x < w) {
-                        drawLine(
-                            color = BrandAmber,
-                            start = Offset(x, y),
-                            end = Offset((x + 4f).coerceAtMost(w), y),
-                            strokeWidth = 1.5f,
-                        )
-                        x += 10f
-                    }
-                }
-
-                // Cone band for active (non-settled) predictions when enabled.
-                if (showCone) {
-                    filteredPredictions.filter { !it.settled }.forEach { row ->
-                        val overlay =
-                            OverlayGeometry.mapPrediction(
-                                predictionId = row.id,
-                                symbol = row.symbol,
-                                horizonId = row.horizonId,
-                                createdAtMs = row.issuedTimestamp,
-                                expiryMs = row.targetTimestamp,
-                                predictedPrice = row.predictedPrice,
-                                pUp = row.pUp,
-                                pDown = row.pDown,
-                                netEdge = row.netEdge,
-                                gateReason = row.gateReason,
-                                settled = row.settled,
-                                inCone = row.inCone,
-                                targetPrice = row.basePrice,
-                                bounds = scaledBounds,
-                            )
-                        // translucent band around predicted price
-                        val halfBand = (row.upperBound - row.lowerBound) / 2.0
-                        if (halfBand > 0.0) {
-                            val yTop = OverlayGeometry.priceToY(row.predictedPrice + halfBand, scaledBounds)
-                            val yBot = OverlayGeometry.priceToY(row.predictedPrice - halfBand, scaledBounds)
-                            drawRect(
-                                color = BrandAccent.copy(alpha = 0.08f),
-                                topLeft = Offset(overlay.startX, yTop),
-                                size =
-                                    androidx.compose.ui.geometry
-                                        .Size(overlay.endX - overlay.startX, yBot - yTop),
-                            )
-                        }
-                    }
-                }
-
-                // Prediction expiry markers + duration spans.
-                filteredPredictions.forEach { row ->
-                    val overlay =
-                        OverlayGeometry.mapPrediction(
-                            predictionId = row.id,
-                            symbol = row.symbol,
-                            horizonId = row.horizonId,
-                            createdAtMs = row.issuedTimestamp,
-                            expiryMs = row.targetTimestamp,
-                            predictedPrice = row.predictedPrice,
-                            pUp = row.pUp,
-                            pDown = row.pDown,
-                            netEdge = row.netEdge,
-                            gateReason = row.gateReason,
-                            settled = row.settled,
-                            inCone = row.inCone,
-                            targetPrice = row.basePrice,
-                            bounds = scaledBounds,
-                        )
-                    // duration span (vertical dashed-ish line at expiry)
-                    val expiryColor = if (row.settled) TextTertiary else BrandAmber
-                    drawLine(
-                        color = expiryColor.copy(alpha = 0.6f),
-                        start = Offset(overlay.endX, 0f),
-                        end = Offset(overlay.endX, h),
-                        strokeWidth = 1f,
+                // Reserved right-axis pills (never overlap plot).
+                Column(
+                    modifier = Modifier.width(96.dp).padding(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    PillBadge(
+                        label = "Spot/Final",
+                        value = if (spotPrice > 0.0) Formatters.formatPriceDynamic(spotPrice) else "N/A",
+                        color = BrandAccent,
                     )
-                    // predicted price pin
-                    val pinColor =
-                        if (row.settled) {
-                            if (row.inCone == true) BrandBullish else BrandBearish
-                        } else {
-                            BrandAccent
-                        }
-                    drawCircle(color = pinColor, radius = 4f, center = Offset(overlay.endX, overlay.predictedY))
-                    // direction callout text handled in Compose overlay below
+                    Spacer(modifier = Modifier.height(4.dp))
+                    PillBadge(
+                        label = if (alignedTargetSpotEquivalent != null) "Target (Spot-Eq.)" else "Target (Raw)",
+                        value =
+                            (alignedTargetSpotEquivalent ?: targetPrice)?.let { Formatters.formatPriceDynamic(it) } ?: "N/A",
+                        color = BrandAmber,
+                    )
                 }
-            }
+            } // Row
+        } // Box outer
 
-            // Right-edge pill badges (Spot/Final and Target).
-            Column(
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 4.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                PillBadge(
-                    label = "Spot/Final",
-                    value = if (spotPrice > 0.0) String.format(java.util.Locale.US, "%.2f", spotPrice) else "N/A",
-                    color = BrandAccent,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                PillBadge(
-                    label = if (alignedTargetSpotEquivalent != null) "Target (Spot-Eq.)" else "Target (Raw)",
-                    value =
-                        (alignedTargetSpotEquivalent ?: targetPrice)?.let {
-                            String.format(java.util.Locale.US, "%.2f", it)
-                        } ?: "N/A",
-                    color = BrandAmber,
-                )
-            }
+        // Off-screen expiry indicators (clamped +expiry).
+        // Drawn as small text via Compose overlay list.
 
-            // Off-screen expiry indicators (clamped +expiry).
-            // Drawn as small text via Compose overlay list.
-        }
-
-        // Directional callout chips row (compact) for visible predictions.
-        if (filteredPredictions.isNotEmpty()) {
-            Row(
+        // Directional callout chips (compact), hidden when ALL is active (tap-to-inspect).
+        if (horizonFilter != "ALL" && filteredPredictions.isNotEmpty()) {
+            LazyRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement =
-                    androidx.compose.foundation.layout.Arrangement
-                        .spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                filteredPredictions.take(6).forEach { row ->
+                items(filteredPredictions.take(6).size) { index ->
+                    val row = filteredPredictions.take(6)[index]
                     val emphasized = row.gateReason.equals("TRADE", ignoreCase = true)
                     val muted = row.gateReason.equals("WIDE CONE", ignoreCase = true) || row.gateReason.equals("NO TRADE", ignoreCase = true)
                     val settlementLabel = if (row.settled) "Settled" else "Pending Settlement"
@@ -456,6 +465,8 @@ fun SpotPredictionOverlayChart(
                             fontSize = 8.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

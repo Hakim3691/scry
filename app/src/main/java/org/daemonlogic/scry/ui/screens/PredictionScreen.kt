@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -260,6 +261,12 @@ fun PredictionScreen(
     ) {
         ChronosDownloadBanner(uiState = uiState, onRetry = { vm?.retryChronosDownload() })
 
+        Text(
+            text = "Dropdown",
+            color = TextTertiary,
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.bodySmall,
+        )
         CoinDropdown(
             coins = uiState?.allActiveCoins.orEmpty(),
             selectedSymbol = selectedSymbol,
@@ -334,29 +341,31 @@ fun PredictionScreen(
             )
         }
 
-        SpotPredictionOverlayChart(
-            spotSeries =
-                if (spotSeries.isNotEmpty()) {
-                    spotSeries + if (spotPrice > 0.0) listOf(System.currentTimeMillis() to spotPrice) else emptyList()
-                } else if (spotPrice > 0.0) {
-                    listOf(System.currentTimeMillis() to spotPrice)
-                } else {
-                    emptyList()
-                },
-            spotPrice = spotPrice,
-            targetPrice = chartTargetPrice,
-            alignedTargetSpotEquivalent = chartAlignedTarget,
-            predictions = rows,
-            horizonFilter = horizonFilter,
-            showCone = showCone,
-            showOracleBasis = showOracleBasis,
-            oracleBasisOffsetUsd = chartOracleBasis,
-            isBasisStale = chartIsBasisStale,
-            selectedPredictionId = selectedPredictionId,
-            onPredictionSelected = { selectedPredictionId = it },
-            hoveredPredictionId = hoveredPredictionId,
-            onPredictionHovered = { hoveredPredictionId = it },
-        )
+        key(selectedSymbol) {
+            SpotPredictionOverlayChart(
+                spotSeries =
+                    if (spotSeries.isNotEmpty()) {
+                        spotSeries + if (spotPrice > 0.0) listOf(System.currentTimeMillis() to spotPrice) else emptyList()
+                    } else if (spotPrice > 0.0) {
+                        listOf(System.currentTimeMillis() to spotPrice)
+                    } else {
+                        emptyList()
+                    },
+                spotPrice = spotPrice,
+                targetPrice = chartTargetPrice,
+                alignedTargetSpotEquivalent = chartAlignedTarget,
+                predictions = rows,
+                horizonFilter = horizonFilter,
+                showCone = showCone,
+                showOracleBasis = showOracleBasis,
+                oracleBasisOffsetUsd = chartOracleBasis,
+                isBasisStale = chartIsBasisStale,
+                selectedPredictionId = selectedPredictionId,
+                onPredictionSelected = { selectedPredictionId = it },
+                hoveredPredictionId = hoveredPredictionId,
+                onPredictionHovered = { hoveredPredictionId = it },
+            )
+        } // key(selectedSymbol)
 
         val readoutId = hoveredPredictionId ?: selectedPredictionId
         val selectedRow =

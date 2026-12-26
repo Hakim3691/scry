@@ -27,6 +27,18 @@ object Formatters {
      */
     fun formatPrice(value: Double): String = formatPrice5Dec(value)
 
+    /** Dynamic price precision based on magnitude (high-price majors vs low-price alts). */
+    fun formatPriceDynamic(value: Double): String {
+        if (value.isNaN() || value <= 0.0) return "0.00"
+        val decimals =
+            when {
+                value >= 1000.0 -> 2
+                value >= 1.0 -> 4
+                else -> 6
+            }
+        return String.format(Locale.US, "%,.${decimals}f", value)
+    }
+
     /**
      * Formats large currency notional values (e.g. OFI, Volume).
      */
