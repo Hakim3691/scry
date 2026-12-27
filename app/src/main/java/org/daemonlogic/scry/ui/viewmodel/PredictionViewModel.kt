@@ -2,11 +2,15 @@ package org.daemonlogic.scry.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.daemonlogic.scry.data.db.PredictionEntity
+import org.daemonlogic.scry.data.network.PredictFunClient
+import org.daemonlogic.scry.di.ServiceLocator
 
 /** User-entered Decision Strip inputs keyed by `symbol + horizon`. */
 data class DecisionStripState(
@@ -38,13 +42,143 @@ data class PredictionUiState(
     val netEdge: Double = 0.0,
     val gateReason: String = "",
     val decisionStripStates: Map<String, DecisionStripState> = emptyMap(),
+    /** Predict.fun Up probability for the bound round, when a quote has arrived. */
+    val marketImpliedUpProb: Double? = null,
+    val marketImpliedDownProb: Double? = null,
+    val predictionMarketId: String = "",
+    val predictionMarketConnected: Boolean = false,
+    val predictionMarketStatus: String? = null,
 )
 
-class PredictionViewModel() : ViewModel() {
+class PredictionViewModel(
+    private val predictFun: PredictFunClient? = null,
+) : ViewModel() {
     constructor(application: android.app.Application) : this()
 
     private val _uiState = MutableStateFlow(PredictionUiState())
     val uiState: StateFlow<PredictionUiState> = _uiState.asStateFlow()
+
+    private var predictionMarketJob: Job? = null
+    private var resolveMarketJob: Job? = null
+
+    private val predictFunClient: PredictFunClient
+        get() = predictFun ?: ServiceLocator.predictFun
+
+    /**
+     * Resolve the Predict.fun market of [symbol]'s round that ends at [roundEndMs], then
+     * bind its quote. The market id comes from the series rounds endpoint, never from a
+     * built-up key. Shows a status line when the series has no such round.
+     */
+    fun bindPredictionRound(
+        symbol: String,
+        horizon: String,
+        roundEndMs: Long,
+        chronosSpotUpProb: Double,
+    ) {
+        val client = predictFunClient
+        resolveMarketJob?.cancel()
+        if (!client.isConfigured) {
+            bindPredictionMarket(marketId = "", chronosSpotUpProb = chronosSpotUpProb)
+            _uiState.value = _uiState.value.copy(predictionMarketStatus = "Predict.fun key not set")
+            return
+        }
+        resolveMarketJob =
+            viewModelScope.launch {
+                val marketId =
+                    runCatching { client.resolveMarketId(symbol, horizon, roundEndMs) }
+                        .onFailure { error ->
+                            _uiState.value =
+                                _uiState.value.copy(
+                                    predictionMarketStatus = "Predict.fun: ${error.message ?: "lookup failed"}",
+                                )
+                        }.getOrNull()
+                if (marketId == null) {
+                    clearPredictionMarket()
+                    if (client.isConfigured) {
+                        _uiState.value = _uiState.value.copy(predictionMarketStatus = "Predict.fun round not found")
+                    }
+                } else {
+                    bindPredictionMarket(marketId, chronosSpotUpProb)
+                }
+            }
+    }
+
+    /**
+     * Bind the Predict.fun quote of [marketId] so the screen can compare the market
+     * Up probability with Chronos-3's Spot Up probability. A market switch reconnects;
+     * a repeat call for the same market does nothing.
+     */
+    fun bindPredictionMarket(
+        marketId: String,
+        chronosSpotUpProb: Double,
+    ) {
+        if (marketId.isBlank()) {
+            clearPredictionMarket()
+            return
+        }
+        if (_uiState.value.predictionMarketId == marketId && predictionMarketJob?.isActive == true) return
+
+        val client = predictFunClient
+        predictionMarketJob?.cancel()
+        predictionMarketJob = null
+        _uiState.value =
+            _uiState.value.copy(
+                predictionMarketId = marketId,
+                marketImpliedUpProb = null,
+                marketImpliedDownProb = null,
+                predictionMarketConnected = false,
+            )
+
+        if (!client.isConfigured) {
+            _uiState.value = _uiState.value.copy(predictionMarketStatus = "Predict.fun key not set")
+            return
+        }
+
+        client.connect(marketId, chronosSpotUpProb)
+        predictionMarketJob =
+            viewModelScope.launch {
+                _uiState.value = _uiState.value.copy(predictionMarketStatus = "Connecting to Predict.fun")
+                client.snapshot.collect { snapshot ->
+                    _uiState.value =
+                        if (snapshot == null) {
+                            _uiState.value.copy(
+                                marketImpliedUpProb = null,
+                                marketImpliedDownProb = null,
+                                predictionMarketConnected = false,
+                            )
+                        } else {
+                            _uiState.value.copy(
+                                marketImpliedUpProb = snapshot.marketImpliedUpProb,
+                                marketImpliedDownProb = 1.0 - snapshot.marketImpliedUpProb,
+                                predictionMarketConnected = true,
+                                predictionMarketStatus = snapshot.status ?: "Live",
+                            )
+                        }
+                }
+            }
+    }
+
+    /** Drop the market quote, for example when the round changes or the screen closes. */
+    fun clearPredictionMarket() {
+        resolveMarketJob?.cancel()
+        resolveMarketJob = null
+        predictionMarketJob?.cancel()
+        predictionMarketJob = null
+        predictFunClient.disconnect()
+        _uiState.value =
+            _uiState.value.copy(
+                predictionMarketId = "",
+                marketImpliedUpProb = null,
+                marketImpliedDownProb = null,
+                predictionMarketConnected = false,
+                predictionMarketStatus = null,
+            )
+    }
+
+    override fun onCleared() {
+        predictFunClient.disconnect()
+        super.onCleared()
+    }
 
     fun selectCoin(symbol: String) {
         // Reset Decision Strip state on coin switch to prevent cross-coin leakage.
@@ -54,6 +188,11 @@ class PredictionViewModel() : ViewModel() {
                 selectedSymbol = symbol,
                 isLoading = true,
                 decisionStripStates = emptyMap(),
+                // The market quote belongs to the old coin's round.
+                predictionMarketId = "",
+                marketImpliedUpProb = null,
+                marketImpliedDownProb = null,
+                predictionMarketConnected = false,
             )
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = false)

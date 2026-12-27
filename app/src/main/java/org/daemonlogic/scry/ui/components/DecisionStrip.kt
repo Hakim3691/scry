@@ -21,6 +21,7 @@ import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandBullish
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
+import org.daemonlogic.scry.ui.theme.TextTertiary
 import java.util.Locale
 
 /** Read-only Binance-inspired Up/Down decision strip. */
@@ -34,6 +35,7 @@ fun DecisionStrip(
     marketYesAskPrice: Double = 0.52,
     isBasisStale: Boolean,
     oracleSourceLabel: String = "NONE",
+    marketImpliedUpProb: Double? = null,
     pUp: Double = 0.0,
     pDown: Double = 0.0,
     gateReason: String = "",
@@ -101,6 +103,39 @@ fun DecisionStrip(
                 color = downColor,
                 highlighted = !favoredUp,
                 modifier = Modifier.weight(1f),
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Market Up: ${marketImpliedUpProb?.let { String.format(Locale.US, "%.1f", it * 100.0) + "%" } ?: "--"}",
+                color = if (marketImpliedUpProb != null) org.daemonlogic.scry.ui.theme.BrandNeural else TextTertiary,
+                fontSize = 9.sp,
+                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                text = "Chronos-3 Up: ${String.format(Locale.US, "%.1f", pUp * 100.0)}%",
+                color = TextSecondary,
+                fontSize = 9.sp,
+                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                maxLines = 1,
+                softWrap = false,
+            )
+            val edgePoints = marketImpliedUpProb?.let { (it - pUp) * 100.0 }
+            Text(
+                text = "Edge: ${edgePoints?.let { String.format(Locale.US, "%+.1f", it) + "pp" } ?: "--"}",
+                color =
+                    when {
+                        edgePoints == null -> TextTertiary
+                        edgePoints >= 0.0 -> BrandBullish
+                        else -> BrandBearish
+                    },
+                fontSize = 9.sp,
+                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                maxLines = 1,
+                softWrap = false,
             )
         }
 

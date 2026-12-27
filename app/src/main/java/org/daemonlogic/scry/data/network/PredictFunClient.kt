@@ -22,6 +22,7 @@ import org.daemonlogic.scry.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
@@ -57,9 +58,17 @@ class PredictFunClient(
     companion object {
         const val REST_BASE = "https://api.predict.fun"
         const val WS_BASE = "wss://ws.predict.fun/ws"
+
         private const val TAG = "PredictFunClient"
+        private const val SERIES_CACHE_MS = 600_000L
         private const val HEARTBEAT_MS = 15_000L
         private const val THROTTLE_MS = 250L
+
+        /** A round must close within this window of Scry's round end to be a match. */
+        private const val ROUND_MATCH_TOLERANCE_MS = 90_000L
+
+        private val END_TIME_KEYS =
+            listOf("endsAt", "endsAtMs", "endTime", "endTimeMs", "closeTime", "expiresAt")
     }
 
     val isConfigured: Boolean get() = apiKey.isNotBlank()
@@ -93,6 +102,83 @@ class PredictFunClient(
     suspend fun fetchQuote(id: String): JSONObject = JSONObject(rest("/v1/markets/$id/quote"))
 
     /**
+     * Market id of the series round for [symbol] that closes at [roundEndMs], read
+     * from the series list and `GET /v1/series/{slug}/rounds`. Returns null when no
+     * round closes at that time, so the caller never subscribes to an invented id.
+     */
+    suspend fun resolveMarketId(
+        symbol: String,
+        horizon: String,
+        roundEndMs: Long,
+    ): String? {
+        if (!isConfigured || symbol.isBlank() || roundEndMs <= 0L) return null
+        for (series in seriesFor(symbol, horizon)) {
+            val payload = runCatching { rest("/v1/series/${series.slug}/rounds") }.getOrNull() ?: continue
+            resolveMarketIdFromRounds(payload, symbol, roundEndMs)?.let { return it }
+        }
+        return null
+    }
+
+    /** Predict.fun series of [symbol], with the [horizon] series tried first. */
+    private suspend fun seriesFor(
+        symbol: String,
+        horizon: String,
+    ): List<SeriesEntry> {
+        val now = System.currentTimeMillis()
+        if (seriesCache.isEmpty() || now - seriesCacheAtMs > SERIES_CACHE_MS) {
+            val payload = runCatching { rest("/v1/series") }.getOrNull()
+            if (payload != null) {
+                seriesCache = parseSeries(payload)
+                seriesCacheAtMs = now
+            }
+        }
+        val wanted = baseSymbol(symbol)
+        return seriesCache
+            .filter { baseSymbol(it.symbol) == wanted }
+            .sortedWith(
+                compareBy(
+                    { if (it.slug.endsWith("-updown-$horizon")) 0 else 1 },
+                    { it.horizonSeconds },
+                ),
+            )
+    }
+
+    private fun parseSeries(payload: String): List<SeriesEntry> {
+        val array = dataArray(payload) ?: return emptyList()
+        val entries = mutableListOf<SeriesEntry>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val slug = obj.optString("slug").takeIf { it.isNotBlank() } ?: continue
+            entries +=
+                SeriesEntry(
+                    slug = slug,
+                    symbol = obj.optString("symbol"),
+                    horizonSeconds = obj.optLong("intervalSeconds", 0L),
+                )
+        }
+        return entries
+    }
+
+    /** Matching logic for the rounds payload, split out so it has no network side effects. */
+    internal fun resolveMarketIdFromRounds(
+        payload: String,
+        symbol: String,
+        roundEndMs: Long,
+    ): String? {
+        val wanted = baseSymbol(symbol)
+        val matches =
+            roundCandidates(payload)
+                .filter { candidate ->
+                    val endsAt = candidate.endsAtMs ?: return@filter false
+                    kotlin.math.abs(endsAt - roundEndMs) <= ROUND_MATCH_TOLERANCE_MS
+                }.sortedBy { candidate ->
+                    kotlin.math.abs((candidate.endsAtMs ?: 0L) - roundEndMs)
+                }
+        matches.firstOrNull { it.symbol == wanted && wanted.isNotBlank() }?.let { return it.id }
+        return matches.singleOrNull()?.takeIf { it.symbol.isNullOrBlank() }?.id
+    }
+
+    /**
      * Subscribe to `predictTopOfBook/{marketId}` and compare it with [spotUpProb].
      * Does nothing when no API key is set.
      */
@@ -106,6 +192,8 @@ class PredictFunClient(
         lastSeenTimestampMs = 0L
         lastEmitMs = 0L
         closeSocket()
+        // Drop the previous round's quote so the next collector starts clean.
+        _snapshot.value = null
 
         val url = "$WS_BASE?apiKey=$apiKey"
         val request =
@@ -154,6 +242,64 @@ class PredictFunClient(
                     webSocket?.send("""{"type":"heartbeat"}""")
                 }
             }
+
+        // Seed the first quote from REST so the strip fills before the first frame arrives.
+        scope.launch {
+            val payload = runCatching { fetchQuote(marketId) }.getOrNull() ?: return@launch
+            val data = payload.optJSONObject("data") ?: payload
+            runCatching { publishSnapshot(data) }
+                .onFailure { Log.d(TAG, "Ignoring malformed quote: ${it.message}") }
+        }
+    }
+
+    /**
+     * Publish one top-of-book frame. Frames older than the newest seen frame are dropped
+     * and emissions are throttled, so the UI cannot be flooded.
+     */
+    private fun publishSnapshot(data: JSONObject) {
+        val ts =
+            data
+                .optLong("updateTimestampMs", 0L)
+                .takeIf { it > 0L }
+                ?: data.optLong("timestamp", 0L).takeIf { it > 0L }
+                ?: data.optLong("ts", 0L).takeIf { it > 0L }
+                ?: System.currentTimeMillis()
+
+        if (ts < lastSeenTimestampMs) return
+        lastSeenTimestampMs = ts
+
+        val upProb = upProbOf(data) ?: return
+
+        val now = System.currentTimeMillis()
+        if (now - lastEmitMs < THROTTLE_MS) return
+        lastEmitMs = now
+
+        _snapshot.value =
+            PredictionMarketSnapshot(
+                marketId = data.optString("marketId", marketId),
+                marketImpliedUpProb = upProb.coerceIn(0.0, 1.0),
+                chronosSpotUpProb = chronosSpotUpProb,
+                updateTimestampMs = ts,
+                endsAtMs = data.optLong("endsAt", 0L).takeIf { it > 0L },
+                status = data.optString("status").takeIf { it.isNotBlank() },
+                decimalPrecision = data.optInt("decimalPrecision", -1).takeIf { it >= 0 },
+                feeRateBps = data.optInt("feeRateBps", -1).takeIf { it >= 0 },
+            )
+    }
+
+    /**
+     * Up probability of a frame. Predict.fun sends only a top of book, so the implied
+     * probability is the mid of the Up side's best bid and best ask.
+     */
+    private fun upProbOf(data: JSONObject): Double? {
+        for (key in listOf("marketImpliedUpProb", "impliedProb", "upProb", "probability")) {
+            val direct = data.optDouble(key, Double.NaN)
+            if (!direct.isNaN()) return direct
+        }
+        val bid = data.optJSONObject("bestBid")?.optDouble("price", Double.NaN)
+        val ask = data.optJSONObject("bestAsk")?.optDouble("price", Double.NaN)
+        if (bid == null || ask == null || bid.isNaN() || ask.isNaN()) return null
+        return (bid + ask) / 2.0
     }
 
     fun disconnect() {
@@ -179,7 +325,7 @@ class PredictFunClient(
     ) {
         try {
             val root = JSONObject(text)
-            val type = root.optString("type").lowercase()
+            val type = root.optString("type").lowercase(java.util.Locale.US)
 
             // Echo the server heartbeat so the connection stays open.
             if (type == "ping" || type == "heartbeat") {
@@ -189,45 +335,104 @@ class PredictFunClient(
             if (type == "pong") return
 
             val data = root.optJSONObject("data") ?: root
-            val ts =
-                data
-                    .optLong("updateTimestampMs", 0L)
-                    .takeIf { it > 0L }
-                    ?: data.optLong("timestamp", 0L).takeIf { it > 0L }
-                    ?: data.optLong("ts", 0L).takeIf { it > 0L }
-                    ?: System.currentTimeMillis()
-
-            if (ts < lastSeenTimestampMs) return
-            lastSeenTimestampMs = ts
-
-            val upProb =
-                data
-                    .optDouble("marketImpliedUpProb", Double.NaN)
-                    .takeIf { !it.isNaN() }
-                    ?: data.optDouble("impliedProb", Double.NaN).takeIf { !it.isNaN() }
-                    ?: data.optDouble("upProb", Double.NaN).takeIf { !it.isNaN() }
-                    ?: data.optDouble("probability", Double.NaN).takeIf { !it.isNaN() }
-                    ?: return
-
-            val now = System.currentTimeMillis()
-            if (now - lastEmitMs < THROTTLE_MS) return
-            lastEmitMs = now
-
-            _snapshot.value =
-                PredictionMarketSnapshot(
-                    marketId = data.optString("marketId", marketId),
-                    marketImpliedUpProb = upProb.coerceIn(0.0, 1.0),
-                    chronosSpotUpProb = chronosSpotUpProb,
-                    updateTimestampMs = ts,
-                    endsAtMs = data.optLong("endsAt", 0L).takeIf { it > 0L },
-                    status = data.optString("status").takeIf { it.isNotBlank() },
-                    decimalPrecision = data.optInt("decimalPrecision", -1).takeIf { it >= 0 },
-                    feeRateBps = data.optInt("feeRateBps", -1).takeIf { it >= 0 },
-                )
+            publishSnapshot(data)
         } catch (e: Exception) {
             Log.d(TAG, "Ignoring malformed frame: ${e.message}")
         }
     }
+
+    private data class RoundCandidate(
+        val id: String,
+        val endsAtMs: Long?,
+        val symbol: String?,
+    )
+
+    private data class SeriesEntry(
+        val slug: String,
+        val symbol: String,
+        val horizonSeconds: Long,
+    )
+
+    private var seriesCache: List<SeriesEntry> = emptyList()
+    private var seriesCacheAtMs: Long = 0L
+
+    /** Flattens the rounds payload into market candidates, whatever the wrapper looks like. */
+    private fun roundCandidates(payload: String): List<RoundCandidate> {
+        val array = dataArray(payload) ?: return emptyList()
+        val candidates = mutableListOf<RoundCandidate>()
+        for (i in 0 until array.length()) {
+            val round = array.optJSONObject(i) ?: continue
+            val markets = round.optJSONArray("markets")
+            if (markets == null || markets.length() == 0) {
+                val roundId = marketIdOf(round) ?: continue
+                candidates += RoundCandidate(roundId, endsAtMsOf(round), symbolOf(round))
+                continue
+            }
+            for (j in 0 until markets.length()) {
+                val market = markets.optJSONObject(j) ?: continue
+                val marketId = marketIdOf(market) ?: continue
+                candidates +=
+                    RoundCandidate(
+                        id = marketId,
+                        endsAtMs = endsAtMsOf(market) ?: endsAtMsOf(round),
+                        symbol = symbolOf(market) ?: symbolOf(round),
+                    )
+            }
+        }
+        return candidates
+    }
+
+    private fun dataArray(payload: String): JSONArray? {
+        try {
+            return JSONArray(payload)
+        } catch (_: Exception) {
+            // Not a bare array; check the wrapped shapes below.
+        }
+        val root =
+            try {
+                JSONObject(payload)
+            } catch (_: Exception) {
+                return null
+            }
+        return root.optJSONArray("data") ?: root.optJSONArray("rounds") ?: root.optJSONArray("results")
+    }
+
+    private fun marketIdOf(obj: JSONObject): String? =
+        listOf("marketId", "market_id", "id", "slug", "marketSlug")
+            .map { obj.optString(it) }
+            .firstOrNull { it.isNotBlank() }
+
+    private fun endsAtMsOf(obj: JSONObject): Long? =
+        END_TIME_KEYS.firstNotNullOfOrNull { key ->
+            if (obj.has(key)) timestampMs(obj.opt(key)) else null
+        }
+
+    private fun timestampMs(raw: Any?): Long? =
+        when (raw) {
+            is Number -> raw.toLong().asEpochMillis()
+            is String ->
+                raw.toLongOrNull()?.asEpochMillis()
+                    ?: runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
+            else -> null
+        }
+
+    /** Accepts both seconds and milliseconds since the epoch. */
+    private fun Long.asEpochMillis(): Long = if (this in 1..99_999_999_999L) this * 1000L else this
+
+    private fun symbolOf(obj: JSONObject): String? =
+        rawSymbolOf(obj)
+            ?: obj.optJSONObject("variantData")?.let { rawSymbolOf(it) }
+            ?: obj.optJSONObject("variantDetails")?.let { rawSymbolOf(it) }
+
+    private fun rawSymbolOf(obj: JSONObject): String? =
+        listOf("symbol", "underlying", "asset", "ticker", "baseAsset", "coin", "priceFeedSymbol")
+            .map { obj.optString(it) }
+            .firstOrNull { it.isNotBlank() && !it.startsWith("{") && !it.startsWith("[") }
+            ?.let { baseSymbol(it) }
+            ?.takeIf { it.isNotBlank() }
+
+    /** `BTCUSDT`, `BTC/USDT` and `btc` all compare as `BTC`. */
+    private fun baseSymbol(raw: String): String = raw.uppercase().filter { it.isLetterOrDigit() }.removeSuffix("USDT")
 
     private suspend fun rest(path: String): String =
         withContext(Dispatchers.IO) {

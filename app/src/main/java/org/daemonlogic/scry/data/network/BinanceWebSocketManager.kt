@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.*
 import org.daemonlogic.scry.data.db.AppDatabase
-import org.daemonlogic.scry.data.db.LiquidationHeatmapEntity
 import org.daemonlogic.scry.data.db.OrderBookDeltaEntity
 import org.daemonlogic.scry.data.db.TradeBufferEntity
 import org.daemonlogic.scry.domain.data.AggTradeEvent
@@ -39,23 +38,6 @@ data class LiveStreamTelemetry(
     // MicrostructureGuard is the single place that reads a balance out of them (C-39).
     val empiricalShock: Double,
     val lambdaTurnover: Double,
-    val lastUpdateTimestamp: Long,
-)
-
-/**
- * Local liquidation heat derived from the exchange's own '<symbol>@forceOrder' stream (no-key,
- * spec FR-007 §9). muPath/spreadSkew follow the same convention as the remote heatmap:
- * positive muPath = downside magnet dominates (pull toward lower pain).
- */
-data class LocalLiquidationTelemetry(
-    val symbol: String,
-    val muPath: Double,
-    val spreadSkew: Double,
-    val upperClusterPrice: Double?,
-    val upperClusterNotional: Double,
-    val lowerClusterPrice: Double?,
-    val lowerClusterNotional: Double,
-    val eventCount: Int,
     val lastUpdateTimestamp: Long,
 )
 
@@ -91,27 +73,16 @@ open class BinanceWebSocketManager(
      */
     open val telemetryFlow: StateFlow<LiveStreamTelemetry?> = _telemetryFlow.asStateFlow()
 
-    // Rolling 30-minute window of forced-closure events for the local liquidation heat
-    private data class LiquidationEvent(
-        val price: Double,
-        val notional: Double,
-        val timestamp: Long,
-    )
-
-    private val liquidationBuffer = ArrayList<LiquidationEvent>()
-    private val _liquidationTelemetry = MutableStateFlow<LocalLiquidationTelemetry?>(null)
-    val liquidationTelemetryFlow: StateFlow<LocalLiquidationTelemetry?> = _liquidationTelemetry.asStateFlow()
-    private var liquidationWindowMs: Long = 30 * 60 * 1000L
-
     // Channel for aggTrade events (unbuffered for backpressure)
     private val _aggTradeChannel = Channel<AggTradeEvent>(Channel.UNLIMITED)
     val aggTradeFlow: ReceiveChannel<AggTradeEvent> = _aggTradeChannel
 
-    // Channel for liquidation events
+    // Liquidation and open-interest events are part of the ExchangeDataProvider contract
+    // that BinanceProvider still serves. Binance Spot has no public byte-level feed for
+    // them, so these channels stay open and silent: no Futures stream is subscribed.
     private val _liquidationChannel = Channel<DomainLiquidationEvent>(Channel.UNLIMITED)
     val liquidationFlow: ReceiveChannel<DomainLiquidationEvent> = _liquidationChannel
 
-    // Channel for open interest events
     private val _openInterestChannel = Channel<Double>(Channel.UNLIMITED)
     val openInterestFlow: ReceiveChannel<Double> = _openInterestChannel
 
@@ -210,76 +181,6 @@ open class BinanceWebSocketManager(
                                             )
                                         }
                                     }
-                                }
-                            } else if (stream.contains("@forceOrder") || data.has("forceOrder") || data.optString("e") == "forceOrder") {
-                                // Liquidation event: o.S = side of the FORCED order (SELL = long wiped), o.q/p = qty/price
-                                val order = data.optJSONObject("o") ?: data.optJSONObject("forceOrder")?.optJSONObject("o")
-                                if (order != null) {
-                                    val px =
-                                        order.optDouble("ap", 0.0).takeIf { it > 0.0 }
-                                            ?: order.optDouble("p", 0.0).takeIf { it > 0.0 }
-                                            ?: order.optDouble("avgPrice", 0.0).takeIf { it > 0.0 }
-                                    val qty =
-                                        order.optDouble("q", 0.0).takeIf { it > 0.0 }
-                                            ?: order.optDouble("origQty", 0.0).takeIf { it > 0.0 }
-                                    if (px != null && qty != null && px > 0.0 && qty > 0.0) {
-                                        val nowMs = order.optLong("T", System.currentTimeMillis())
-                                        val side = order.optString("S", "")
-                                        val liquidationSide =
-                                            when (side) {
-                                                "SELL" -> "long" // SELL order = long position liquidated
-                                                "BUY" -> "short" // BUY order = short position liquidated
-                                                else -> "unknown"
-                                            }
-
-                                        // Emit liquidation event to flow
-                                        coroutineScope.launch {
-                                            _liquidationChannel.send(
-                                                DomainLiquidationEvent(
-                                                    price = px,
-                                                    notional = px * qty,
-                                                    side = liquidationSide,
-                                                    timestamp = nowMs,
-                                                    symbol = activeSymbol,
-                                                ),
-                                            )
-                                        }
-
-                                        synchronized(liquidationBuffer) {
-                                            liquidationBuffer.add(LiquidationEvent(px, px * qty, nowMs))
-                                            while (liquidationBuffer.isNotEmpty() && nowMs - liquidationBuffer.first().timestamp > liquidationWindowMs) {
-                                                liquidationBuffer.removeAt(0)
-                                            }
-                                            rebuildLocalLiquidationTelemetryLocked(nowMs)
-                                        }
-                                        // Persist liquidation event
-                                        database?.let { db ->
-                                            coroutineScope.launch {
-                                                db.liquidationHeatmapDao().insertLiquidationHeat(
-                                                    LiquidationHeatmapEntity(
-                                                        id = "LQ_${activeSymbol}_${nowMs}_$px",
-                                                        symbol = activeSymbol,
-                                                        price = px,
-                                                        notional = px * qty,
-                                                        side =
-                                                            if (side == "SELL") {
-                                                                "LONG_WIPED"
-                                                            } else if (side == "BUY") {
-                                                                "SHORT_WIPED"
-                                                            } else {
-                                                                "UNKNOWN"
-                                                            },
-                                                        timestamp = nowMs,
-                                                    ),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } else if (stream.contains("@openInterest") || data.has("oi")) {
-                                val oi = data.optDouble("oi", 0.0)
-                                if (oi > 0.0) {
-                                    coroutineScope.launch { _openInterestChannel.send(oi) }
                                 }
                             } else if (stream.contains("@depth20") || data.has("bids")) {
                                 val bidsArr = data.optJSONArray("bids")
@@ -404,48 +305,6 @@ open class BinanceWebSocketManager(
                         if (!isClosed) scheduleReconnect()
                     }
                 },
-            )
-    }
-
-    /** Caller must hold the lock on liquidationBuffer. */
-    private fun rebuildLocalLiquidationTelemetryLocked(nowMs: Long) {
-        if (liquidationBuffer.isEmpty() || latestSpotPrice <= 0.0) return
-
-        var maxUpperPrice: Double? = null
-        var maxUpperVol = 0.0
-        var maxLowerPrice: Double? = null
-        var maxLowerVol = 0.0
-        for (ev in liquidationBuffer) {
-            if (ev.price > latestSpotPrice) {
-                if (maxUpperPrice == null || ev.notional > maxUpperVol) {
-                    maxUpperPrice = ev.price
-                    maxUpperVol = ev.notional
-                }
-            } else if (ev.price < latestSpotPrice) {
-                if (maxLowerPrice == null || ev.notional > maxLowerVol) {
-                    maxLowerPrice = ev.price
-                    maxLowerVol = ev.notional
-                }
-            }
-        }
-
-        if (maxUpperPrice == null || maxLowerPrice == null) return
-        val distUp = (maxUpperPrice - latestSpotPrice) / latestSpotPrice
-        val distDown = (latestSpotPrice - maxLowerPrice) / latestSpotPrice
-        val muPath = (distDown - distUp) * 0.5
-        val spreadSkew = if (muPath >= 0) 1.15 else 0.85
-
-        _liquidationTelemetry.value =
-            LocalLiquidationTelemetry(
-                symbol = activeSymbol,
-                muPath = muPath,
-                spreadSkew = spreadSkew,
-                upperClusterPrice = maxUpperPrice,
-                upperClusterNotional = maxUpperVol,
-                lowerClusterPrice = maxLowerPrice,
-                lowerClusterNotional = maxLowerVol,
-                eventCount = liquidationBuffer.size,
-                lastUpdateTimestamp = nowMs,
             )
     }
 

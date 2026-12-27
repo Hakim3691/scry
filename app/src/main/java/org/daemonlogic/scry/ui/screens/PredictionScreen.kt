@@ -347,6 +347,25 @@ fun PredictionScreen(
         val stripRow = rows.getOrNull(stripIndex) ?: rows.firstOrNull()
         val nextStripRow = rows.getOrNull(stripIndex + 1)
 
+        // Compare Predict.fun's market Up probability with Chronos-3's Spot Up probability
+        // for the round shown in the Decision Strip. The market id is looked up in the
+        // Predict.fun series rounds, so a changed series layout cannot break the quote.
+        LaunchedEffect(predictionViewModel, stripRow?.id, stripRow?.targetTimestamp, stripRow?.pUp) {
+            if (stripRow == null || selectedSymbol.isBlank()) {
+                predictionViewModel?.clearPredictionMarket()
+            } else {
+                predictionViewModel?.bindPredictionRound(
+                    symbol = stripRow.symbol,
+                    horizon = stripRow.horizonId,
+                    roundEndMs = stripRow.targetTimestamp,
+                    chronosSpotUpProb = stripRow.pUp,
+                )
+            }
+        }
+        DisposableEffect(predictionViewModel) {
+            onDispose { predictionViewModel?.clearPredictionMarket() }
+        }
+
         val heroDelta = alignedSpotState.spotDeltaToTargetUsd
         val heroRoundEndMs = stripRow?.targetTimestamp ?: 0L
         var heroNowMs by remember(heroRoundEndMs, clockOffsetMs) { mutableStateOf(System.currentTimeMillis()) }
@@ -522,6 +541,7 @@ fun PredictionScreen(
                 oracleBasisOffsetUsd = alignedSpotState.oracleBasisOffsetUsd,
                 isBasisStale = alignedSpotState.isBasisStale,
                 oracleSourceLabel = stripAligned?.oracleSource?.name ?: "NONE",
+                marketImpliedUpProb = predictionUiState.marketImpliedUpProb,
                 pUp = stripRow.pUp,
                 pDown = stripRow.pDown,
                 gateReason = stripRow.gateReason,
