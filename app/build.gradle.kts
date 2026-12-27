@@ -45,7 +45,9 @@ val latestTag =
     .firstOrNull()
     .orEmpty()
 val latestTagNumber =
-  Regex("""^v\d+\.\d+\.(\d+)$""").matchEntire(latestTag)?.groupValues?.get(1)?.toIntOrNull()
+  Regex("""^v(\d+)\.(\d+)\.(\d+)$""").matchEntire(latestTag)?.let { m ->
+    m.groupValues[1].toInt() * 1000 + m.groupValues[2].toInt() * 100 + m.groupValues[3].toInt()
+  }
 val commitsSinceTag =
   if (latestTagNumber == null) {
     0
@@ -72,7 +74,7 @@ android {
 
     versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: computedVersionCode
     val buildSha = System.getenv("GIT_SHA") ?: "dev"
-    versionName = "1.0.$versionCode+$buildSha"
+    versionName = System.getenv("VERSION_NAME") ?: (latestTag.ifBlank { "dev" })
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

@@ -26,7 +26,7 @@ import urllib.request
 
 VERSION_CODE_BASE = 20_000_000
 TAG_VERSION_STEP = 10_000
-TAG_RE = re.compile(r"^v\d+\.\d+\.(\d+)$")
+TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 API_RETRIES = 3
 
 
@@ -91,7 +91,7 @@ def tag_version_code(tag):
     m = TAG_RE.match(tag or "")
     if not m:
         return None
-    tag_number = int(m.group(1))
+    tag_number = int(m.group(1)) * 1000 + int(m.group(2)) * 100 + int(m.group(3))
     return VERSION_CODE_BASE + tag_number * TAG_VERSION_STEP
 
 
@@ -110,7 +110,7 @@ def gradle_version_code(latest_tag="", commits_since_tag=0, git_commit_count=0):
             commits = 0
         return VERSION_CODE_BASE + max(0, commits)
 
-    tag_number = int(m.group(1))
+    tag_number = int(m.group(1)) * 1000 + int(m.group(2)) * 100 + int(m.group(3))
     try:
         commits = int(commits_since_tag)
     except (TypeError, ValueError):
