@@ -1402,15 +1402,6 @@ class AlphaPulseRepository(
                 if (heatmapPair != null) {
                     ltfPathData = LiquidityPainPathResult(heatmapPair.first, heatmapPair.second, "API")
                 }
-
-                // Fallback route: local liquidation heat aggregated from the exchange @forceOrder
-                // stream (no-key, spec FR-007 §9) — keeps the tag live when the REST source is cold.
-                if (heatmapPair == null) {
-                    val localLiq = wsManager.liquidationTelemetryFlow.value
-                    if (localLiq != null && localLiq.symbol.equals(symbol, ignoreCase = true)) {
-                        ltfPathData = LiquidityPainPathResult(localLiq.muPath, localLiq.spreadSkew, "WS Liq")
-                    }
-                }
             } catch (_: Exception) {
             }
 
