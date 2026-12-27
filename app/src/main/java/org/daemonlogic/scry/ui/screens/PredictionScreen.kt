@@ -267,6 +267,16 @@ fun PredictionScreen(
             "No forecast rows match the active filter"
         }
 
+    val symbolPredictions = predictions.filter { it.symbol.equals(selectedSymbol, ignoreCase = true) }
+    val settledCount = symbolPredictions.count { it.settled }
+    val hitCount = symbolPredictions.count { it.settled && it.inCone == true }
+    val hitRatePill =
+        if (settledCount == 0) {
+            "0/0 \u00b7 -- Hit"
+        } else {
+            "$hitCount/$settledCount \u00b7 ${String.format(java.util.Locale.US, "%.1f", hitCount.toDouble() / settledCount * 100.0)}% Hit"
+        }
+
     Column(
         modifier =
             Modifier
@@ -280,12 +290,27 @@ fun PredictionScreen(
     ) {
         ChronosDownloadBanner(uiState = uiState, onRetry = { vm?.retryChronosDownload() })
 
-        Text(
-            text = "Asset",
-            color = TextTertiary,
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodySmall,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Scry",
+                color = org.daemonlogic.scry.ui.theme.TextPrimary,
+                fontFamily = org.daemonlogic.scry.ui.theme.SpaceGrotesk,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = hitRatePill,
+                    color = org.daemonlogic.scry.ui.theme.BrandAccent,
+                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
         CoinDropdown(
             coins = uiState?.allActiveCoins.orEmpty(),
             selectedSymbol = selectedSymbol,
