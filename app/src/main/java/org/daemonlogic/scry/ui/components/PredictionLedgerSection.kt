@@ -433,6 +433,29 @@ fun PredictionLedgerSection(
                         )
                     },
                     selected = item.id == effectiveSelectedPredictionId,
+                    expandedContent = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(text = "Target: ${if (item.targetTimestamp > 0L) item.targetTimestamp else "--"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Predicted: ${Formatters.formatPrice5Dec(item.predictedPrice)}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Realized: ${item.realizedPrice?.let { Formatters.formatPrice5Dec(it) } ?: "--"}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Deviation: ${item.errorPct?.let { String.format(Locale.US, "%.2f", it) } ?: "--"}%", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Cone: ${if (item.inCone == true) "In cone" else "Breach"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Up prob: ${String.format(Locale.US, "%.2f", item.pUp)}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(text = "Down prob: ${String.format(Locale.US, "%.2f", item.pDown)}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Yes ask: ${item.marketYesAskPrice?.let { String.format(Locale.US, "%.4f", it) } ?: "--"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Net edge: ${String.format(Locale.US, "%.4f", item.netEdge)}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Oracle basis: ${item.oracleBasisOffsetUsd?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Brier: ${item.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Log loss: ${item.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    },
                     hovered = item.id == effectiveHoveredPredictionId,
                     onClick = { selectPrediction(if (item.id == effectiveSelectedPredictionId) null else item.id) },
                     onHover = { hoverPrediction(item.id) },

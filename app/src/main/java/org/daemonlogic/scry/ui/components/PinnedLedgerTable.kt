@@ -57,6 +57,7 @@ data class LedgerPinnedRow(
     val onClick: (() -> Unit)? = null,
     val onHover: (() -> Unit)? = null,
     val onHoverExit: (() -> Unit)? = null,
+    val expandedContent: (@Composable () -> Unit)? = null,
 )
 
 /** A fixed-width table header label, matching the body text style. */
@@ -189,6 +190,18 @@ fun PinnedLedgerTable(
                     )
                 }
                 HorizontalDivider(color = BrandBorder.copy(alpha = 0.3f))
+                if (row.selected && row.expandedContent != null) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .background(BrandCard.copy(alpha = 0.5f))
+                                .padding(12.dp),
+                    ) {
+                        row.expandedContent()
+                    }
+                    HorizontalDivider(color = BrandBorder.copy(alpha = 0.3f))
+                }
             }
         }
     }

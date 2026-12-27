@@ -13,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.domain.decision.DecisionStripCalculator
@@ -77,15 +76,15 @@ fun DecisionStrip(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0D2B1F), RoundedCornerShape(10.dp))
+                .background(org.daemonlogic.scry.ui.theme.BrandSurface, RoundedCornerShape(10.dp))
                 .border(1.dp, BrandBorder, RoundedCornerShape(10.dp))
                 .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "Round: ${result.roundWindow}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
-            Text(text = "Countdown: ${result.countdown}", color = if (result.isNearExpiry || result.isRoundExpired) Color(0xFFFF5252) else TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
-            Text(text = "Market: ${result.marketPhase}", color = if (result.marketPhase == "LIVE") Color(0xFF4CAF50) else Color(0xFFFF5252), fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+            Text(text = "Round: ${result.roundWindow}", color = TextPrimary, fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
+            Text(text = "Countdown: ${result.countdown}", color = if (result.isNearExpiry || result.isRoundExpired) Color(0xFFFF5252) else TextSecondary, fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
+            Text(text = "Market: ${result.marketPhase}", color = if (result.marketPhase == "LIVE") Color(0xFF4CAF50) else Color(0xFFFF5252), fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -106,12 +105,12 @@ fun DecisionStrip(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "Trade Gate: $tradeGateText", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+            Text(text = "Trade Gate: $tradeGateText", color = TextSecondary, fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
             if (result.isBasisRiskHigh) {
-                Text(text = "BASIS RISK — NO TRADE", color = Color(0xFFFF5252), fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text(text = "BASIS RISK — NO TRADE", color = Color(0xFFFF5252), fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
             }
             if (result.isProxyBasis) {
-                Text(text = "Basis: proxy", color = Color(0xFFFF5252), fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+                Text(text = "Basis: proxy", color = Color(0xFFFF5252), fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
             }
         }
 
@@ -136,13 +135,13 @@ private fun UpDownCard(
     Column(
         modifier =
             modifier
-                .background(if (highlighted) color.copy(alpha = 0.18f) else Color(0xFF102A1F), RoundedCornerShape(8.dp))
+                .background(if (highlighted) color.copy(alpha = 0.18f) else org.daemonlogic.scry.ui.theme.BrandCard, RoundedCornerShape(8.dp))
                 .border(if (highlighted) 2.dp else 1.dp, if (highlighted) color else BrandBorder, RoundedCornerShape(8.dp))
                 .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(text = label, color = color, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
-        Text(text = String.format(Locale.US, "%.2f", percent) + "%", color = TextPrimary, fontSize = 16.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text(text = label, color = color, fontSize = 10.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text(text = String.format(Locale.US, "%.2f", percent) + "%", color = TextPrimary, fontSize = 16.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 // singleLine = true
