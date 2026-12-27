@@ -46,6 +46,7 @@ import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
 import org.daemonlogic.scry.domain.screener.ReferenceCoins
 import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.components.DecisionStrip
+import org.daemonlogic.scry.ui.components.HeaderStrip
 import org.daemonlogic.scry.ui.components.PredictionLedgerSection
 import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.daemonlogic.scry.ui.components.SpotPredictionOverlayChart
@@ -316,33 +317,20 @@ fun PredictionScreen(
             }
         }
 
+        HeaderStrip(
+            priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: rows.firstOrNull()?.basePrice,
+            spotPrice = alignedSpot,
+            spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
+            roundStartMs = rows.firstOrNull()?.let { it.targetTimestamp - it.minutes * 60_000L } ?: 0L,
+            roundEndMs = rows.firstOrNull()?.targetTimestamp ?: 0L,
+            clockOffsetMs = clockOffsetMs,
+            targetPrice = alignedSpotState.targetSpotEquivalentUsd ?: rows.firstOrNull()?.basePrice,
+        )
+
         var stripIndex by remember { mutableStateOf(0) }
         LaunchedEffect(selectedSymbol) { stripIndex = 0 }
         val stripRow = rows.getOrNull(stripIndex) ?: rows.firstOrNull()
         val nextStripRow = rows.getOrNull(stripIndex + 1)
-        if (stripRow != null) {
-            val stripAligned = alignedFor(stripRow)
-            DecisionStrip(
-                symbol = selectedSymbol,
-                horizon = stripRow.horizonId,
-                priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow.basePrice,
-                marketYesAskPrice = stripRow.marketYesAskPrice ?: 0.52,
-                spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
-                oracleBasisOffsetUsd = alignedSpotState.oracleBasisOffsetUsd,
-                isBasisStale = alignedSpotState.isBasisStale,
-                oracleSourceLabel = stripAligned?.oracleSource?.name ?: "NONE",
-                pUp = stripRow.pUp,
-                pDown = stripRow.pDown,
-                gateReason = stripRow.gateReason,
-                roundStartMs = stripRow.targetTimestamp - stripRow.minutes * 60_000L,
-                roundEndMs = stripRow.targetTimestamp,
-                isSettled = stripRow.settled,
-                clockOffsetMs = clockOffsetMs,
-                hasNextRound = nextStripRow != null,
-                onSwitchToNextRound = if (nextStripRow != null) ({ stripIndex++ }) else null,
-                viewModel = predictionViewModel,
-            )
-        }
 
         val status =
             uiState?.let { state ->
@@ -416,6 +404,30 @@ fun PredictionScreen(
                 onPredictionHovered = { hoveredPredictionId = it },
             )
         } // key(selectedSymbol)
+
+        if (stripRow != null) {
+            val stripAligned = alignedFor(stripRow)
+            DecisionStrip(
+                symbol = selectedSymbol,
+                horizon = stripRow.horizonId,
+                priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow.basePrice,
+                marketYesAskPrice = stripRow.marketYesAskPrice ?: 0.52,
+                spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
+                oracleBasisOffsetUsd = alignedSpotState.oracleBasisOffsetUsd,
+                isBasisStale = alignedSpotState.isBasisStale,
+                oracleSourceLabel = stripAligned?.oracleSource?.name ?: "NONE",
+                pUp = stripRow.pUp,
+                pDown = stripRow.pDown,
+                gateReason = stripRow.gateReason,
+                roundStartMs = stripRow.targetTimestamp - stripRow.minutes * 60_000L,
+                roundEndMs = stripRow.targetTimestamp,
+                isSettled = stripRow.settled,
+                clockOffsetMs = clockOffsetMs,
+                hasNextRound = nextStripRow != null,
+                onSwitchToNextRound = if (nextStripRow != null) ({ stripIndex++ }) else null,
+                viewModel = predictionViewModel,
+            )
+        }
 
         val readoutId = hoveredPredictionId ?: selectedPredictionId
         val selectedRow =
