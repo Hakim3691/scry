@@ -133,24 +133,10 @@ fun ScryStartScreen(
                     fontSize = 12.sp,
                 )
                 Text(
-                    text = "Choose an asset to load live forecasts",
-                    color = TextPrimary,
-                    fontFamily = SpaceGrotesk,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                )
-                Text(
-                    text = "Scry compares the Chronos-3 model against live market odds for the rounds on screen.",
+                    text = "Spot chart + Chronos-3 vs. Predict.fun odds",
                     color = TextSecondary,
                     fontFamily = FontFamily.Default,
                     fontSize = 14.sp,
-                )
-                Text(
-                    text = "Quick pick",
-                    color = TextTertiary,
-                    fontFamily = FontFamily.Default,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

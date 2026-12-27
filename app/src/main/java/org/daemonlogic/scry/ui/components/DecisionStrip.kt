@@ -142,7 +142,7 @@ private fun UpDownCard(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(text = label, color = color, fontSize = 10.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
-        Text(text = String.format(Locale.US, "%.2f", percent) + "%", color = TextPrimary, fontSize = 16.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text(text = "Chronos " + String.format(Locale.US, "%.2f", percent) + "%", color = TextPrimary, fontSize = 16.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
         Text(
             text = "Market ${marketPercent?.let { String.format(Locale.US, "%.0f", it) + "%" } ?: "--"}",
             color = if (marketPercent != null) org.daemonlogic.scry.ui.theme.BrandNeural else TextTertiary,

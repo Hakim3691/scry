@@ -269,7 +269,7 @@ fun PredictionScreen(
             "No forecast rows match the active filter"
         }
 
-    val symbolPredictions = predictions.filter { it.symbol.equals(selectedSymbol, ignoreCase = true) }
+    val symbolPredictions = rows
     val settledCount = symbolPredictions.count { it.settled }
     val hitCount = symbolPredictions.count { it.settled && it.inCone == true }
     val hitRatePill =
@@ -453,15 +453,20 @@ fun PredictionScreen(
             )
         }
 
-        val chartTargetPrice = rows.firstOrNull()?.basePrice
+        val readoutId = hoveredPredictionId ?: selectedPredictionId
+        val chartRow =
+            (predictionUiState.predictions.filter { it.symbol.equals(selectedSymbol, ignoreCase = true) })
+                .firstOrNull { it.id == readoutId } ?: rows.firstOrNull()
+        val chartTargetPrice = chartRow?.basePrice ?: rows.firstOrNull()?.basePrice
         val chartAlignedTarget =
-            rows.firstOrNull()?.let { r -> alignedFor(r)?.targetSpotEquivalentUsd }
+            chartRow?.let { r -> alignedFor(r)?.targetSpotEquivalentUsd }
+                ?: rows.firstOrNull()?.let { r -> alignedFor(r)?.targetSpotEquivalentUsd }
         val chartOracleBasis =
-            rows.firstOrNull()?.let { r ->
+            chartRow?.let { r ->
                 val rowSpot = spotPrices[r.symbol] ?: alignedSpot
                 if (rowSpot > 0.0) alignedFor(r)?.oracleBasisOffsetUsd else r.oracleBasisOffsetUsd
             }
-        val chartIsBasisStale = rows.firstOrNull()?.let { r -> alignedFor(r)?.isBasisStale } ?: false
+        val chartIsBasisStale = chartRow?.let { r -> alignedFor(r)?.isBasisStale } ?: false
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -547,7 +552,6 @@ fun PredictionScreen(
         // One presentation projection owns the card counts, so the readout and the
         // PRICE PREDICTION card can each render at most once.
         val scryUiState = ScryUiState.ACTIVE_SCREEN
-        val readoutId = hoveredPredictionId ?: selectedPredictionId
         val selectedRow =
             (predictionUiState.predictions.filter { it.symbol.equals(selectedSymbol, ignoreCase = true) })
                 .firstOrNull { it.id == readoutId }

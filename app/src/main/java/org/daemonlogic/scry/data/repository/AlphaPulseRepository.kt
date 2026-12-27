@@ -1722,7 +1722,7 @@ class AlphaPulseRepository(
                             minutes = h.minutes,
                             issuedTimestamp = now,
                             targetTimestamp = targetTimestamp,
-                            basePrice = currentSpot,
+                            basePrice = oracleReference,
                             predictedPrice = predPrice,
                             upperBound = upperPrice,
                             lowerBound = lowerPrice,

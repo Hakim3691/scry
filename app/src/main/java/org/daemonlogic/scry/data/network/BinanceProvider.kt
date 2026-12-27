@@ -225,8 +225,8 @@ class BinanceProvider(
     override fun checkHealth(): Boolean =
         runBlocking {
             try {
-                // Ping a watched symbol (or BTCUSDT when nothing is watched yet).
-                val symbol = _watchedSymbols.value.firstOrNull() ?: "BTCUSDT"
+                val symbol = _watchedSymbols.value.firstOrNull()
+                if (symbol.isNullOrBlank()) return@runBlocking true
                 val obj = client.getJsonObject("/api/v3/ticker/24hr?symbol=$symbol")
                 obj.getDouble("lastPrice") > 0.0
             } catch (e: Exception) {

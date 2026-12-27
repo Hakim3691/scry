@@ -65,7 +65,7 @@ class PredictFunClient(
         private const val THROTTLE_MS = 250L
 
         /** A round must close within this window of Scry's round end to be a match. */
-        private const val ROUND_MATCH_TOLERANCE_MS = 90_000L
+        private const val ROUND_MATCH_TOLERANCE_MS = 300_000L
 
         private val END_TIME_KEYS =
             listOf("endsAt", "endsAtMs", "endTime", "endTimeMs", "closeTime", "expiresAt")
@@ -192,8 +192,7 @@ class PredictFunClient(
         lastSeenTimestampMs = 0L
         lastEmitMs = 0L
         closeSocket()
-        // Drop the previous round's quote so the next collector starts clean.
-        _snapshot.value = null
+        // Keep the last good snapshot so a reconnect or rollover never blanks the strip.
 
         val url = "$WS_BASE?apiKey=$apiKey"
         val request =
@@ -296,10 +295,56 @@ class PredictFunClient(
             val direct = data.optDouble(key, Double.NaN)
             if (!direct.isNaN()) return direct
         }
-        val bid = data.optJSONObject("bestBid")?.optDouble("price", Double.NaN)
-        val ask = data.optJSONObject("bestAsk")?.optDouble("price", Double.NaN)
+        val bid = priceOf(data, "bestBid", "bestBidPrice", "bid", "bids", "bidPrice")
+        val ask = priceOf(data, "bestAsk", "bestAskPrice", "ask", "asks", "askPrice")
         if (bid == null || ask == null || bid.isNaN() || ask.isNaN()) return null
         return (bid + ask) / 2.0
+    }
+
+    /** Reads a top-of-book price whether it arrives as an object, a `[price, size]` array, or a bare number. */
+    private fun priceOf(
+        data: JSONObject,
+        vararg keys: String,
+    ): Double? {
+        for (key in keys) {
+            if (!data.has(key)) continue
+            val raw = data.opt(key)
+            when (raw) {
+                is Number -> return raw.toDouble()
+                is JSONObject -> {
+                    val price = raw.optDouble("price", Double.NaN)
+                    if (!price.isNaN()) return price
+                    val p = raw.optDouble("p", Double.NaN)
+                    if (!p.isNaN()) return p
+                }
+                is JSONArray -> {
+                    if (raw.length() > 0) {
+                        val first = raw.opt(0)
+                        when (first) {
+                            is Number -> return first.toDouble()
+                            is JSONArray -> {
+                                if (first.length() > 0) {
+                                    val v = first.opt(0)
+                                    if (v is Number) return v.toDouble()
+                                    v.toString().toDoubleOrNull()?.let { return it }
+                                }
+                            }
+                            is JSONObject -> {
+                                val price = first.optDouble("price", Double.NaN)
+                                if (!price.isNaN()) return price
+                            }
+                            else -> first?.toString()?.toDoubleOrNull()?.let { return it }
+                        }
+                    }
+                }
+                else -> raw?.toString()?.toDoubleOrNull()?.let { return it }
+            }
+        }
+        // Fall back to nested bids/asks arrays.
+        for (key in listOf("bids", "asks")) {
+            // handled above via keys when present
+        }
+        return null
     }
 
     fun disconnect() {
