@@ -411,7 +411,7 @@ class AlphaPulseRepository(
         for (page in 0 until CALIBRATION_MAX_PAGES) {
             val path =
                 buildString {
-                    append("/fapi/v1/klines?symbol=$symbol&interval=$interval")
+                    append("/api/v3/klines?symbol=$symbol&interval=$interval")
                     append("&limit=$CALIBRATION_PAGE_SIZE")
                     endTime?.let { append("&endTime=$it") }
                 }
@@ -574,18 +574,12 @@ class AlphaPulseRepository(
      * is the honest outcome. Substituting a small placeholder made every coin pass that
      * leg on an open interest the app had invented.
      */
+    @Suppress("UNUSED_PARAMETER")
     private suspend fun liveOpenInterestQuote(
         symbol: String,
         lastPrice: Double,
     ): Double {
-        try {
-            val live = client.getJsonObject("/fapi/v1/openInterest?symbol=$symbol")
-            val contracts = live.optDouble("openInterest", 0.0)
-            if (contracts > 0.0) return contracts * lastPrice
-        } catch (_: Exception) {
-        }
-        // CoinGlass is no longer a required dependency; Binance public REST is primary.
-        // Crypto Jargon shadow is consulted only when Binance degrades (see PublicDerivativesDataSource).
+        // Spot has no open interest. The prediction pipeline no longer reads a Futures value.
         return 0.0
     }
 
@@ -739,10 +733,6 @@ class AlphaPulseRepository(
      * current universe instead of crashing.
      */
     private suspend fun fetchTickerArray(): JSONArray {
-        val futures = runCatching { client.getJsonArray("/fapi/v1/ticker/24hr") }
-        futures.getOrNull()?.let { return it }
-        Log.w(TAG, "Futures tickers failed: ${futures.exceptionOrNull()?.message}; trying spot mirror")
-
         val spot = runCatching { client.getJsonArray("/api/v3/ticker/24hr") }
         spot.getOrNull()?.let { return it }
         Log.w(TAG, "Spot tickers failed: ${spot.exceptionOrNull()?.message}")
@@ -771,27 +761,25 @@ class AlphaPulseRepository(
     }
 
     /**
-     * Symbol -> venue status from futures exchangeInfo. Null when the endpoint is
+     * Symbol -> venue status from Spot exchangeInfo. Null when the endpoint is
      * unavailable so the active-universe gate can fall back to the ticker alone; when
-     * present, only `TRADING` USDT perpetuals remain active.
+     * present, only `TRADING` USDT pairs remain active.
      */
     private suspend fun fetchTradingStatuses(): Map<String, String>? =
         try {
-            val root = client.getJsonObject("/fapi/v1/exchangeInfo")
+            val root = client.getJsonObject("/api/v3/exchangeInfo")
             val symbols = root.optJSONArray("symbols") ?: return null
             val statuses = LinkedHashMap<String, String>()
             for (i in 0 until symbols.length()) {
                 val row = symbols.optJSONObject(i) ?: continue
                 val symbol = row.optString("symbol")
                 if (!symbol.endsWith("USDT")) continue
-                val contractType = row.optString("contractType")
-                if (contractType.isNotEmpty() && contractType != "PERPETUAL") continue
                 val status = row.optString("status")
                 if (status.isNotEmpty()) statuses[symbol] = status
             }
             statuses.takeIf { it.isNotEmpty() }
         } catch (e: Exception) {
-            Log.w(TAG, "Could not read futures exchange info: ${e.message}")
+            Log.w(TAG, "Could not read spot exchange info: ${e.message}")
             null
         }
 
@@ -917,7 +905,7 @@ class AlphaPulseRepository(
             )
         return try {
             val klines =
-                client.getJsonArray("/fapi/v1/klines?symbol=${pair.symbol}&interval=1d&limit=10")
+                client.getJsonArray("/api/v3/klines?symbol=${pair.symbol}&interval=1d&limit=10")
             if (klines.length() == 0) return emptyAttempt
 
             val lastIndex = klines.length() - 1
@@ -1045,7 +1033,7 @@ class AlphaPulseRepository(
         try {
             val daily =
                 client.getJsonArray(
-                    "/fapi/v1/klines?symbol=${coin.symbol}&interval=1d&limit=$CALMAR_LOOKBACK_DAYS",
+                    "/api/v3/klines?symbol=${coin.symbol}&interval=1d&limit=$CALMAR_LOOKBACK_DAYS",
                 )
             val closes =
                 (0 until daily.length()).map { index -> daily.getJSONArray(index).getDouble(4) }
@@ -1337,7 +1325,7 @@ class AlphaPulseRepository(
             var high24h = 0.0
             var low24h = 0.0
             try {
-                val tickerObj = client.getJsonObject("/fapi/v1/ticker/24hr?symbol=$symbol")
+                val tickerObj = client.getJsonObject("/api/v3/ticker/24hr?symbol=$symbol")
                 currentSpot = tickerObj.getDouble("lastPrice")
                 spotChange = tickerObj.getDouble("priceChangePercent")
                 high24h = tickerObj.getDouble("highPrice")
@@ -1483,7 +1471,7 @@ class AlphaPulseRepository(
                     }
                     val parsed = mutableListOf<KlineData>()
                     try {
-                        val klinesArr = client.getJsonArray("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=40")
+                        val klinesArr = client.getJsonArray("/api/v3/klines?symbol=$symbol&interval=1m&limit=40")
                         for (i in 0 until klinesArr.length()) {
                             val k = klinesArr.getJSONArray(i)
                             parsed.add(
@@ -2852,7 +2840,7 @@ class AlphaPulseRepository(
                 try {
                     val array =
                         client.getJsonArray(
-                            "/fapi/v1/klines?symbol=$symbol&interval=${horizon.id}" +
+                            "/api/v3/klines?symbol=$symbol&interval=${horizon.id}" +
                                 "&limit=${CycleNetworkBudget.PATTERN_BARS}",
                         )
                     val parsed =
@@ -2911,7 +2899,7 @@ class AlphaPulseRepository(
     /**
      * The shared 1m series the §74 board evaluates, refreshed at most once per bar.
      *
-     * It comes from the same `/fapi/v1/klines` endpoint the price ledger and the audit
+     * It comes from the same `/api/v3/klines` endpoint the price ledger and the audit
      * calibration use, so the board can never disagree with them about history. A failed
      * fetch reuses the previous series for the same symbol, then this snapshot's own bars;
      * the rules decide for themselves that too little history means NEUTRAL.
@@ -2931,7 +2919,7 @@ class AlphaPulseRepository(
             try {
                 val array =
                     client.getJsonArray(
-                        "/fapi/v1/klines?symbol=$symbol" +
+                        "/api/v3/klines?symbol=$symbol" +
                             "&interval=$interval" +
                             "&limit=${CycleNetworkBudget.STRATEGY_BARS}",
                     )

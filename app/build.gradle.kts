@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -28,6 +30,13 @@ ktlint {
  * fixed step of [tagVersionStep], so the code advances with the tag and cannot
  * fall behind it when git history changes.
  */
+val localProperties =
+  Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+  }
+val predictFunApiKey = localProperties.getProperty("PREDICT_FUN_API_KEY").orEmpty()
+
 val versionCodeBase = 20_000_000
 val tagVersionStep = 10_000
 
@@ -77,6 +86,8 @@ android {
     versionName = System.getenv("VERSION_NAME") ?: (latestTag.ifBlank { "dev" })
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    buildConfigField("String", "PREDICT_FUN_API_KEY", "\"$predictFunApiKey\"")
 
     ndkVersion = "27.0.12077973"
 

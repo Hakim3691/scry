@@ -6,6 +6,7 @@ import org.daemonlogic.scry.data.network.BinanceWebSocketManager
 import org.daemonlogic.scry.data.network.BybitProvider
 import org.daemonlogic.scry.data.network.FailoverExchangeProvider
 import org.daemonlogic.scry.data.network.HyperliquidProvider
+import org.daemonlogic.scry.data.network.PredictFunClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
 import org.daemonlogic.scry.data.repository.AlphaPulseRepository
 import java.io.File
@@ -76,6 +77,9 @@ object ServiceLocator {
     fun repository(context: Context): AlphaPulseRepository = graph(context).repository
 
     fun failoverProvider(context: Context): FailoverExchangeProvider = graph(context).failoverProvider
+
+    /** Predict.fun is separate from the Room candle cache and the Chronos-3 model. */
+    val predictFun: PredictFunClient by lazy { PredictFunClient() }
 
     private fun buildProduction(appContext: Context): Graph {
         val client = ResilientBinanceClient()

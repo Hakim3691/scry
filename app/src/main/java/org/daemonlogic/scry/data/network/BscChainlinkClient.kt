@@ -15,6 +15,13 @@ import java.util.concurrent.TimeUnit
  * Gracefully returns null on any failure, timeout, or unconfigured feed.
  */
 object BscChainlinkClient {
+    /**
+     * Off by default. When false, no RPC call is made and the caller gets a null round,
+     * so an on-chain basis can never overwrite the Spot-derived oracle offset by accident.
+     */
+    @Volatile
+    var enabled: Boolean = false
+
     private const val DEFAULT_RPC = "https://bsc-dataseed.binance.org/"
     private const val LATEST_ROUND_DATA_SELECTOR = "0xfeaf968c"
     private const val DECIMALS_SELECTOR = "0x313ce567"
@@ -41,7 +48,7 @@ object BscChainlinkClient {
         feedAddress: String?,
         rpcUrl: String = DEFAULT_RPC,
     ): ChainlinkRound {
-        if (feedAddress.isNullOrBlank()) return ChainlinkRound(null, null)
+        if (!enabled || feedAddress.isNullOrBlank()) return ChainlinkRound(null, null)
         return withContext(Dispatchers.IO) {
             try {
                 val decimals = readDecimals(feedAddress, rpcUrl) ?: 8

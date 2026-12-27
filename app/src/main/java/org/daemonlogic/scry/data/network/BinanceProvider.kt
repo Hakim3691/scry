@@ -1,7 +1,7 @@
 /**
- * BinanceProvider - ExchangeDataProvider implementation for Binance USDⓈ-M Futures.
+ * BinanceProvider - ExchangeDataProvider implementation for Binance Spot.
  * Adapts ResilientBinanceClient and Binance WebSocket infrastructure to the
- * common ExchangeDataProvider contract. Primary provider for the AlphaPulse engine.
+ * common ExchangeDataProvider contract. Primary provider for the Scry engine.
  *
  * Spec Ref: FR-004 §2, FR-005 §2, Gap §2 line 14
  */
@@ -49,7 +49,7 @@ class BinanceProvider(
     override fun getTickerFlow(symbol: String): Flow<TickerSnapshot> =
         flow {
             try {
-                val obj = client.getJsonObject("/fapi/v1/ticker/24hr?symbol=$symbol")
+                val obj = client.getJsonObject("/api/v3/ticker/24hr?symbol=$symbol")
                 emit(
                     TickerSnapshot(
                         symbol = symbol,
@@ -82,7 +82,7 @@ class BinanceProvider(
         }
 
     // --- Depth Flow (Order Book) ---
-    // Binance WebSocket depth20 stream: ${symbol}@depth20@250ms
+    // Binance Spot WebSocket depth20 stream: ${symbol}@depth20@100ms
     override fun getDepthFlow(symbol: String): Flow<DepthSnapshot> =
         flow {
             // Start streaming if not already active for this symbol
@@ -187,7 +187,7 @@ class BinanceProvider(
     ): Flow<List<KlineData>> =
         flow {
             try {
-                val arr = client.getJsonArray("/fapi/v1/klines?symbol=$symbol&interval=$interval&limit=500")
+                val arr = client.getJsonArray("/api/v3/klines?symbol=$symbol&interval=$interval&limit=500")
                 val klines = mutableListOf<KlineData>()
                 for (i in 0 until arr.length()) {
                     val k = arr.getJSONArray(i)
@@ -214,7 +214,7 @@ class BinanceProvider(
     override fun isSymbolActive(symbol: String): Boolean =
         runBlocking {
             try {
-                val obj = client.getJsonObject("/fapi/v1/ticker/24hr?symbol=$symbol")
+                val obj = client.getJsonObject("/api/v3/ticker/24hr?symbol=$symbol")
                 obj.getDouble("lastPrice") > 0.0 && obj.getDouble("quoteVolume") > 1000000.0
             } catch (e: Exception) {
                 false
@@ -225,8 +225,9 @@ class BinanceProvider(
     override fun checkHealth(): Boolean =
         runBlocking {
             try {
-                // Ping a known symbol
-                val obj = client.getJsonObject("/fapi/v1/ticker/24hr?symbol=BTCUSDT")
+                // Ping a watched symbol (or BTCUSDT when nothing is watched yet).
+                val symbol = _watchedSymbols.value.firstOrNull() ?: "BTCUSDT"
+                val obj = client.getJsonObject("/api/v3/ticker/24hr?symbol=$symbol")
                 obj.getDouble("lastPrice") > 0.0
             } catch (e: Exception) {
                 false

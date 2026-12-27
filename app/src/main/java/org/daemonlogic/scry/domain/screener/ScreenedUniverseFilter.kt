@@ -182,7 +182,7 @@ object ScreenedUniverseFilter {
      *
      * Why this exists
      * ---------------
-     * `/fapi/v1/klines?interval=1d` returns the UTC day that is still forming, so its
+     * `/api/v3/klines?interval=1d` returns the UTC day that is still forming, so its
      * `quoteVolume` is however much of a day has elapsed — at 06:00 UTC it is a quarter of
      * a day's turnover. Dividing that by the *live* open interest understated the velocity
      * leg by up to twelve times, and the universe therefore depended on the time of day:

@@ -302,7 +302,7 @@ class CycleNetworkBudgetBddSpec {
     private companion object {
         const val SYMBOL = "BTCUSDT"
 
-        /** `/fapi/v1/klines?interval=1m&limit=40`, the 40-bar forecast snapshot. */
+        /** `/api/v3/klines?interval=1m&limit=40`, the 40-bar forecast snapshot. */
         const val FORECAST_KLINES = "klines:1m:40"
 
         /** The §74 board's 500 hourly bars (C-24). */

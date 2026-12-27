@@ -87,7 +87,7 @@ open class BinanceWebSocketManager(
     /**
      * The live book and tape the cycle reads. Open so the §52 network-budget spec can
      * present a streamed book without a socket: with a book present the cycle must not
-     * also fetch `/fapi/v1/depth` over REST (C-30).
+     * also fetch `/api/v3/depth` over REST (C-30).
      */
     open val telemetryFlow: StateFlow<LiveStreamTelemetry?> = _telemetryFlow.asStateFlow()
 
@@ -132,8 +132,9 @@ open class BinanceWebSocketManager(
         closeCurrent()
 
         val cleanSym = symbol.lowercase()
-        // Binance Futures combined stream endpoint (depth + trades + forced liquidations + open interest):
-        val streamUrl = "wss://fstream.binance.com/stream?streams=$cleanSym@depth20@250ms/$cleanSym@aggTrade/$cleanSym@forceOrder/$cleanSym@openInterest"
+        // Binance Spot combined stream endpoint (depth + aggregated trades).
+        // Futures-only forceOrder and openInterest streams are deliberately not subscribed.
+        val streamUrl = "wss://stream.binance.com:9443/stream?streams=$cleanSym@depth20@100ms/$cleanSym@aggTrade"
 
         val request =
             Request

@@ -69,6 +69,7 @@ class AlignmentNetworkBddSpec {
                 "Set VERIFY_ARTIFACT_NETWORK=true to run live alignment network checks",
                 System.getProperty("verifyArtifactNetwork") == "true",
             )
+            BscChainlinkClient.enabled = true
             val round = BscChainlinkClient.readLatestRound("0x0567F2323251f0Aab15c8dFb1967E4e8A7D42aeE")
             assertTrue(round.priceUsd != null && round.priceUsd!! > 0.0)
             assertTrue(round.updatedAtMs != null && round.updatedAtMs!! > 0L)

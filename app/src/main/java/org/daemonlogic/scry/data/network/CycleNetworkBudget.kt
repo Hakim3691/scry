@@ -47,10 +47,10 @@ object CycleNetworkBudget {
 
     // ---------------------------------------------------- payload assumptions
 
-    /** `/fapi/v1/ticker/24hr` for one symbol. */
+    /** `/api/v3/ticker/24hr` for one symbol. */
     const val TICKER_BYTES = 600L
 
-    /** `/fapi/v1/depth?limit=50` — 100 price tiers plus overhead. */
+    /** `/api/v3/depth?limit=50` — 100 price tiers plus overhead. */
     const val DEPTH_BYTES = 6_000L
 
     /** SmartMoney liquidations heatmap, `window_minutes=240&price_buckets=100`. */
@@ -135,7 +135,7 @@ object CycleNetworkBudget {
     const val MAX_REST_MIB_PER_HOUR_WITHOUT_STREAM = 8.0
 
     /** Endpoint path fragments the budget test classifies a call by. */
-    const val TICKER_PATH = "/fapi/v1/ticker/24hr"
-    const val KLINES_PATH = "/fapi/v1/klines"
-    const val DEPTH_PATH = "/fapi/v1/depth"
+    const val TICKER_PATH = "/api/v3/ticker/24hr"
+    const val KLINES_PATH = "/api/v3/klines"
+    const val DEPTH_PATH = "/api/v3/depth"
 }

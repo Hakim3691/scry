@@ -61,13 +61,7 @@ open class ResilientBinanceClient {
             .retryOnConnectionFailure(true)
             .build()
 
-    // Primary Binance Futures REST endpoint
-    private val futuresEndpoints =
-        listOf(
-            "https://fapi.binance.com",
-        )
-
-    // Binance Spot public market data mirrors (globally reachable without regional futures restrictions)
+    // Binance Spot public market data mirrors. Scry is Spot-only; no Futures base URL remains.
     private val spotEndpoints =
         listOf(
             "https://data-api.binance.vision",
@@ -81,44 +75,7 @@ open class ResilientBinanceClient {
         withContext(Dispatchers.IO) {
             var lastException: Exception? = null
 
-            // 1. If path is explicitly a spot endpoint (/api/v3/ or /api/), route directly to spot mirrors
-            if (path.startsWith("/api/")) {
-                for (baseUrl in spotEndpoints) {
-                    val url = baseUrl + path
-                    try {
-                        val request =
-                            Request
-                                .Builder()
-                                .url(url)
-                                .header("User-Agent", USER_AGENT)
-                                .header("Accept", "application/json")
-                                .build()
-
-                        client.newCall(request).execute().use { response ->
-                            if (response.isSuccessful) {
-                                val body = response.body?.string()?.trim()
-                                if (!body.isNullOrBlank() && !body.startsWith("<")) {
-                                    return@withContext body
-                                } else {
-                                    val preview = body?.take(30) ?: "empty"
-                                    lastException = IOException("Non-JSON HTML response ($preview) from $url")
-                                }
-                            } else {
-                                val msg = "HTTP ${response.code} from spot mirror $url"
-                                Log.d("ResilientBinanceClient", msg)
-                                lastException = IOException(msg)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.d("ResilientBinanceClient", "Spot mirror failed on $url: ${e.message}")
-                        lastException = e
-                    }
-                }
-                throw lastException ?: IOException("All spot endpoints unreachable for path: $path")
-            }
-
-            // 2. Otherwise (e.g. /fapi/v1/ or /futures/), attempt futures endpoint first
-            for (baseUrl in futuresEndpoints) {
+            for (baseUrl in spotEndpoints) {
                 val url = baseUrl + path
                 try {
                     val request =
@@ -136,59 +93,20 @@ open class ResilientBinanceClient {
                                 return@withContext body
                             } else {
                                 val preview = body?.take(30) ?: "empty"
-                                val msg = "Non-JSON response ($preview) from futures $url"
-                                Log.d("ResilientBinanceClient", msg)
-                                lastException = IOException(msg)
+                                lastException = IOException("Non-JSON HTML response ($preview) from $url")
                             }
                         } else {
-                            val msg = "HTTP ${response.code} from $url: ${response.message}"
+                            val msg = "HTTP ${response.code} from spot mirror $url"
                             Log.d("ResilientBinanceClient", msg)
                             lastException = IOException(msg)
                         }
                     }
                 } catch (e: Exception) {
-                    Log.d("ResilientBinanceClient", "Failed on $url: ${e.message}")
+                    Log.d("ResilientBinanceClient", "Spot mirror failed on $url: ${e.message}")
                     lastException = e
                 }
             }
-
-            // 3. Fallback: If /fapi/v1/ failed (geo-restricted or down), try spot mirrors with /api/v3/
-            if (path.startsWith("/fapi/v1/")) {
-                val spotPath = path.replace("/fapi/v1/", "/api/v3/")
-                for (baseUrl in spotEndpoints) {
-                    val url = baseUrl + spotPath
-                    try {
-                        val request =
-                            Request
-                                .Builder()
-                                .url(url)
-                                .header("User-Agent", USER_AGENT)
-                                .header("Accept", "application/json")
-                                .build()
-
-                        client.newCall(request).execute().use { response ->
-                            if (response.isSuccessful) {
-                                val body = response.body?.string()?.trim()
-                                if (!body.isNullOrBlank() && !body.startsWith("<")) {
-                                    return@withContext body
-                                } else {
-                                    val preview = body?.take(30) ?: "empty"
-                                    lastException = IOException("Non-JSON HTML payload ($preview) from spot fallback $url")
-                                }
-                            } else {
-                                val msg = "HTTP ${response.code} from spot fallback $url"
-                                Log.d("ResilientBinanceClient", msg)
-                                lastException = IOException(msg)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.d("ResilientBinanceClient", "Spot fallback failed on $url: ${e.message}")
-                        lastException = e
-                    }
-                }
-            }
-
-            throw lastException ?: IOException("All endpoints unreachable for path: $path")
+            throw lastException ?: IOException("All spot endpoints unreachable for path: $path")
         }
 
     open suspend fun getJsonArray(path: String): JSONArray =
@@ -371,7 +289,7 @@ open class ResilientBinanceClient {
         limit: Int = 50,
     ): DepthSnapshot =
         withContext(Dispatchers.IO) {
-            val json = getJsonObject("/fapi/v1/depth?symbol=$symbol&limit=$limit")
+            val json = getJsonObject("/api/v3/depth?symbol=$symbol&limit=$limit")
             val bidsArr = json.optJSONArray("bids") ?: JSONArray()
             val asksArr = json.optJSONArray("asks") ?: JSONArray()
 
@@ -395,7 +313,7 @@ open class ResilientBinanceClient {
         limit: Int = 500,
     ): List<Double> =
         withContext(Dispatchers.IO) {
-            val arr = getJsonArray("/fapi/v1/aggTrades?symbol=$symbol&limit=$limit")
+            val arr = getJsonArray("/api/v3/aggTrades?symbol=$symbol&limit=$limit")
             val notionals = mutableListOf<Double>()
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
@@ -406,25 +324,13 @@ open class ResilientBinanceClient {
             notionals.sorted()
         }
 
+    /** Spot has no open-interest history; the prediction pipeline no longer reads it. */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun fetchHistoricalOi(
         symbol: String,
         limit: Int = 60,
         period: String = "1h",
-    ): List<Double> =
-        withContext(Dispatchers.IO) {
-            try {
-                val arr = getJsonArray("/futures/data/openInterestHist?symbol=$symbol&period=$period&limit=$limit")
-                val list = mutableListOf<Double>()
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val sumOiVal = obj.optDouble("sumOpenInterestValue", 0.0)
-                    if (sumOiVal > 0.0) list.add(sumOiVal)
-                }
-                list
-            } catch (_: Exception) {
-                emptyList()
-            }
-        }
+    ): List<Double> = emptyList()
 
     /** Synced clock offset (serverTime - localTime) in ms, derived from /api/v3/time. */
     @Volatile
@@ -474,21 +380,7 @@ open class ResilientBinanceClient {
         return out
     }
 
-    suspend fun fetchFundingRate(symbol: String = "BTCUSDT"): Double =
-        withContext(Dispatchers.IO) {
-            try {
-                val arr = getJsonArray("/fapi/v1/fundingRate?symbol=$symbol&limit=1")
-                if (arr.length() > 0) {
-                    val rate = arr.getJSONObject(0).optDouble("fundingRate", Double.NaN)
-                    if (!rate.isNaN()) {
-                        // Annualize 8h funding rate: rate * 3 (periods/day) * 365 (days/yr)
-                        val annualized = rate * 3.0 * 365.0
-                        return@withContext annualized.coerceIn(-0.50, 0.50)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.d("ResilientBinanceClient", "Failed to fetch funding rate: ${e.message}")
-            }
-            return@withContext 0.04 // Default 4.0%
-        }
+    /** Spot has no funding rate; return the neutral 4% fallback without a network call. */
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun fetchFundingRate(symbol: String = "BTCUSDT"): Double = 0.04
 }
