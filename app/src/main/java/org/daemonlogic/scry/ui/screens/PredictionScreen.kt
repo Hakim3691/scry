@@ -1,8 +1,10 @@
 package org.daemonlogic.scry.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -343,6 +346,81 @@ fun PredictionScreen(
         LaunchedEffect(selectedSymbol) { stripIndex = 0 }
         val stripRow = rows.getOrNull(stripIndex) ?: rows.firstOrNull()
         val nextStripRow = rows.getOrNull(stripIndex + 1)
+
+        val heroDelta = alignedSpotState.spotDeltaToTargetUsd
+        val heroRoundEndMs = stripRow?.targetTimestamp ?: 0L
+        var heroNowMs by remember(heroRoundEndMs, clockOffsetMs) { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(heroRoundEndMs, clockOffsetMs) {
+            while (true) {
+                heroNowMs = System.currentTimeMillis()
+                kotlinx.coroutines.delay(1000L)
+            }
+        }
+        val heroRemainingMs = heroRoundEndMs - (heroNowMs + clockOffsetMs)
+        val heroCountdown =
+            if (heroRoundEndMs <= 0L || heroRemainingMs <= 0L) {
+                "ENDED"
+            } else {
+                val total = if (heroRemainingMs < 0L) 0L else heroRemainingMs
+                val mins = (total / 60_000L).toInt()
+                val secs = ((total % 60_000L) / 1000L).toInt()
+                String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+            }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Live spot price",
+                    color = org.daemonlogic.scry.ui.theme.TextTertiary,
+                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Text(
+                    text = if (alignedSpot > 0.0) Formatters.formatPrice5Dec(alignedSpot) else "--",
+                    color = org.daemonlogic.scry.ui.theme.TextPrimary,
+                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceGrotesk,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (heroDelta != null) {
+                    val deltaColor = if (heroDelta >= 0.0) org.daemonlogic.scry.ui.theme.BrandBullish else org.daemonlogic.scry.ui.theme.BrandBearish
+                    Text(
+                        text = String.format(java.util.Locale.US, "%s$%.2f", if (heroDelta >= 0.0) "+" else "-", kotlin.math.abs(heroDelta)),
+                        color = deltaColor,
+                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(
+                                androidx.compose.foundation.shape
+                                    .RoundedCornerShape(999.dp),
+                            ).background(org.daemonlogic.scry.ui.theme.BrandCard)
+                            .border(
+                                1.dp,
+                                org.daemonlogic.scry.ui.theme.BrandBorder,
+                                androidx.compose.foundation.shape
+                                    .RoundedCornerShape(999.dp),
+                            ).padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "Closes in $heroCountdown",
+                        color = if (heroCountdown == "ENDED") org.daemonlogic.scry.ui.theme.BrandBearish else org.daemonlogic.scry.ui.theme.TextPrimary,
+                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
 
         HeaderStrip(
             priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow?.basePrice,
