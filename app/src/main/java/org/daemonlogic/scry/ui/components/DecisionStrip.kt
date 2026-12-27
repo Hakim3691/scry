@@ -11,10 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -26,8 +22,6 @@ import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandBullish
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
-import org.daemonlogic.scry.ui.viewmodel.DecisionStripState
-import org.daemonlogic.scry.ui.viewmodel.PredictionViewModel
 import java.util.Locale
 
 /** Read-only Binance-inspired Up/Down decision strip. */
@@ -50,17 +44,8 @@ fun DecisionStrip(
     clockOffsetMs: Long = 0L,
     hasNextRound: Boolean = false,
     onSwitchToNextRound: (() -> Unit)? = null,
-    viewModel: PredictionViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
-    val key = symbol + horizon
-    val vmState = viewModel?.decisionStripState(symbol, horizon) ?: DecisionStripState()
-    val initialUp = if (vmState.upPct != 0.0) vmState.upPct else pUp * 100.0
-    val initialDown = if (vmState.downPct != 0.0) vmState.downPct else pDown * 100.0
-
-    var upText by remember(key) { mutableStateOf(String.format(Locale.US, "%.2f", initialUp)) }
-    var downText by remember(key) { mutableStateOf(String.format(Locale.US, "%.2f", initialDown)) }
-
     val result =
         DecisionStripCalculator.calculate(
             roundStartMs = roundStartMs,

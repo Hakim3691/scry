@@ -35,7 +35,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
-import org.daemonlogic.scry.data.model.ModelDownloadManager
 import org.daemonlogic.scry.data.network.BinanceSpotWebSocketClient
 import org.daemonlogic.scry.data.network.BscChainlinkClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
@@ -83,8 +82,6 @@ fun PredictionScreen(
         predictionViewModel?.uiState?.collectAsStateWithLifecycle()
             ?: remember { mutableStateOf(PredictionUiState()) }
     )
-    val modelDownloadState = remember { ModelDownloadManager.stateOf("chronos") }
-
     val selectedSymbol = predictionUiState.selectedSymbol
     val baseSymbol = if (selectedSymbol.isBlank()) "\u2014" else ReferenceCoins.baseSymbol(selectedSymbol)
     val predictions = predictionUiState.predictions
@@ -317,20 +314,20 @@ fun PredictionScreen(
             }
         }
 
-        HeaderStrip(
-            priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: rows.firstOrNull()?.basePrice,
-            spotPrice = alignedSpot,
-            spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
-            roundStartMs = rows.firstOrNull()?.let { it.targetTimestamp - it.minutes * 60_000L } ?: 0L,
-            roundEndMs = rows.firstOrNull()?.targetTimestamp ?: 0L,
-            clockOffsetMs = clockOffsetMs,
-            targetPrice = alignedSpotState.targetSpotEquivalentUsd ?: rows.firstOrNull()?.basePrice,
-        )
-
         var stripIndex by remember { mutableStateOf(0) }
         LaunchedEffect(selectedSymbol) { stripIndex = 0 }
         val stripRow = rows.getOrNull(stripIndex) ?: rows.firstOrNull()
         val nextStripRow = rows.getOrNull(stripIndex + 1)
+
+        HeaderStrip(
+            priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow?.basePrice,
+            spotPrice = alignedSpot,
+            spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
+            roundStartMs = stripRow?.let { it.targetTimestamp - it.minutes * 60_000L } ?: 0L,
+            roundEndMs = stripRow?.targetTimestamp ?: 0L,
+            clockOffsetMs = clockOffsetMs,
+            targetPrice = alignedSpotState.targetSpotEquivalentUsd ?: stripRow?.basePrice,
+        )
 
         val status =
             uiState?.let { state ->
@@ -425,7 +422,6 @@ fun PredictionScreen(
                 clockOffsetMs = clockOffsetMs,
                 hasNextRound = nextStripRow != null,
                 onSwitchToNextRound = if (nextStripRow != null) ({ stripIndex++ }) else null,
-                viewModel = predictionViewModel,
             )
         }
 

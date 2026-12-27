@@ -41,8 +41,6 @@ class AlignmentWiringBddSpec {
     @Test
     fun `decision strip odds are formatted to two decimals on load`() {
         val strip = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/DecisionStrip.kt").readText()
-        assertTrue(strip.contains("String.format(Locale.US, \"%.2f\", initialUp)"))
-        assertTrue(strip.contains("String.format(Locale.US, \"%.2f\", initialDown)"))
         assertTrue(strip.contains("singleLine = true"))
         assertTrue(strip.contains("maxLines = 1"))
         assertTrue(strip.contains("weight(1f)"))
