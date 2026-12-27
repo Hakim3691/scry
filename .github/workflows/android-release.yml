@@ -52,6 +52,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'androiddebugkey' }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'android' }}
           GIT_SHA: ${{ github.sha }}
+          PREDICT_FUN_API_KEY: ${{ secrets.PREDICT_FUN_API_KEY }}
         run: |
           ./gradlew assembleRelease bundleRelease --stacktrace
 

@@ -48,6 +48,8 @@ jobs:
           chmod 600 debug.keystore
 
       - name: Run gates
+        env:
+          PREDICT_FUN_API_KEY: ${{ secrets.PREDICT_FUN_API_KEY }}
         run: ./gradlew ktlintCheck detekt testDebugUnitTest assembleDebug --stacktrace
 
       - name: Verify APK packaging
