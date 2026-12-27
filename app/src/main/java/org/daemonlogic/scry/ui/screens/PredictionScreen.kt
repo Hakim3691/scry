@@ -564,6 +564,8 @@ fun PredictionScreen(
                 aligned = selectedAligned,
                 spotPrice = alignedSpot,
                 marketImpliedUpProb = predictionUiState.marketImpliedUpProb,
+                isBasisStale = selectedAligned?.isBasisStale == true,
+                oracleSourceLabel = selectedAligned?.oracleSource?.name ?: "NONE",
             )
         }
 

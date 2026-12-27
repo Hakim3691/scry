@@ -52,6 +52,7 @@ fun SelectedPointReadout(
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
     marketImpliedUpProb: Double? = null,
+    isBasisStale: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (prediction == null) return
@@ -62,8 +63,9 @@ fun SelectedPointReadout(
         } else {
             "Pending Settlement"
         }
+    val effectiveStale = aligned?.isBasisStale == true || isBasisStale
     val basisValue = aligned?.oracleBasisOffsetUsd
-    val staleness = if (aligned?.isBasisStale == true) "stale" else "fresh"
+    val staleness = if (effectiveStale) "stale" else "fresh"
     val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     // Spot is shown in the hero row and in the chart callout pill, so the grid repeats it
@@ -92,6 +94,7 @@ fun SelectedPointReadout(
                 ReadoutCell(
                     label = "Basis Offset",
                     value = basisValue?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
+                    color = if (effectiveStale) BrandAmber else TextPrimary,
                     hint = "Spot minus the oracle reference price, in USD. It shows how far Spot sits from the oracle feed. Source: $oracleSourceLabel, $staleness.",
                 ),
             )
@@ -227,7 +230,7 @@ fun SelectedPointReadoutCard(
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)
 
 @Composable
 fun selectedPointReadout(
@@ -236,7 +239,7 @@ fun selectedPointReadout(
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)
 
 @Composable
 fun CrosshairReadout(
@@ -245,7 +248,7 @@ fun CrosshairReadout(
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)
 
 @Composable
 fun crosshairReadout(
@@ -254,7 +257,7 @@ fun crosshairReadout(
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)
 
 @Composable
 fun CrosshairReadoutCard(
@@ -263,4 +266,4 @@ fun CrosshairReadoutCard(
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)

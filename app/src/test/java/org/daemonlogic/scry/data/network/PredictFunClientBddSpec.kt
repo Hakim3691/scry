@@ -55,4 +55,11 @@ class PredictFunClientBddSpec {
         val source = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
         assertTrue(source.contains("Retain the last valid snapshot"))
     }
+
+    @Test
+    fun `bnb does not bind to eth rounds`() {
+        val source = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
+        assertTrue(source.contains("BNB must not bind to eth-updown"))
+        assertTrue(source.contains("!slug.startsWith(wanted.lowercase"))
+    }
 }

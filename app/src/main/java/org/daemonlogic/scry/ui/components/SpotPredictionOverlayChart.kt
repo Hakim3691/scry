@@ -145,7 +145,7 @@ fun SpotPredictionOverlayChart(
                     }
                 Text(
                     text = basisText,
-                    color = if (oracleBasisOffsetUsd == null) BrandAmber else TextTertiary,
+                    color = if (oracleBasisOffsetUsd == null || isBasisStale) BrandAmber else TextTertiary,
                     fontSize = 9.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
