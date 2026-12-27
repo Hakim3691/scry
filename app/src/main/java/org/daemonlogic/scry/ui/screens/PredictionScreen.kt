@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -56,7 +55,6 @@ import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandDark
 import org.daemonlogic.scry.ui.theme.BrandNeural
-import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 import org.daemonlogic.scry.ui.viewmodel.AlphaPulseViewModel
 import org.daemonlogic.scry.ui.viewmodel.PredictionUiState
@@ -314,32 +312,22 @@ fun PredictionScreen(
                 )
             }
         }
-        CoinDropdown(
-            coins = uiState?.allActiveCoins.orEmpty(),
-            selectedSymbol = selectedSymbol,
-            selectedSpotPrice = alignedSpot,
-            onCoinSelected = { symbol ->
-                // Switch the coin in place so the new coin's predictions stay on screen.
-                vm?.selectCoin(symbol)
-            },
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            val spot = alignedSpot
-            if (spot > 0.0) {
-                Text(
-                    text = "Spot ${Formatters.formatPrice5Dec(spot)}",
-                    color = TextSecondary,
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Asset",
+                color = TextTertiary,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.labelSmall,
+            )
+            CoinDropdown(
+                coins = uiState?.allActiveCoins.orEmpty(),
+                selectedSymbol = selectedSymbol,
+                selectedSpotPrice = alignedSpot,
+                onCoinSelected = { symbol ->
+                    // Switch the coin in place so the new coin's predictions stay on screen.
+                    vm?.selectCoin(symbol)
+                },
+            )
         }
 
         var stripIndex by remember { mutableStateOf(0) }
@@ -444,11 +432,9 @@ fun PredictionScreen(
         HeaderStrip(
             priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow?.basePrice,
             spotPrice = alignedSpot,
-            spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
             roundStartMs = stripRow?.let { it.targetTimestamp - it.minutes * 60_000L } ?: 0L,
             roundEndMs = stripRow?.targetTimestamp ?: 0L,
             clockOffsetMs = clockOffsetMs,
-            targetPrice = alignedSpotState.targetSpotEquivalentUsd ?: stripRow?.basePrice,
         )
 
         val status =
@@ -479,31 +465,35 @@ fun PredictionScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Cone: ${if (showCone) "ON" else "OFF"}",
-                color = if (showCone) BrandAccent else TextTertiary,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.clickable { showCone = !showCone },
+                text = "PRICE CHART",
+                color = org.daemonlogic.scry.ui.theme.TextTertiary,
+                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                style = MaterialTheme.typography.labelSmall,
             )
-            Text(
-                text = "Basis: ${if (showOracleBasis) "ON" else "OFF"}",
-                color = if (showOracleBasis) BrandNeural else TextTertiary,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.clickable { showOracleBasis = !showOracleBasis },
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Cone: ${if (showCone) "ON" else "OFF"}",
+                    color = if (showCone) BrandAccent else TextTertiary,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.clickable { showCone = !showCone },
+                )
+                Text(
+                    text = "Basis: ${if (showOracleBasis) "ON" else "OFF"}",
+                    color = if (showOracleBasis) BrandNeural else TextTertiary,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.clickable { showOracleBasis = !showOracleBasis },
+                )
+            }
         }
-
-        Text(
-            text = "PRICE CHART",
-            color = org.daemonlogic.scry.ui.theme.TextTertiary,
-            fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-            style = MaterialTheme.typography.labelSmall,
-        )
         key(selectedSymbol) {
             SpotPredictionOverlayChart(
                 spotSeries =
@@ -564,6 +554,7 @@ fun PredictionScreen(
             prediction = selectedRow,
             aligned = selectedAligned,
             spotPrice = alignedSpot,
+            marketImpliedUpProb = predictionUiState.marketImpliedUpProb,
         )
 
         PredictionLedgerSection(
@@ -591,59 +582,5 @@ fun PredictionScreen(
             hoveredPredictionId = hoveredPredictionId,
             onPredictionHovered = { hoveredPredictionId = it },
         )
-
-        if (selectedRow != null) {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(
-                            androidx.compose.foundation.shape
-                                .RoundedCornerShape(10.dp),
-                        ).background(org.daemonlogic.scry.ui.theme.BrandSurface)
-                        .border(
-                            1.dp,
-                            org.daemonlogic.scry.ui.theme.BrandBorder,
-                            androidx.compose.foundation.shape
-                                .RoundedCornerShape(10.dp),
-                        ).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "TRACK RECORD DETAIL",
-                    color = org.daemonlogic.scry.ui.theme.TextTertiary,
-                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Asset: ${selectedRow.symbol}",
-                        color = org.daemonlogic.scry.ui.theme.TextPrimary,
-                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        text = "Horizon: ${selectedRow.horizonLabel}",
-                        color = org.daemonlogic.scry.ui.theme.TextPrimary,
-                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Predicted: ${Formatters.formatPrice5Dec(selectedRow.predictedPrice)}",
-                        color = org.daemonlogic.scry.ui.theme.TextPrimary,
-                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        text = "Realized: ${selectedRow.realizedPrice?.let { Formatters.formatPrice5Dec(it) } ?: "--"}",
-                        color = org.daemonlogic.scry.ui.theme.TextPrimary,
-                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        }
     }
 }

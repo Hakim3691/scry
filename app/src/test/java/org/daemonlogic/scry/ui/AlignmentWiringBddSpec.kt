@@ -35,7 +35,7 @@ class AlignmentWiringBddSpec {
         assertTrue(screen.contains("selectedSpotPrice = alignedSpot"))
         assertTrue(screen.contains("spotPrice = alignedSpot"))
         assertTrue(screen.contains("spotPrice = alignedSpot"))
-        assertTrue(screen.contains("Spot \${Formatters.formatPrice5Dec"))
+        assertTrue(screen.contains("HeaderStrip("))
     }
 
     @Test

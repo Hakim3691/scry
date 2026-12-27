@@ -93,6 +93,7 @@ fun DecisionStrip(
             UpDownCard(
                 label = "Up",
                 percent = pUp * 100.0,
+                marketPercent = marketImpliedUpProb?.let { it * 100.0 },
                 color = upColor,
                 highlighted = favoredUp,
                 modifier = Modifier.weight(1f),
@@ -100,42 +101,10 @@ fun DecisionStrip(
             UpDownCard(
                 label = "Down",
                 percent = pDown * 100.0,
+                marketPercent = marketImpliedUpProb?.let { (1.0 - it).coerceAtLeast(0.0) * 100.0 },
                 color = downColor,
                 highlighted = !favoredUp,
                 modifier = Modifier.weight(1f),
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Market Up: ${marketImpliedUpProb?.let { String.format(Locale.US, "%.1f", it * 100.0) + "%" } ?: "--"}",
-                color = if (marketImpliedUpProb != null) org.daemonlogic.scry.ui.theme.BrandNeural else TextTertiary,
-                fontSize = 9.sp,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Text(
-                text = "Chronos-3 Up: ${String.format(Locale.US, "%.1f", pUp * 100.0)}%",
-                color = TextSecondary,
-                fontSize = 9.sp,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                maxLines = 1,
-                softWrap = false,
-            )
-            val edgePoints = marketImpliedUpProb?.let { (it - pUp) * 100.0 }
-            Text(
-                text = "Edge: ${edgePoints?.let { String.format(Locale.US, "%+.1f", it) + "pp" } ?: "--"}",
-                color =
-                    when {
-                        edgePoints == null -> TextTertiary
-                        edgePoints >= 0.0 -> BrandBullish
-                        else -> BrandBearish
-                    },
-                fontSize = 9.sp,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                maxLines = 1,
-                softWrap = false,
             )
         }
 
@@ -163,6 +132,7 @@ fun DecisionStrip(
 private fun UpDownCard(
     label: String,
     percent: Double,
+    marketPercent: Double?,
     color: Color,
     highlighted: Boolean,
     modifier: Modifier = Modifier,
@@ -177,6 +147,14 @@ private fun UpDownCard(
     ) {
         Text(text = label, color = color, fontSize = 10.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
         Text(text = String.format(Locale.US, "%.2f", percent) + "%", color = TextPrimary, fontSize = 16.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text(
+            text = "Market ${marketPercent?.let { String.format(Locale.US, "%.0f", it) + "%" } ?: "--"}",
+            color = if (marketPercent != null) org.daemonlogic.scry.ui.theme.BrandNeural else TextTertiary,
+            fontSize = 9.sp,
+            fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 // singleLine = true

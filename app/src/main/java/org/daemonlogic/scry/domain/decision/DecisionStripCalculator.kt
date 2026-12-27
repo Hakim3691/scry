@@ -3,7 +3,6 @@ package org.daemonlogic.scry.domain.decision
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 object DecisionStripCalculator {
     data class Result(
@@ -37,8 +36,8 @@ object DecisionStripCalculator {
         ms: Long,
         includeDate: Boolean,
     ): String {
+        // Local device time zone: the round window matches the clock on the phone.
         val sdf = SimpleDateFormat(if (includeDate) "MMM dd HH:mm:ss" else "HH:mm:ss", Locale.US)
-        sdf.timeZone = TimeZone.getTimeZone("UTC")
         return sdf.format(Date(ms))
     }
 
@@ -49,11 +48,7 @@ object DecisionStripCalculator {
         return String.format(Locale.US, "%02d:%02d", mins, secs)
     }
 
-    private fun dayKey(ms: Long): String {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        sdf.timeZone = TimeZone.getTimeZone("UTC")
-        return sdf.format(Date(ms))
-    }
+    private fun dayKey(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
 
     /**
      * Payoff math (fee-inclusive round trip, documented for tests):

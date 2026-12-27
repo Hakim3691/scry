@@ -56,7 +56,6 @@ import org.daemonlogic.scry.ui.theme.TextTertiary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 import kotlin.math.max
 
 /**
@@ -213,21 +212,14 @@ fun PredictionLedgerSection(
 
         // Responsive table: ASSET and HORIZON stay pinned, the remaining columns
         // scroll together on one shared state, so no header is clipped at 360dp.
-        val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
         val roundFmt = SimpleDateFormat("HH:mm", Locale.US)
-        timeFmt.timeZone = TimeZone.getTimeZone("UTC")
-        roundFmt.timeZone = TimeZone.getTimeZone("UTC")
 
-        fun dayKey(ms: Long): String {
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            sdf.timeZone = TimeZone.getTimeZone("UTC")
-            return sdf.format(Date(ms))
-        }
+        // All times use the device's local time zone, so the ledger matches the phone clock.
+        fun dayKey(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
 
         fun formatTargetTime(ms: Long): String {
             val includeDate = dayKey(ms) != dayKey(syncedNow)
             val sdf = SimpleDateFormat(if (includeDate) "MMM dd HH:mm:ss" else "HH:mm:ss", Locale.US)
-            sdf.timeZone = TimeZone.getTimeZone("UTC")
             return sdf.format(Date(ms))
         }
         val tableRows =
@@ -246,7 +238,7 @@ fun PredictionLedgerSection(
                             modifier = Modifier.width(60.dp),
                         )
                         Text(
-                            text = item.horizonLabel,
+                            text = item.horizonId,
                             color = BrandNeural,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
@@ -322,7 +314,6 @@ fun PredictionLedgerSection(
                                     } else {
                                         roundFmt
                                     }
-                                windowFmt.timeZone = TimeZone.getTimeZone("UTC")
                                 val roundWindow = "${windowFmt.format(Date(roundStartMs))}\u2013${windowFmt.format(Date(item.targetTimestamp))}"
                                 Column {
                                     Text(
@@ -439,7 +430,7 @@ fun PredictionLedgerSection(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(text = "Target: ${if (item.targetTimestamp > 0L) item.targetTimestamp else "--"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text(text = "Target: ${if (item.targetTimestamp > 0L) formatTargetTime(item.targetTimestamp) else "--"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                                 Text(text = "Predicted: ${Formatters.formatPrice5Dec(item.predictedPrice)}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                                 Text(text = "Realized: ${item.realizedPrice?.let { Formatters.formatPrice5Dec(it) } ?: "--"}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                                 Text(text = "Deviation: ${item.errorPct?.let { String.format(Locale.US, "%.2f", it) } ?: "--"}%", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)

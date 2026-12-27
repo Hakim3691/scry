@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,7 +40,6 @@ import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandBullish
-import org.daemonlogic.scry.ui.theme.BrandCard
 import org.daemonlogic.scry.ui.theme.BrandNeural
 import org.daemonlogic.scry.ui.theme.BrandSurface
 import org.daemonlogic.scry.ui.theme.TextPrimary
@@ -137,28 +134,23 @@ fun SpotPredictionOverlayChart(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Spot ${if (spotPrice > 0.0) String.format(java.util.Locale.US, "%.5f", spotPrice) else "--"}",
+                text = "Spot ${if (spotPrice > 0.0) String.format(java.util.Locale.US, "%.5f", spotPrice) else "--"} \u00b7 Target ${targetPrice?.let { String.format(java.util.Locale.US, "%.5f", it) } ?: "--"}",
                 color = TextSecondary,
                 fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Target ${targetPrice?.let { String.format(java.util.Locale.US, "%.5f", it) } ?: "--"}",
-                color = BrandAmber,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.weight(1f))
-            // Oracle basis badge
+            // Oracle basis micro-label
             if (showOracleBasis) {
                 val basisText =
                     if (oracleBasisOffsetUsd == null) {
-                        "Basis: Unavailable (Spot-only)"
+                        "Basis (Spot - Ref): N/A"
                     } else if (isBasisStale) {
-                        "Basis: stale"
+                        "Basis (Spot - Ref): stale"
                     } else {
-                        "Basis: ${String.format(java.util.Locale.US, "%.5f", oracleBasisOffsetUsd)}"
+                        "Basis (Spot - Ref): ${String.format(java.util.Locale.US, "%.5f", oracleBasisOffsetUsd)}"
                     }
                 Text(
                     text = basisText,
@@ -434,49 +426,6 @@ fun SpotPredictionOverlayChart(
 
         // Off-screen expiry indicators (clamped +expiry).
         // Drawn as small text via Compose overlay list.
-
-        // Directional callout chips (compact), hidden when ALL is active (tap-to-inspect).
-        if (horizonFilter != "ALL" && filteredPredictions.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp),
-                contentPadding =
-                    androidx.compose.foundation.layout
-                        .PaddingValues(end = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(filteredPredictions.take(6).size) { index ->
-                    val row = filteredPredictions.take(6)[index]
-                    val emphasized = row.gateReason.equals("TRADE", ignoreCase = true)
-                    val muted = row.gateReason.equals("WIDE CONE", ignoreCase = true) || row.gateReason.equals("NO TRADE", ignoreCase = true)
-                    val settlementLabel = if (row.settled) "Settled" else "Pending Settlement"
-                    Box(
-                        modifier =
-                            Modifier
-                                .background(
-                                    if (emphasized) BrandAccent.copy(alpha = 0.18f) else BrandCard,
-                                    RoundedCornerShape(4.dp),
-                                ).padding(horizontal = 4.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "${row.horizonId} ${if (row.pUp >= row.pDown) "UP" else "DOWN"} edge ${String.format(java.util.Locale.US, "%.3f", row.netEdge)} ${row.gateReason.ifBlank { "--" }} $settlementLabel",
-                            color =
-                                if (emphasized) {
-                                    BrandAccent
-                                } else if (muted) {
-                                    TextTertiary.copy(alpha = 0.5f)
-                                } else {
-                                    TextTertiary
-                                },
-                            fontSize = 8.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

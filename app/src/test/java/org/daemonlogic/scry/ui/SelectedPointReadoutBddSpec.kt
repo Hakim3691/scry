@@ -28,26 +28,26 @@ class SelectedPointReadoutBddSpec {
     }
 
     @Test
-    fun `readout shows basis unavailability and oracle basis value`() {
+    fun `readout shows the human readable grid labels`() {
         val readout =
             repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt").readText()
-        assertTrue(readout.contains("Oracle Basis"))
-        assertTrue(readout.contains("oracleBasisOffsetUsd"))
-        assertTrue(readout.contains("spot - oracleReference"))
+        listOf(
+            "Spot Price",
+            "Price to Beat",
+            "Basis Offset",
+            "Distance to Target",
+            "Chronos Up / Down",
+            "Market Up / Down",
+            "Net Edge",
+            "Settlement Status",
+        ).forEach { label -> assertTrue(readout.contains(label)) }
     }
 
     @Test
-    fun `readout shows crosshair fields`() {
+    fun `readout shows basis value and oracle basis field`() {
         val readout =
             repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt").readText()
-        assertTrue(readout.contains("Timestamp:"))
-        assertTrue(readout.contains("Binance Spot price:"))
-        assertTrue(readout.contains("Distance to target:"))
-        assertTrue(readout.contains("pUp:"))
-        assertTrue(readout.contains("pDown:"))
-        assertTrue(readout.contains("Yes ask:"))
-        assertTrue(readout.contains("Net edge:"))
-        assertTrue(readout.contains("Gate reason:"))
-        assertTrue(readout.contains("Settlement:"))
+        assertTrue(readout.contains("Basis Offset"))
+        assertTrue(readout.contains("oracleBasisOffsetUsd"))
     }
 }
