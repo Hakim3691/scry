@@ -53,7 +53,7 @@ data class PredictionMarketSnapshot(
  * are discarded, and emissions are throttled so the UI cannot be flooded.
  */
 class PredictFunClient(
-    private val apiKey: String = BuildConfig.PREDICT_FUN_API_KEY,
+    private val apiKey: String = BuildConfig.PREDICT_FUN_API_KEY.trim(),
 ) {
     companion object {
         const val REST_BASE = "https://api.predict.fun"
@@ -113,7 +113,13 @@ class PredictFunClient(
     ): String? {
         if (!isConfigured || symbol.isBlank() || roundEndMs <= 0L) return null
         for (series in seriesFor(symbol, horizon)) {
-            val payload = runCatching { rest("/v1/series/${series.slug}/rounds") }.getOrNull() ?: continue
+            val payload =
+                try {
+                    rest("/v1/series/${series.slug}/rounds")
+                } catch (e: IOException) {
+                    if (e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true) throw e
+                    null
+                } ?: continue
             resolveMarketIdFromRounds(payload, symbol, roundEndMs)?.let { return it }
         }
         return null
@@ -126,7 +132,13 @@ class PredictFunClient(
     ): List<SeriesEntry> {
         val now = System.currentTimeMillis()
         if (seriesCache.isEmpty() || now - seriesCacheAtMs > SERIES_CACHE_MS) {
-            val payload = runCatching { rest("/v1/series") }.getOrNull()
+            val payload =
+                try {
+                    rest("/v1/series")
+                } catch (e: IOException) {
+                    if (e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true) throw e
+                    null
+                }
             if (payload != null) {
                 seriesCache = parseSeries(payload)
                 seriesCacheAtMs = now

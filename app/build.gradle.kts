@@ -35,7 +35,12 @@ val localProperties =
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
   }
-val predictFunApiKey = localProperties.getProperty("PREDICT_FUN_API_KEY").orEmpty()
+val predictFunApiKeyRaw =
+  localProperties.getProperty("PREDICT_FUN_API_KEY")
+    ?: project.findProperty("PREDICT_FUN_API_KEY")?.toString()
+    ?: System.getenv("PREDICT_FUN_API_KEY")
+    ?: ""
+val predictFunApiKey = predictFunApiKeyRaw.trim()
 
 val versionCodeBase = 20_000_000
 val tagVersionStep = 10_000
@@ -87,7 +92,11 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    buildConfigField("String", "PREDICT_FUN_API_KEY", "\"$predictFunApiKey\"")
+    buildConfigField(
+      "String",
+      "PREDICT_FUN_API_KEY",
+      "\"${predictFunApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+    )
 
     ndkVersion = "27.0.12077973"
 

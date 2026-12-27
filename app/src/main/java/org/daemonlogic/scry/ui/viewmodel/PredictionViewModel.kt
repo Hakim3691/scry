@@ -79,7 +79,7 @@ class PredictionViewModel(
         resolveMarketJob?.cancel()
         if (!client.isConfigured) {
             bindPredictionMarket(marketId = "", chronosSpotUpProb = chronosSpotUpProb)
-            _uiState.value = _uiState.value.copy(predictionMarketStatus = "Predict.fun key not set")
+            _uiState.value = _uiState.value.copy(predictionMarketStatus = "MISSING_API_KEY")
             return
         }
         resolveMarketJob =
@@ -87,14 +87,22 @@ class PredictionViewModel(
                 val marketId =
                     runCatching { client.resolveMarketId(symbol, horizon, roundEndMs) }
                         .onFailure { error ->
+                            val message = error.message.orEmpty()
+                            val status =
+                                if (message.contains("HTTP 401") || message.contains("HTTP 403")) {
+                                    "MISSING_API_KEY"
+                                } else {
+                                    "Predict.fun: ${message.ifBlank { "lookup failed" }}"
+                                }
                             _uiState.value =
-                                _uiState.value.copy(
-                                    predictionMarketStatus = "Predict.fun: ${error.message ?: "lookup failed"}",
-                                )
+                                _uiState.value.copy(predictionMarketStatus = status)
                         }.getOrNull()
                 if (marketId == null) {
+                    val authFailed = _uiState.value.predictionMarketStatus == "MISSING_API_KEY"
                     clearPredictionMarket()
-                    if (client.isConfigured) {
+                    if (authFailed) {
+                        _uiState.value = _uiState.value.copy(predictionMarketStatus = "MISSING_API_KEY")
+                    } else if (client.isConfigured) {
                         _uiState.value = _uiState.value.copy(predictionMarketStatus = "Predict.fun round not found")
                     }
                 } else {
@@ -130,7 +138,7 @@ class PredictionViewModel(
             )
 
         if (!client.isConfigured) {
-            _uiState.value = _uiState.value.copy(predictionMarketStatus = "Predict.fun key not set")
+            _uiState.value = _uiState.value.copy(predictionMarketStatus = "MISSING_API_KEY")
             return
         }
 
