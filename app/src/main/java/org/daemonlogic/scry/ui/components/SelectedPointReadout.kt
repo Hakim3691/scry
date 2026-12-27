@@ -66,60 +66,68 @@ fun SelectedPointReadout(
     val staleness = if (aligned?.isBasisStale == true) "stale" else "fresh"
     val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
+    // Spot is shown in the hero row and in the chart callout pill, so the grid repeats it
+    // only while scrubbing a settled (historical) row, where the live value is not the
+    // value that was forecast.
     val cells =
-        listOf(
-            ReadoutCell(
-                label = "Spot Price",
-                value = if (spotPrice > 0.0) Formatters.formatPrice5Dec(spotPrice) else "N/A",
-                hint = "Latest Binance Spot price for the selected asset.",
-            ),
-            ReadoutCell(
-                label = "Price to Beat",
-                value = Formatters.formatPrice5Dec(prediction.basePrice),
-                color = BrandAmber,
-                hint = "Target price the live price must beat at the round close.",
-            ),
-            ReadoutCell(
-                label = "Basis Offset",
-                value = basisValue?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
-                hint = "Spot minus the oracle reference price, in USD. It shows how far Spot sits from the oracle feed. Source: $oracleSourceLabel, $staleness.",
-            ),
-            ReadoutCell(
-                label = "Distance to Target",
-                value = distance?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
-                hint = "How far the live Spot price must move to reach the price to beat.",
-            ),
-            ReadoutCell(
-                label = "Chronos Up / Down",
-                value = String.format(Locale.US, "%.1f%% / %.1f%%", prediction.pUp * 100.0, prediction.pDown * 100.0),
-                hint = "Chronos-3 model probability that the price closes up or down.",
-            ),
-            ReadoutCell(
-                label = "Market Up / Down",
-                value =
-                    marketImpliedUpProb?.let {
-                        String.format(
-                            Locale.US,
-                            "%.1f%% / %.1f%%",
-                            it * 100.0,
-                            (1.0 - it).coerceAtLeast(0.0) * 100.0,
-                        )
-                    } ?: "--",
-                color = if (marketImpliedUpProb != null) BrandNeural else TextTertiary,
-                hint = "Predict.fun market-implied odds, read from the live quote.",
-            ),
-            ReadoutCell(
-                label = "Net Edge",
-                value = String.format(Locale.US, "%.4f", prediction.netEdge),
-                hint = "Model probability minus market-implied probability, after fees.",
-            ),
-            ReadoutCell(
-                label = "Settlement Status",
-                value = settlement,
-                color = if (prediction.settled) TextPrimary else BrandAmber,
-                hint = "Pending until the round closes, then hit or miss.",
-            ),
-        )
+        buildList {
+            if (prediction.settled) {
+                add(
+                    ReadoutCell(
+                        label = "Spot Price",
+                        value = if (spotPrice > 0.0) Formatters.formatPrice5Dec(spotPrice) else "N/A",
+                        hint = "Binance Spot price at the historical crosshair you are inspecting.",
+                    ),
+                )
+            }
+            add(
+                ReadoutCell(
+                    label = "Price to Beat",
+                    value = Formatters.formatPrice5Dec(prediction.basePrice),
+                    color = BrandAmber,
+                    hint = "Target price the live price must beat at the round close.",
+                ),
+            )
+            add(
+                ReadoutCell(
+                    label = "Basis Offset",
+                    value = basisValue?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
+                    hint = "Spot minus the oracle reference price, in USD. It shows how far Spot sits from the oracle feed. Source: $oracleSourceLabel, $staleness.",
+                ),
+            )
+            add(
+                ReadoutCell(
+                    label = "Distance to Target",
+                    value = distance?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
+                    hint = "How far the live Spot price must move to reach the price to beat.",
+                ),
+            )
+            // Chronos and Net edge already headline the Up / Down decision cards.
+            add(
+                ReadoutCell(
+                    label = "Market Up / Down",
+                    value =
+                        marketImpliedUpProb?.let {
+                            String.format(
+                                Locale.US,
+                                "%.1f%% / %.1f%%",
+                                it * 100.0,
+                                (1.0 - it).coerceAtLeast(0.0) * 100.0,
+                            )
+                        } ?: "--",
+                    color = if (marketImpliedUpProb != null) BrandNeural else TextTertiary,
+                    hint = "Predict.fun market-implied odds, read from the live quote.",
+                ),
+            )
+            add(
+                ReadoutCell(
+                    label = "Settlement Status",
+                    value = settlement,
+                    color = if (prediction.settled) TextPrimary else BrandAmber,
+                    hint = "Pending until the round closes, then hit or miss.",
+                ),
+            )
+        }
 
     Column(
         modifier =

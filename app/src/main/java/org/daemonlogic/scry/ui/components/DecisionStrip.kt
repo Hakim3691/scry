@@ -83,12 +83,8 @@ fun DecisionStrip(
                 .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "Round: ${result.roundWindow}", color = TextPrimary, fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
-            Text(text = "Countdown: ${result.countdown}", color = if (result.isNearExpiry || result.isRoundExpired) Color(0xFFFF5252) else TextSecondary, fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
-            Text(text = "Market: ${result.marketPhase}", color = if (result.marketPhase == "LIVE") Color(0xFF4CAF50) else Color(0xFFFF5252), fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
-        }
-
+        // The round window and countdown live in the round strip above the chart, so
+        // this card opens straight on the Up / Down probabilities.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             UpDownCard(
                 label = "Up",

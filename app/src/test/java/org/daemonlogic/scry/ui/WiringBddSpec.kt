@@ -33,7 +33,7 @@ class WiringBddSpec {
     fun `coin dropdown is wired into prediction screen`() {
         val start = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/ScryStartScreen.kt").readText()
         val prediction = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt").readText()
-        assertTrue(!start.contains("CoinDropdown("))
+        assertTrue(start.contains("CoinDropdown("))
         assertTrue(prediction.contains("CoinDropdown("))
     }
 

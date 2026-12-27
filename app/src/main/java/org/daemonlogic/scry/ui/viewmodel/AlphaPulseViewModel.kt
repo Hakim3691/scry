@@ -91,6 +91,11 @@ data class AlphaPulseUiState(
      * the header chrome.
      */
     val allActiveCoins: List<ScreenedCoin> = emptyList(),
+    /**
+     * When [allActiveCoins] was last written with a Spot price snapshot, or 0 when
+     * unknown. The start screen shows a quick-pick price only while this is fresh.
+     */
+    val universeUpdatedAtMs: Long = 0L,
     val selectedSymbol: String = "",
     val under10Only: Boolean = false,
     /** v1.1.3: ALL ACTIVE — true bypasses the quant screen and offers every active pair. */
@@ -653,7 +658,7 @@ class AlphaPulseViewModel(
                         .getOrNull()
                         .orEmpty()
                 if (coins.isNotEmpty()) {
-                    _uiState.update { it.copy(allActiveCoins = coins) }
+                    _uiState.update { it.copy(allActiveCoins = coins, universeUpdatedAtMs = System.currentTimeMillis()) }
                 }
             }
     }
@@ -681,7 +686,7 @@ class AlphaPulseViewModel(
                         .getOrNull()
                         .orEmpty()
                 if (fresh.isNotEmpty()) {
-                    _uiState.update { it.copy(allActiveCoins = fresh) }
+                    _uiState.update { it.copy(allActiveCoins = fresh, universeUpdatedAtMs = System.currentTimeMillis()) }
                 }
             }
     }
@@ -694,7 +699,7 @@ class AlphaPulseViewModel(
                 .getOrNull()
                 .orEmpty()
         if (cached.isNotEmpty()) {
-            _uiState.update { it.copy(allActiveCoins = cached) }
+            _uiState.update { it.copy(allActiveCoins = cached, universeUpdatedAtMs = System.currentTimeMillis()) }
         }
         return cached
     }
@@ -1076,6 +1081,7 @@ class AlphaPulseViewModel(
                 // A successful run replaces the full active list outright; a failed
                 // run (empty list) keeps what was loaded before, like the cache rule.
                 allActiveCoins = refresh.activeCoins.ifEmpty { state.allActiveCoins },
+                universeUpdatedAtMs = if (refresh.activeCoins.isNotEmpty()) System.currentTimeMillis() else state.universeUpdatedAtMs,
                 snackbarMessage = notice ?: state.snackbarMessage,
             )
         }
@@ -1103,7 +1109,7 @@ class AlphaPulseViewModel(
                     current.allActiveCoins + coin
                 }
             current
-                .copy(allActiveCoins = active)
+                .copy(allActiveCoins = active, universeUpdatedAtMs = if (current.universeUpdatedAtMs > 0L) current.universeUpdatedAtMs else System.currentTimeMillis())
                 .withSelection(symbol, coin)
                 .copy(isEvaluating = true, evaluationError = null)
         }

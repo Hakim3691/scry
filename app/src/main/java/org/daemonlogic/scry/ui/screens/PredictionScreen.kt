@@ -51,6 +51,7 @@ import org.daemonlogic.scry.ui.components.HeaderStrip
 import org.daemonlogic.scry.ui.components.PredictionLedgerSection
 import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.daemonlogic.scry.ui.components.SpotPredictionOverlayChart
+import org.daemonlogic.scry.ui.model.ScryUiState
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandDark
@@ -431,7 +432,6 @@ fun PredictionScreen(
 
         HeaderStrip(
             priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow?.basePrice,
-            spotPrice = alignedSpot,
             roundStartMs = stripRow?.let { it.targetTimestamp - it.minutes * 60_000L } ?: 0L,
             roundEndMs = stripRow?.targetTimestamp ?: 0L,
             clockOffsetMs = clockOffsetMs,
@@ -544,43 +544,50 @@ fun PredictionScreen(
             )
         }
 
+        // One presentation projection owns the card counts, so the readout and the
+        // PRICE PREDICTION card can each render at most once.
+        val scryUiState = ScryUiState.ACTIVE_SCREEN
         val readoutId = hoveredPredictionId ?: selectedPredictionId
         val selectedRow =
             (predictionUiState.predictions.filter { it.symbol.equals(selectedSymbol, ignoreCase = true) })
                 .firstOrNull { it.id == readoutId }
         val selectedAligned = selectedRow?.let { alignedFor(it) }
 
-        SelectedPointReadout(
-            prediction = selectedRow,
-            aligned = selectedAligned,
-            spotPrice = alignedSpot,
-            marketImpliedUpProb = predictionUiState.marketImpliedUpProb,
-        )
+        if (scryUiState.crosshairCardCount == 1) {
+            SelectedPointReadout(
+                prediction = selectedRow,
+                aligned = selectedAligned,
+                spotPrice = alignedSpot,
+                marketImpliedUpProb = predictionUiState.marketImpliedUpProb,
+            )
+        }
 
-        PredictionLedgerSection(
-            horizonFilter = horizonFilter,
-            onFilterChange = { vm?.setHorizonFilter(it) },
-            onClearClick = { vm?.clearLedger() },
-            onExportClick = { vm?.exportAndShareAuditCsv() },
-            rows = rows,
-            basisOf = { row ->
-                val rowSpot = spotPrices[row.symbol] ?: alignedSpot
-                if (rowSpot > 0.0) {
-                    alignedFor(row)?.oracleBasisOffsetUsd
-                        ?: if (AssetOracleRegistry.isMapped(row.symbol)) row.oracleBasisOffsetUsd else null
-                } else {
-                    row.oracleBasisOffsetUsd
-                }
-            },
-            alignmentOf = { row -> alignedFor(row) },
-            emptyMessage = emptyMessage,
-            clockOffsetMs = clockOffsetMs,
-            showSettled = predictionUiState.showSettled,
-            onToggleSettled = { value -> predictionViewModel?.setShowSettled(value) },
-            selectedPredictionId = selectedPredictionId,
-            onPredictionSelected = { selectedPredictionId = it },
-            hoveredPredictionId = hoveredPredictionId,
-            onPredictionHovered = { hoveredPredictionId = it },
-        )
+        if (scryUiState.predictionCardCount == 1) {
+            PredictionLedgerSection(
+                horizonFilter = horizonFilter,
+                onFilterChange = { vm?.setHorizonFilter(it) },
+                onClearClick = { vm?.clearLedger() },
+                onExportClick = { vm?.exportAndShareAuditCsv() },
+                rows = rows,
+                basisOf = { row ->
+                    val rowSpot = spotPrices[row.symbol] ?: alignedSpot
+                    if (rowSpot > 0.0) {
+                        alignedFor(row)?.oracleBasisOffsetUsd
+                            ?: if (AssetOracleRegistry.isMapped(row.symbol)) row.oracleBasisOffsetUsd else null
+                    } else {
+                        row.oracleBasisOffsetUsd
+                    }
+                },
+                alignmentOf = { row -> alignedFor(row) },
+                emptyMessage = emptyMessage,
+                clockOffsetMs = clockOffsetMs,
+                showSettled = predictionUiState.showSettled,
+                onToggleSettled = { value -> predictionViewModel?.setShowSettled(value) },
+                selectedPredictionId = selectedPredictionId,
+                onPredictionSelected = { selectedPredictionId = it },
+                hoveredPredictionId = hoveredPredictionId,
+                onPredictionHovered = { hoveredPredictionId = it },
+            )
+        }
     }
 }

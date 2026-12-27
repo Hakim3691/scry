@@ -43,7 +43,6 @@ import org.daemonlogic.scry.ui.theme.BrandBullish
 import org.daemonlogic.scry.ui.theme.BrandNeural
 import org.daemonlogic.scry.ui.theme.BrandSurface
 import org.daemonlogic.scry.ui.theme.TextPrimary
-import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 
 /**
@@ -128,21 +127,13 @@ fun SpotPredictionOverlayChart(
         }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Legend / badges row
+        // Basis micro-label only: Spot and Target are already shown in the hero row,
+        // the round strip and the right-edge callout pills.
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
         ) {
-            Text(
-                text = "Spot ${if (spotPrice > 0.0) String.format(java.util.Locale.US, "%.5f", spotPrice) else "--"} \u00b7 Target ${targetPrice?.let { String.format(java.util.Locale.US, "%.5f", it) } ?: "--"}",
-                color = TextSecondary,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            // Oracle basis micro-label
             if (showOracleBasis) {
                 val basisText =
                     if (oracleBasisOffsetUsd == null) {
@@ -157,6 +148,8 @@ fun SpotPredictionOverlayChart(
                     color = if (oracleBasisOffsetUsd == null) BrandAmber else TextTertiary,
                     fontSize = 9.sp,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

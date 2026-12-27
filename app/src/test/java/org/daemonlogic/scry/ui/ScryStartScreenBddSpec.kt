@@ -44,35 +44,39 @@ class ScryStartScreenBddSpec {
     }
 
     @Test
-    fun `given the start screen source when read then the screened universe card lists coins from ui state and selects with selectCoin`() {
+    fun `given the start screen source when read then it has a single asset dropdown and no duplicate selector`() {
         val screen =
             repoFile(
                 "app/src/main/java/org/daemonlogic/scry/ui/screens/ScryStartScreen.kt",
             ).readText()
-        val card =
-            repoFile(
-                "app/src/main/java/org/daemonlogic/scry/ui/components/ScreenedUniverseCard.kt",
-            ).readText()
 
         assertTrue(
             "The start screen must read the shared universe state",
-            screen.contains("uiState") && screen.contains("ScreenedUniverseCard("),
+            screen.contains("uiState") && screen.contains("CoinDropdown("),
         )
         assertTrue(
-            "Choosing a coin row must call selectCoin",
-            screen.contains("selectCoin(") && card.contains("onSelectCoin("),
+            "Choosing a coin must call selectCoin",
+            screen.contains("selectCoin(") && screen.contains("onCoinSelected()"),
         )
         assertTrue(
-            "The selector must keep the AlphaPulse searchable combo affordance",
-            card.contains("universe_selector_trigger") && card.contains("Search coin"),
+            "The start screen must have exactly one asset dropdown",
+            screen.split("CoinDropdown(").size - 1 == 1,
         )
         assertTrue(
-            "The selector must keep the universe visibility logic",
-            card.contains("UniverseSelectionLabel.visible("),
+            "The start screen must not render a duplicate pill selector",
+            !screen.contains("Select Coin..."),
         )
         assertTrue(
-            "The dropdown rows must be numbered with reference prices",
-            card.contains("universe_option_") && card.contains("formatPrice(coin.lastPrice)"),
+            "Quick picks must use a FlowRow with equal chip heights",
+            screen.contains("FlowRow(") && screen.contains("height(44.dp)"),
+        )
+        assertTrue(
+            "Quick picks must bind prices through ScryQuickPick.priceText",
+            screen.contains("ScryQuickPick.priceText"),
+        )
+        assertTrue(
+            "The start screen must not hardcode stale quick-pick prices",
+            !screen.contains("49,196.50000") && !screen.contains("1,576.40000"),
         )
     }
 

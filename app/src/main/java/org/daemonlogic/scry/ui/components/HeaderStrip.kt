@@ -3,7 +3,6 @@ package org.daemonlogic.scry.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,7 +24,6 @@ import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
-import org.daemonlogic.scry.ui.theme.TextTertiary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,14 +31,14 @@ import java.util.Locale
 /**
  * Compact round strip rendered between the live spot price and the chart.
  *
- * Shows the round window, the price to beat, the live Spot price and the
- * countdown to the round close. Times use the device's local time zone, and the
- * countdown follows the server clock offset.
+ * Shows the round window, the price to beat and the countdown to the round close.
+ * The live Spot price lives in the hero row and the chart pill, so it is not
+ * repeated here. Times use the device's local time zone, and the countdown
+ * follows the server clock offset.
  */
 @Composable
 fun HeaderStrip(
     priceToBeat: Double?,
-    spotPrice: Double,
     roundStartMs: Long,
     roundEndMs: Long,
     clockOffsetMs: Long = 0L,
@@ -80,7 +78,6 @@ fun HeaderStrip(
             "--"
         }
     val priceToBeatText = priceToBeat?.let { Formatters.formatPrice5Dec(it) } ?: "N/A"
-    val spotText = if (spotPrice > 0.0) Formatters.formatPrice5Dec(spotPrice) else "N/A"
 
     Row(
         modifier =
@@ -92,26 +89,16 @@ fun HeaderStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "Round $roundWindow \u00b7 Price to Beat $priceToBeatText",
-                color = TextPrimary,
-                fontSize = 9.sp,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "Spot $spotText",
-                color = TextTertiary,
-                fontSize = 9.sp,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = "Round $roundWindow \u00b7 Price to Beat $priceToBeatText",
+            color = TextPrimary,
+            fontSize = 9.sp,
+            fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         Text(
             text = countdown,
             color = if (countdown == "ENDED") org.daemonlogic.scry.ui.theme.BrandBearish else TextSecondary,

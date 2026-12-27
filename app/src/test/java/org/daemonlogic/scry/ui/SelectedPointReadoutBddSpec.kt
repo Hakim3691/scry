@@ -32,15 +32,17 @@ class SelectedPointReadoutBddSpec {
         val readout =
             repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt").readText()
         listOf(
-            "Spot Price",
             "Price to Beat",
             "Basis Offset",
             "Distance to Target",
-            "Chronos Up / Down",
             "Market Up / Down",
-            "Net Edge",
             "Settlement Status",
         ).forEach { label -> assertTrue(readout.contains(label)) }
+        // Spot Price, Chronos Up / Down and Net Edge must not be repeated in the grid.
+        listOf(
+            "Chronos Up / Down",
+            "Net Edge",
+        ).forEach { label -> assertTrue(!readout.contains(label)) }
     }
 
     @Test
