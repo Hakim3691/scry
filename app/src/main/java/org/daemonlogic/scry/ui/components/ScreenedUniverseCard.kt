@@ -47,7 +47,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -149,7 +148,7 @@ fun ScreenedUniverseCard(
                         text = displayLabel,
                         color = TextPrimary,
                         fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
                         fontWeight = FontWeight.Bold,
                     )
                     Icon(
@@ -231,7 +230,7 @@ fun ScreenedUniverseCard(
                                             "No matching coin"
                                         },
                                     color = TextTertiary,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
                                     fontSize = 11.sp,
                                 )
                             },
@@ -249,7 +248,7 @@ fun ScreenedUniverseCard(
                                 Text(
                                     text = "${idx + 1}. ${coin.symbol.replace("USDT", "")} (${formatPrice(coin.lastPrice)})",
                                     color = if (coin.symbol == selectedSymbol) BrandAccent else TextPrimary,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
                                     fontSize = 12.sp,
                                 )
                             },

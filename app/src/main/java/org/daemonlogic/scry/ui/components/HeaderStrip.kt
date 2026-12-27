@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,7 +87,7 @@ fun HeaderStrip(
                 text = "Price to Beat: $priceToBeatText",
                 color = TextSecondary,
                 fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -97,7 +96,7 @@ fun HeaderStrip(
                 text = "Live: $spotText  $deltaText",
                 color = TextPrimary,
                 fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -107,7 +106,7 @@ fun HeaderStrip(
             text = countdown,
             color = if (countdown == "ENDED") Color(0xFFFF5252) else TextPrimary,
             fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
@@ -117,7 +116,7 @@ fun HeaderStrip(
                 text = "Target",
                 color = BrandAmber,
                 fontSize = 8.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
@@ -126,7 +125,7 @@ fun HeaderStrip(
                 text = targetText,
                 color = TextPrimary,
                 fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
