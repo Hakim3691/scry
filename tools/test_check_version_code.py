@@ -13,16 +13,20 @@ spec.loader.exec_module(cvc)
 
 class TagVersionCodeTests(unittest.TestCase):
     def test_base_tag_v1_0_0(self):
-        self.assertEqual(cvc.tag_version_code("v1.0.0"), cvc.VERSION_CODE_BASE)
+        # 1 * 1000 + 0 * 100 + 0 = 1000
+        self.assertEqual(cvc.tag_version_code("v1.0.0"), cvc.VERSION_CODE_BASE + 1000 * 10_000)
 
     def test_v1_0_16(self):
-        self.assertEqual(cvc.tag_version_code("v1.0.16"), 20_000_000 + 16 * 10_000)
+        # 1 * 1000 + 0 * 100 + 16 = 1016
+        self.assertEqual(cvc.tag_version_code("v1.0.16"), 20_000_000 + 1016 * 10_000)
 
     def test_v1_0_100(self):
-        self.assertEqual(cvc.tag_version_code("v1.0.100"), 20_000_000 + 100 * 10_000)
+        # 1 * 1000 + 0 * 100 + 100 = 1100
+        self.assertEqual(cvc.tag_version_code("v1.0.100"), 20_000_000 + 1100 * 10_000)
 
     def test_different_minor(self):
-        self.assertEqual(cvc.tag_version_code("v2.3.7"), 20_000_000 + 7 * 10_000)
+        # 2 * 1000 + 3 * 100 + 7 = 2307
+        self.assertEqual(cvc.tag_version_code("v2.3.7"), 20_000_000 + 2307 * 10_000)
 
     def test_none_for_empty(self):
         self.assertIsNone(cvc.tag_version_code(""))
@@ -100,7 +104,7 @@ class MainFlowTests(unittest.TestCase):
         self.assertIn("does not match", out)
 
     def test_equal_fails(self):
-        with mock.patch.object(cvc, "apk_version_code", return_value=20_160_000), \
+        with mock.patch.object(cvc, "apk_version_code", return_value=30_160_000), \
              mock.patch.object(cvc, "github_get", return_value={"tag_name": "v1.0.16"}):
             code, _ = self._run_main(
                 ["check_version_code.py", "x.apk"],
@@ -109,7 +113,7 @@ class MainFlowTests(unittest.TestCase):
         self.assertEqual(code, 1)
 
     def test_lower_fails(self):
-        with mock.patch.object(cvc, "apk_version_code", return_value=20_150_000), \
+        with mock.patch.object(cvc, "apk_version_code", return_value=30_150_000), \
              mock.patch.object(cvc, "github_get", return_value={"tag_name": "v1.0.16"}):
             code, _ = self._run_main(
                 ["check_version_code.py", "x.apk"],
@@ -118,7 +122,7 @@ class MainFlowTests(unittest.TestCase):
         self.assertEqual(code, 1)
 
     def test_higher_passes(self):
-        with mock.patch.object(cvc, "apk_version_code", return_value=20_170_000), \
+        with mock.patch.object(cvc, "apk_version_code", return_value=30_170_000), \
              mock.patch.object(cvc, "github_get", return_value={"tag_name": "v1.0.16"}):
             code, out = self._run_main(
                 ["check_version_code.py", "x.apk"],
@@ -137,13 +141,13 @@ class GradleVersionCodeTests(unittest.TestCase):
         self.assertEqual(cvc.gradle_version_code("", 0, None), 20_000_000)
 
     def test_tag_with_commits(self):
-        self.assertEqual(cvc.gradle_version_code("v1.0.16", 3, 999), 20_160_003)
+        self.assertEqual(cvc.gradle_version_code("v1.0.16", 3, 999), 30_160_003)
 
     def test_commits_clamped_to_step(self):
-        self.assertEqual(cvc.gradle_version_code("v1.0.16", 9999, 999), 20_169_999)
+        self.assertEqual(cvc.gradle_version_code("v1.0.16", 9999, 999), 30_169_999)
 
     def test_negative_commits_clamped_to_zero(self):
-        self.assertEqual(cvc.gradle_version_code("v1.0.16", -5, 999), 20_160_000)
+        self.assertEqual(cvc.gradle_version_code("v1.0.16", -5, 999), 30_160_000)
 
     def test_unparseable_tag_uses_commit_count(self):
         self.assertEqual(cvc.gradle_version_code("nightly", 3, 7), 20_000_007)

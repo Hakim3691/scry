@@ -3,8 +3,8 @@
 versionCode implied by the latest published GitHub release's tag.
 
 The floor is derived from the tag name using the same scheme as
-app/build.gradle.kts (base 20_000_000 plus tag number times 10_000),
-so no APK download is needed.
+app/build.gradle.kts (base 20_000_000 plus (major * 1000 + minor * 100 +
+patch) times 10_000), so no APK download is needed.
 
 Usage:
     python3 tools/check_version_code.py <path-to-built.apk>
