@@ -36,6 +36,7 @@ fun DecisionStrip(
     isBasisStale: Boolean,
     oracleSourceLabel: String = "NONE",
     marketImpliedUpProb: Double? = null,
+    marketImpliedDownProb: Double? = null,
     pUp: Double = 0.0,
     pDown: Double = 0.0,
     gateReason: String = "",
@@ -97,7 +98,7 @@ fun DecisionStrip(
             UpDownCard(
                 label = "Down",
                 percent = pDown * 100.0,
-                marketPercent = marketImpliedUpProb?.let { (1.0 - it).coerceAtLeast(0.0) * 100.0 },
+                marketPercent = marketImpliedDownProb?.let { it * 100.0 } ?: marketImpliedUpProb?.let { (1.0 - it).coerceAtLeast(0.0) * 100.0 },
                 color = downColor,
                 highlighted = !favoredUp,
                 modifier = Modifier.weight(1f),

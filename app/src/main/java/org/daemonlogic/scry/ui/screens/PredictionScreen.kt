@@ -537,6 +537,7 @@ fun PredictionScreen(
                 isBasisStale = alignedSpotState.isBasisStale,
                 oracleSourceLabel = stripAligned?.oracleSource?.name ?: "NONE",
                 marketImpliedUpProb = predictionUiState.marketImpliedUpProb,
+                marketImpliedDownProb = predictionUiState.marketImpliedDownProb,
                 pUp = stripRow.pUp,
                 pDown = stripRow.pDown,
                 gateReason = stripRow.gateReason,

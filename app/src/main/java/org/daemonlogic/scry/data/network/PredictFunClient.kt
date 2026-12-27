@@ -40,6 +40,11 @@ data class PredictionMarketSnapshot(
     val status: String? = null,
     val decimalPrecision: Int? = null,
     val feeRateBps: Int? = null,
+    val upBestBid: Double? = null,
+    val upBestAsk: Double? = null,
+    val downBestBid: Double? = null,
+    val downBestAsk: Double? = null,
+    val marketImpliedDownProb: Double? = null,
 ) {
     /** Positive when the market prices Up higher than Chronos-3 does. */
     val edge: Double get() = marketImpliedUpProb - chronosSpotUpProb
@@ -178,16 +183,29 @@ class PredictFunClient(
         roundEndMs: Long,
     ): String? {
         val wanted = baseSymbol(symbol)
+        val wantedSlug = wanted.lowercase(java.util.Locale.US) + "-updown"
         val matches =
             roundCandidates(payload)
                 .filter { candidate ->
+                    // Strict asset + status + variant matching: never grab the first market.
+                    if (candidate.status != null && !candidate.status.equals("OPEN", ignoreCase = true)) return@filter false
+                    if (candidate.marketVariant != null && !candidate.marketVariant.equals("CRYPTO_UP_DOWN", ignoreCase = true)) return@filter false
+                    val slug = candidate.seriesSlug?.lowercase(java.util.Locale.US).orEmpty()
+                    val feed = candidate.priceFeedSymbol?.let { baseSymbol(it) }.orEmpty()
+                    val assetOk =
+                        (slug.isNotBlank() && (slug.startsWith(wanted.lowercase(java.util.Locale.US)) || slug.contains(wanted.lowercase(java.util.Locale.US) + "-updown"))) ||
+                            (feed.isNotBlank() && feed == wanted) ||
+                            (candidate.symbol != null && baseSymbol(candidate.symbol!!) == wanted)
+                    if (!assetOk) return@filter false
+                    // Reject cross-asset slugs explicitly (e.g. BNB must not bind to eth-updown-5m).
+                    if (slug.isNotBlank() && slug.contains("-updown") && !slug.startsWith(wanted.lowercase(java.util.Locale.US))) return@filter false
                     val endsAt = candidate.endsAtMs ?: return@filter false
                     kotlin.math.abs(endsAt - roundEndMs) <= ROUND_MATCH_TOLERANCE_MS
                 }.sortedBy { candidate ->
                     kotlin.math.abs((candidate.endsAtMs ?: 0L) - roundEndMs)
                 }
         matches.firstOrNull { it.symbol == wanted && wanted.isNotBlank() }?.let { return it.id }
-        return matches.singleOrNull()?.takeIf { it.symbol.isNullOrBlank() }?.id
+        return matches.firstOrNull()?.takeIf { wanted.isNotBlank() }?.id
     }
 
     /**
@@ -206,6 +224,7 @@ class PredictFunClient(
         closeSocket()
         // Keep the last good snapshot so a reconnect or rollover never blanks the strip.
 
+        // OkHttp negotiates permessage-deflate automatically; apiKey is sent via query param and header.
         val url = "$WS_BASE?apiKey=$apiKey"
         val request =
             Request
@@ -279,7 +298,8 @@ class PredictFunClient(
         if (ts < lastSeenTimestampMs) return
         lastSeenTimestampMs = ts
 
-        val upProb = upProbOf(data) ?: return
+        val quotes = outcomeQuotes(data)
+        val upProb = quotes.upMid ?: upProbOf(data) ?: return
 
         val now = System.currentTimeMillis()
         if (now - lastEmitMs < THROTTLE_MS) return
@@ -295,6 +315,11 @@ class PredictFunClient(
                 status = data.optString("status").takeIf { it.isNotBlank() },
                 decimalPrecision = data.optInt("decimalPrecision", -1).takeIf { it >= 0 },
                 feeRateBps = data.optInt("feeRateBps", -1).takeIf { it >= 0 },
+                upBestBid = quotes.upBid,
+                upBestAsk = quotes.upAsk,
+                downBestBid = quotes.downBid,
+                downBestAsk = quotes.downAsk,
+                marketImpliedDownProb = quotes.downMid,
             )
     }
 
@@ -311,6 +336,50 @@ class PredictFunClient(
         val ask = priceOf(data, "bestAsk", "bestAskPrice", "ask", "asks", "askPrice")
         if (bid == null || ask == null || bid.isNaN() || ask.isNaN()) return null
         return (bid + ask) / 2.0
+    }
+
+    /** Quotes extracted from an `outcomes[]` payload (Up/Down best bid/ask). */
+    private data class OutcomeQuotes(
+        val upBid: Double? = null,
+        val upAsk: Double? = null,
+        val downBid: Double? = null,
+        val downAsk: Double? = null,
+    ) {
+        val upMid: Double? get() = if (upBid != null && upAsk != null) (upBid + upAsk) / 2.0 else null
+        val downMid: Double? get() = if (downBid != null && downAsk != null) (downBid + downAsk) / 2.0 else null
+    }
+
+    /** Parse `outcomes[]` (bestBid/bestAsk per outcome) by name or indexSet. */
+    private fun outcomeQuotes(data: JSONObject): OutcomeQuotes {
+        val outcomes = data.optJSONArray("outcomes") ?: return OutcomeQuotes()
+        var upBid: Double? = null
+        var upAsk: Double? = null
+        var downBid: Double? = null
+        var downAsk: Double? = null
+        for (i in 0 until outcomes.length()) {
+            val outcome = outcomes.optJSONObject(i) ?: continue
+            val name = outcome.optString("name").lowercase(java.util.Locale.US)
+            val indexSet = outcome.optInt("indexSet", -1)
+            val isUp = name == "up" || name.contains("up") || indexSet == 1
+            val isDown = name == "down" || name.contains("down") || indexSet == 2
+            val bid = priceOf(outcome, "bestBid", "bestBidPrice", "bid", "bidPrice")
+            val ask = priceOf(outcome, "bestAsk", "bestAskPrice", "ask", "askPrice")
+            if (isUp) {
+                if (upBid == null) upBid = bid
+                if (upAsk == null) upAsk = ask
+            } else if (isDown) {
+                if (downBid == null) downBid = bid
+                if (downAsk == null) downAsk = ask
+            }
+        }
+        // Fall back to top-level bestBid/bestAsk when no outcomes array matched.
+        if (upBid == null && upAsk == null && downBid == null && downAsk == null) {
+            val topBid = priceOf(data, "bestBid", "bestBidPrice", "bid", "bidPrice")
+            val topAsk = priceOf(data, "bestAsk", "bestAskPrice", "ask", "askPrice")
+            upBid = topBid
+            upAsk = topAsk
+        }
+        return OutcomeQuotes(upBid = upBid, upAsk = upAsk, downBid = downBid, downAsk = downAsk)
     }
 
     /** Reads a top-of-book price whether it arrives as an object, a `[price, size]` array, or a bare number. */
@@ -363,7 +432,7 @@ class PredictFunClient(
         closeSocket()
         scope.cancel()
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        _snapshot.value = null
+        // Retain the last valid snapshot across reconnects/rollovers; do not blank the UI.
     }
 
     private fun closeSocket() {
@@ -401,7 +470,16 @@ class PredictFunClient(
     private data class RoundCandidate(
         val id: String,
         val endsAtMs: Long?,
+        val startsAtMs: Long? = null,
         val symbol: String?,
+        val seriesSlug: String? = null,
+        val marketVariant: String? = null,
+        val status: String? = null,
+        val priceFeedSymbol: String? = null,
+        val variantData: JSONObject? = null,
+        val resolutionProvider: String? = null,
+        val startPrice: Double? = null,
+        val endPrice: Double? = null,
     )
 
     private data class SeriesEntry(
@@ -422,22 +500,61 @@ class PredictFunClient(
             val markets = round.optJSONArray("markets")
             if (markets == null || markets.length() == 0) {
                 val roundId = marketIdOf(round) ?: continue
-                candidates += RoundCandidate(roundId, endsAtMsOf(round), symbolOf(round))
+                candidates += roundCandidateOf(round, round)
                 continue
             }
             for (j in 0 until markets.length()) {
                 val market = markets.optJSONObject(j) ?: continue
                 val marketId = marketIdOf(market) ?: continue
-                candidates +=
-                    RoundCandidate(
-                        id = marketId,
-                        endsAtMs = endsAtMsOf(market) ?: endsAtMsOf(round),
-                        symbol = symbolOf(market) ?: symbolOf(round),
-                    )
+                candidates += roundCandidateOf(market, round)
             }
         }
         return candidates
     }
+
+    private fun roundCandidateOf(
+        market: JSONObject,
+        round: JSONObject,
+    ): RoundCandidate {
+        val vd = market.optJSONObject("variantData") ?: round.optJSONObject("variantData")
+        return RoundCandidate(
+            id = marketIdOf(market) ?: marketIdOf(round) ?: "",
+            endsAtMs = endsAtMsOf(market) ?: endsAtMsOf(round),
+            startsAtMs = startsAtMsOf(market) ?: startsAtMsOf(round),
+            symbol = symbolOf(market) ?: symbolOf(round),
+            seriesSlug =
+                market.optString("seriesSlug").takeIf { it.isNotBlank() }
+                    ?: round.optString("seriesSlug").takeIf { it.isNotBlank() }
+                    ?: market.optString("slug").takeIf { it.isNotBlank() }
+                    ?: round.optString("slug").takeIf { it.isNotBlank() },
+            marketVariant =
+                market.optString("marketVariant").takeIf { it.isNotBlank() }
+                    ?: round.optString("marketVariant").takeIf { it.isNotBlank() }
+                    ?: vd?.optString("marketVariant")?.takeIf { it.isNotBlank() },
+            status =
+                market.optString("status").takeIf { it.isNotBlank() }
+                    ?: round.optString("status").takeIf { it.isNotBlank() },
+            priceFeedSymbol =
+                vd?.optString("priceFeedSymbol")?.takeIf { it.isNotBlank() }
+                    ?: market.optString("priceFeedSymbol").takeIf { it.isNotBlank() }
+                    ?: round.optString("priceFeedSymbol").takeIf { it.isNotBlank() },
+            variantData = vd,
+            resolutionProvider =
+                market.optString("resolutionProvider").takeIf { it.isNotBlank() }
+                    ?: round.optString("resolutionProvider").takeIf { it.isNotBlank() }
+                    ?: vd?.optString("resolutionProvider")?.takeIf { it.isNotBlank() },
+            startPrice = vd?.optDouble("startPrice", Double.NaN)?.takeIf { !it.isNaN() },
+            endPrice = vd?.optDouble("endPrice", Double.NaN)?.takeIf { !it.isNaN() },
+        )
+        // Open rounds have null startPrice/endPrice: keep Binance Spot as the live inference/chart
+        // feed and mark oracleBasisOffsetUsd stale/unavailable instead of an unanchored offset.
+    }
+
+    private fun startsAtMsOf(obj: JSONObject): Long? =
+        listOf("startsAt", "startAt", "startTime", "startMs", "openTime")
+            .firstNotNullOfOrNull { key ->
+                if (obj.has(key)) timestampMs(obj.opt(key)) else null
+            }
 
     private fun dataArray(payload: String): JSONArray? {
         try {

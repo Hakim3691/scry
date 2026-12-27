@@ -132,8 +132,7 @@ class PredictionViewModel(
         _uiState.value =
             _uiState.value.copy(
                 predictionMarketId = marketId,
-                marketImpliedUpProb = null,
-                marketImpliedDownProb = null,
+                // Retain the last good quote across reconnects/rollovers to avoid flicker.
                 predictionMarketConnected = false,
             )
 
@@ -149,15 +148,12 @@ class PredictionViewModel(
                 client.snapshot.collect { snapshot ->
                     _uiState.value =
                         if (snapshot == null) {
-                            _uiState.value.copy(
-                                marketImpliedUpProb = null,
-                                marketImpliedDownProb = null,
-                                predictionMarketConnected = false,
-                            )
+                            // Retain the last good quote; do not blank the Market strip.
+                            _uiState.value.copy(predictionMarketConnected = false)
                         } else {
                             _uiState.value.copy(
-                                marketImpliedUpProb = snapshot.marketImpliedUpProb,
-                                marketImpliedDownProb = 1.0 - snapshot.marketImpliedUpProb,
+                                marketImpliedUpProb = snapshot.upBestAsk ?: snapshot.marketImpliedUpProb,
+                                marketImpliedDownProb = snapshot.downBestAsk ?: snapshot.marketImpliedDownProb ?: (1.0 - snapshot.marketImpliedUpProb),
                                 predictionMarketConnected = true,
                                 predictionMarketStatus = snapshot.status ?: "Live",
                             )

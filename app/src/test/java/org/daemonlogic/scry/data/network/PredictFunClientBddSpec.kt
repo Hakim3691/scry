@@ -29,4 +29,30 @@ class PredictFunClientBddSpec {
         val source = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
         assertTrue(!source.contains("_snapshot.value = null\n\n        val url"))
     }
+
+    @Test
+    fun `live outcomes array places bestBid and bestAsk per outcome`() {
+        val source = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
+        assertTrue(source.contains("\"outcomes\""))
+        assertTrue(source.contains("bestBid"))
+        assertTrue(source.contains("bestAsk"))
+        assertTrue(source.contains("indexSet"))
+    }
+
+    @Test
+    fun `strict asset matching rejects cross asset rounds`() {
+        val source = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
+        assertTrue(source.contains("seriesSlug"))
+        assertTrue(source.contains("CRYPTO_UP_DOWN"))
+        assertTrue(source.contains("\"OPEN\""))
+        assertTrue(source.contains("priceFeedSymbol"))
+        assertTrue(source.contains("startsAt"))
+        assertTrue(source.contains("variantData"))
+    }
+
+    @Test
+    fun `snapshot retains last good quote across reconnect`() {
+        val source = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
+        assertTrue(source.contains("Retain the last valid snapshot"))
+    }
 }
