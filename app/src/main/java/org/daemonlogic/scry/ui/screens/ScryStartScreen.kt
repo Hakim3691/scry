@@ -40,6 +40,9 @@ import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 import org.daemonlogic.scry.ui.viewmodel.AlphaPulseViewModel
 
+/** Fixed Quick pick assets, shown in this order. */
+private val QUICK_PICK_SYMBOLS = listOf("BTC", "ETH", "BNB")
+
 @Composable
 fun ScryStartScreen(
     viewModel: AlphaPulseViewModel? = null,
@@ -52,6 +55,20 @@ fun ScryStartScreen(
         vm?.uiState?.collectAsStateWithLifecycle()
             ?: remember { mutableStateOf(null) }
     )
+
+    // Quick picks stay fixed to BTC, ETH and BNB, in that order.
+    val quickPicks =
+        remember(uiState?.allActiveCoins, uiState?.screenedCoins) {
+            val universe = uiState?.allActiveCoins.orEmpty().ifEmpty { uiState?.screenedCoins.orEmpty() }
+            QUICK_PICK_SYMBOLS
+                .mapNotNull { pick ->
+                    universe.firstOrNull {
+                        it.symbol
+                            .removeSuffix("USDT")
+                            .equals(pick, ignoreCase = true)
+                    }
+                }.ifEmpty { universe.take(QUICK_PICK_SYMBOLS.size) }
+        }
 
     Column(
         modifier =
@@ -161,7 +178,7 @@ fun ScryStartScreen(
                     fontSize = 12.sp,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (uiState?.allActiveCoins?.take(4)?.ifEmpty { uiState?.screenedCoins?.take(4).orEmpty() } ?: emptyList()).forEach { coin ->
+                    quickPicks.forEach { coin ->
                         androidx.compose.material3.Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = BrandSurface,
