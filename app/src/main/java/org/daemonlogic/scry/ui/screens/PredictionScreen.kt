@@ -479,6 +479,12 @@ fun PredictionScreen(
             )
         }
 
+        Text(
+            text = "PRICE CHART",
+            color = org.daemonlogic.scry.ui.theme.TextTertiary,
+            fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+            style = MaterialTheme.typography.labelSmall,
+        )
         key(selectedSymbol) {
             SpotPredictionOverlayChart(
                 spotSeries =
@@ -565,5 +571,59 @@ fun PredictionScreen(
             hoveredPredictionId = hoveredPredictionId,
             onPredictionHovered = { hoveredPredictionId = it },
         )
+
+        if (selectedRow != null) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(
+                            androidx.compose.foundation.shape
+                                .RoundedCornerShape(10.dp),
+                        ).background(org.daemonlogic.scry.ui.theme.BrandSurface)
+                        .border(
+                            1.dp,
+                            org.daemonlogic.scry.ui.theme.BrandBorder,
+                            androidx.compose.foundation.shape
+                                .RoundedCornerShape(10.dp),
+                        ).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "TRACK RECORD DETAIL",
+                    color = org.daemonlogic.scry.ui.theme.TextTertiary,
+                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Asset: ${selectedRow.symbol}",
+                        color = org.daemonlogic.scry.ui.theme.TextPrimary,
+                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "Horizon: ${selectedRow.horizonLabel}",
+                        color = org.daemonlogic.scry.ui.theme.TextPrimary,
+                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Predicted: ${Formatters.formatPrice5Dec(selectedRow.predictedPrice)}",
+                        color = org.daemonlogic.scry.ui.theme.TextPrimary,
+                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "Realized: ${selectedRow.realizedPrice?.let { Formatters.formatPrice5Dec(it) } ?: "--"}",
+                        color = org.daemonlogic.scry.ui.theme.TextPrimary,
+                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
     }
 }
