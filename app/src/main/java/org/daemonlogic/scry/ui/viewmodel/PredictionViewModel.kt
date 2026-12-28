@@ -98,6 +98,12 @@ class PredictionViewModel(
         if (!client.isConfigured) {
             bindPredictionMarket(marketId = "", chronosSpotUpProb = chronosSpotUpProb)
             _uiState.value = _uiState.value.copy(predictionMarketStatus = "MISSING_API_KEY")
+            Log.w(TAG, "MISSING_API_KEY")
+            return
+        }
+        if (symbol.isBlank() || roundEndMs <= 0L) {
+            _uiState.value = _uiState.value.copy(predictionMarketStatus = "INVALID_PARAMS")
+            Log.w(TAG, "INVALID_PARAMS: symbol='$symbol' roundEndMs=$roundEndMs")
             return
         }
         resolveMarketJob =

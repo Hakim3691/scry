@@ -40,13 +40,10 @@ import org.daemonlogic.scry.data.model.ModelDownloadStore
 import org.daemonlogic.scry.data.model.ModelFileLocator
 import org.daemonlogic.scry.data.model.ModelLoadStatus
 import org.daemonlogic.scry.data.model.ScreenedCoin
-import org.daemonlogic.scry.data.remote.NewsTickerFetcher
-import org.daemonlogic.scry.data.remote.NewsTickerSnapshot
 import org.daemonlogic.scry.data.repository.AlphaPulseRepository
 import org.daemonlogic.scry.data.repository.DecisionLedgerJoin
 import org.daemonlogic.scry.data.repository.DecisionLedgerRow
 import org.daemonlogic.scry.di.ServiceLocator
-import org.daemonlogic.scry.domain.adaptive.AdaptiveConfig
 import org.daemonlogic.scry.domain.adaptive.AdaptiveRuntime
 import org.daemonlogic.scry.domain.decision.DecisionReport
 import org.daemonlogic.scry.domain.ensemble.EnsembleWeighting
@@ -102,11 +99,6 @@ data class AlphaPulseUiState(
     val showAllActive: Boolean = true,
     /** v1.1.3: midnight background training badge (`Training (00:00 BG)...` / `Models Updated HH:MM`). */
     val backgroundTrainingStatus: String = "Idle",
-    /** v1.1.3: active-coin news ticker (RSS headlines + aggTrade whale prints). */
-    val newsTickerText: String = "",
-    /** Live headline titles the ticker fetched for [newsHeadlinesSymbol]. */
-    val newsHeadlines: List<String> = emptyList(),
-    val newsHeadlinesSymbol: String = "",
     val spotPrice: Double = 0.0,
     val spotChange: Double = 0.0,
     val high24h: Double = 0.0,
@@ -250,8 +242,6 @@ internal fun AlphaPulseUiState.withSelection(
         isMTFReady = false,
         isHTFReady = false,
         predictions = emptyList(),
-        newsHeadlines = emptyList(),
-        newsHeadlinesSymbol = "",
         decisionHistory = emptyList(),
         decisionLedger = emptyList(),
         patternLedger = emptyList(),
@@ -270,27 +260,6 @@ internal fun AlphaPulseUiState.withSelection(
  * coin's numbers with the old coin's.
  */
 internal fun AlphaPulseUiState.acceptsEvaluation(evaluatedSymbol: String): Boolean = evaluatedSymbol.isNotBlank() && selectedSymbol == evaluatedSymbol
-
-/** Attach the latest ticker refresh, but only while it still belongs to the selected coin. */
-internal fun AlphaPulseUiState.withLiveNews(
-    symbol: String,
-    snapshot: NewsTickerSnapshot,
-): AlphaPulseUiState {
-    if (symbol.isBlank() || selectedSymbol != symbol) return this
-    return copy(
-        newsTickerText = snapshot.tickerText.takeIf { it.isNotBlank() } ?: newsTickerText,
-        newsHeadlines = snapshot.headlines,
-        newsHeadlinesSymbol = symbol,
-    )
-}
-
-/** Headline titles the evaluation path may score for [symbol]. */
-internal fun AlphaPulseUiState.liveHeadlinesFor(symbol: String): List<String> =
-    if (symbol.isNotBlank() && selectedSymbol == symbol && newsHeadlinesSymbol == symbol) {
-        newsHeadlines
-    } else {
-        emptyList()
-    }
 
 /**
  * Applies the two universe switches without touching either source list.
@@ -544,22 +513,6 @@ class AlphaPulseViewModel(
         viewModelScope.launch {
             AdaptiveRuntime.status.collect { status ->
                 _uiState.update { it.copy(backgroundTrainingStatus = status.label()) }
-            }
-        }
-        // v1.1.3: active-coin news ticker, refreshed once a minute while the screen lives.
-        viewModelScope.launch {
-            delay(2_000)
-            while (isActive) {
-                val symbol = _uiState.value.selectedSymbol
-                if (symbol.isNotBlank()) {
-                    val snapshot =
-                        runCatching { NewsTickerFetcher.fetchSnapshot(symbol) }
-                            .getOrNull()
-                    if (snapshot != null && _uiState.value.selectedSymbol == symbol) {
-                        _uiState.update { it.withLiveNews(symbol, snapshot) }
-                    }
-                }
-                delay(AdaptiveConfig.NEWS_TICKER_REFRESH_MS)
             }
         }
         val mounted = EnsembleWeighting.mountedExtraIds(ModelDownloadStore.readyModelIds())
@@ -1265,13 +1218,11 @@ class AlphaPulseViewModel(
         if (symbol.isBlank()) return
         try {
             val currentModel = _uiState.value.modelState
-            val liveHeadlines = _uiState.value.liveHeadlinesFor(symbol)
             val result =
                 repository.executeAssetEvaluation(
                     symbol = symbol,
                     modelState = currentModel,
                     activeExtraModels = ModelDownloadStore.readyModelIds(),
-                    newsHeadlines = liveHeadlines,
                 )
             _uiState.update { state ->
                 // C-38: the evaluation describes the coin it was started for. If the user

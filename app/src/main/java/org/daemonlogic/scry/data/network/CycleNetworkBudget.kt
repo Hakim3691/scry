@@ -31,9 +31,6 @@ object CycleNetworkBudget {
     /** 1m candles are final once a minute; the intra-minute price comes from the stream. */
     const val KLINES_TTL_MS = 60_000L
 
-    /** The 240-minute liquidation heatmap does not change every ten seconds. */
-    const val HEATMAP_TTL_MS = 5L * 60L * 1000L
-
     /** A 1h strategy bar is final once an hour. */
     const val STRATEGY_TTL_MS = 60L * 60L * 1000L
 
@@ -52,9 +49,6 @@ object CycleNetworkBudget {
 
     /** `/api/v3/depth?limit=50` — 100 price tiers plus overhead. */
     const val DEPTH_BYTES = 6_000L
-
-    /** SmartMoney liquidations heatmap, `window_minutes=240&price_buckets=100`. */
-    const val HEATMAP_BYTES = 35_000L
 
     /** 40 × 1m klines, ~220 bytes of JSON per bar. */
     const val KLINES_1M_BYTES = 9_000L
@@ -89,7 +83,6 @@ object CycleNetworkBudget {
     }
 
     val klinesPerHour: Int get() = requestsPerHour(KLINES_TTL_MS)
-    val heatmapPerHour: Int get() = requestsPerHour(HEATMAP_TTL_MS)
     val strategySeriesPerHour: Int get() = requestsPerHour(STRATEGY_TTL_MS)
 
     /** One request per horizon per elapsed horizon interval (§73 pattern ledger),
@@ -105,12 +98,11 @@ object CycleNetworkBudget {
     /** REST payload estimate for one hour, given how many REST depth books were needed. */
     fun estimateBytesPerHour(depthRequests: Int): Long {
         val requests =
-            tickerPerHour + depthRequests + heatmapPerHour + klinesPerHour +
+            tickerPerHour + depthRequests + klinesPerHour +
                 strategySeriesPerHour + patternKlinesPerHour
         val payload =
             tickerPerHour * TICKER_BYTES +
                 depthRequests * DEPTH_BYTES +
-                heatmapPerHour * HEATMAP_BYTES +
                 klinesPerHour * KLINES_1M_BYTES +
                 strategySeriesPerHour * STRATEGY_KLINES_BYTES +
                 patternKlinesPerHour * PATTERN_KLINES_BYTES

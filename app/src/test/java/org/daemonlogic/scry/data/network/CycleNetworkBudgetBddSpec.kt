@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
  * The documented budget is the literal table in [DOCUMENTED_REQUESTS_PER_HOUR] and
  * [CycleNetworkBudget], and the payload assumptions are the `*_BYTES` constants there.
  * The test fails if a measured count drifts from the table, if a TTL-derived expectation
- * drifts from it (so shortening `KLINES_TTL_MS` or `HEATMAP_TTL_MS` fails), or if the
+ * drifts from it (so shortening `KLINES_TTL_MS` fails), or if the
  * estimated payload exceeds the published per-hour ceiling.
  *
  * On-device traffic is *not* measured here and cannot be: see `docs/ci-incidents.md`,
@@ -107,11 +107,6 @@ class CycleNetworkBudgetBddSpec {
                 "The aggTrade tape must not be downloaded over REST on top of the stream",
                 0,
                 calls.count { it.startsWith("aggTrades") },
-            )
-            assertEquals(
-                "The 240-minute heatmap is fetched once per five minutes",
-                DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap"),
-                calls.count { it == "heatmap" },
             )
             assertEquals(
                 "The strategy series is fetched once per hourly bar",
@@ -210,7 +205,6 @@ class CycleNetworkBudgetBddSpec {
         )
         assertEquals(360, CycleNetworkBudget.tickerPerHour)
         assertEquals(60, CycleNetworkBudget.klinesPerHour)
-        assertEquals(12, CycleNetworkBudget.heatmapPerHour)
         assertEquals(1, CycleNetworkBudget.strategySeriesPerHour)
         assertEquals(19, CycleNetworkBudget.patternKlinesPerHour)
 
@@ -218,7 +212,6 @@ class CycleNetworkBudgetBddSpec {
         // both directions: a shortened TTL fails here before it reaches a device.
         assertEquals(DOCUMENTED_REQUESTS_PER_HOUR.getValue("ticker24hr"), CycleNetworkBudget.tickerPerHour)
         assertEquals(DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m"), CycleNetworkBudget.klinesPerHour)
-        assertEquals(DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap"), CycleNetworkBudget.heatmapPerHour)
         assertEquals(
             DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1h-500"),
             CycleNetworkBudget.strategySeriesPerHour,
@@ -276,14 +269,12 @@ class CycleNetworkBudgetBddSpec {
         val requests =
             DOCUMENTED_REQUESTS_PER_HOUR.getValue("ticker24hr") +
                 depthRequests +
-                DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap") +
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m") +
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1h-500") +
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("pattern-klines")
         val payload =
             DOCUMENTED_REQUESTS_PER_HOUR.getValue("ticker24hr") * CycleNetworkBudget.TICKER_BYTES +
                 depthRequests * CycleNetworkBudget.DEPTH_BYTES +
-                DOCUMENTED_REQUESTS_PER_HOUR.getValue("heatmap") * CycleNetworkBudget.HEATMAP_BYTES +
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1m") * CycleNetworkBudget.KLINES_1M_BYTES +
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("klines-1h-500") * CycleNetworkBudget.STRATEGY_KLINES_BYTES +
                 DOCUMENTED_REQUESTS_PER_HOUR.getValue("pattern-klines") * CycleNetworkBudget.PATTERN_KLINES_BYTES
@@ -315,13 +306,12 @@ class CycleNetworkBudgetBddSpec {
             mapOf(
                 "ticker24hr" to 360,
                 "klines-1m" to 60,
-                "heatmap" to 12,
                 "klines-1h-500" to 1,
                 "pattern-klines" to 19,
                 "depth-with-stream" to 0,
                 "depth-without-stream" to 360,
-                "total-with-stream" to 452,
-                "total-without-stream" to 812,
+                "total-with-stream" to 440,
+                "total-without-stream" to 800,
             )
     }
 
@@ -367,14 +357,6 @@ class CycleNetworkBudgetBddSpec {
         ): List<Double> {
             calls += "aggTrades:$limit"
             return emptyList()
-        }
-
-        override suspend fun fetchLiquidityHeatmap(
-            symbol: String,
-            spotPrice: Double,
-        ): Pair<Double, Double> {
-            calls += "heatmap"
-            return 1.0 to 1.0
         }
 
         /** `klines:<interval>:<limit>`, so one bucket per distinct series request. */

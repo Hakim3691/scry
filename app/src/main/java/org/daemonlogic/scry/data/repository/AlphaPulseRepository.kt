@@ -280,8 +280,6 @@ class AlphaPulseRepository(
      * data use for identical bytes. A failed fetch is retried next cycle.
      */
     private val klinesThrottle = FetchThrottle<List<KlineData>>(CycleNetworkBudget.KLINES_TTL_MS)
-    private val heatmapThrottle =
-        FetchThrottle<Pair<Double, Double>>(CycleNetworkBudget.HEATMAP_TTL_MS)
 
     /** Room-backed cache for per-horizon Binance klines (Scry PRD - Room klines cache). */
     private val klinesCache: KlinesCache = KlinesCache(database.candleDao())
@@ -1296,8 +1294,6 @@ class AlphaPulseRepository(
         symbol: String,
         modelState: ModelState,
         activeExtraModels: Collection<String> = emptyList(),
-        /** v1.1.0: optional headlines for the News Catalyst Engine. */
-        newsHeadlines: List<String> = emptyList(),
     ): AssetEvaluationResult =
         withContext(Dispatchers.IO) {
             restoreAdaptiveState(modelState)
@@ -1390,17 +1386,6 @@ class AlphaPulseRepository(
                                 empiricalShock,
                             )
                     }
-                }
-
-                // Primary route: Liquidation Heatmap API (SmartMoney public no-key endpoint).
-                // The payload spans 240 minutes and 100 price buckets, so it is reused for
-                // HEATMAP_TTL_MS instead of being downloaded on all 360 cycles of an hour.
-                val heatmapPair =
-                    heatmapThrottle.value(symbol, now) {
-                        client.fetchLiquidityHeatmap(symbol, currentSpot)
-                    }
-                if (heatmapPair != null) {
-                    ltfPathData = LiquidityPainPathResult(heatmapPair.first, heatmapPair.second, "API")
                 }
             } catch (_: Exception) {
             }
@@ -1919,7 +1904,7 @@ class AlphaPulseRepository(
                     asks = depthSnapshot?.asks ?: emptyList(),
                 )
             val newsModelReady = newsModelReadyProvider()
-            val news = NewsCatalystEngine.evaluate(newsHeadlines, modelReady = newsModelReady)
+            val news = NewsCatalystEngine.evaluate(emptyList(), modelReady = newsModelReady)
 
             val proposal =
                 DecisionProposal(
@@ -3047,7 +3032,7 @@ class AlphaPulseRepository(
                 obj.put("modelType", item.modelType)
                 obj.put("issuedTime", timeFmt.format(Date(item.issuedTimestamp)))
                 obj.put("targetTime", timeFmt.format(Date(item.targetTimestamp)))
-                obj.put("predictedPrice", if (item.predictedPrice != null) Formatters.formatRawPrice5Dec(item.predictedPrice) else "null")
+                obj.put("predictedPrice", Formatters.formatRawPrice5Dec(item.predictedPrice))
                 obj.put("realizedPrice", realizedStr)
                 obj.put("errorPct", errorStr)
                 obj.put("coneStatus", coneStr)

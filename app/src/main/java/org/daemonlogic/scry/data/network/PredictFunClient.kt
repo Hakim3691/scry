@@ -143,12 +143,24 @@ class PredictFunClient(
         horizon: String,
         roundEndMs: Long,
     ): String? {
-        if (!isConfigured || symbol.isBlank() || roundEndMs <= 0L) return null
+        if (!isConfigured) {
+            Log.w(TAG, "MISSING_API_KEY: isConfigured=false")
+            return null
+        }
+        if (symbol.isBlank() || roundEndMs <= 0L) {
+            Log.w(TAG, "INVALID_PARAMS: symbol='$symbol' roundEndMs=$roundEndMs")
+            return null
+        }
         val lookupKey = "${symbol.trim().uppercase()}|${horizon.trim()}|$roundEndMs"
         activeLookupKey = lookupKey
         val horizonSeconds = horizonSecondsOf(horizon)
         val result = resolveSeries(symbol, horizonSeconds)
         lastSeriesLookupResult = result
+        when (result) {
+            is SeriesLookupResult.UnsupportedAsset -> Log.w(TAG, "UNSUPPORTED_ASSET: symbol='$symbol' horizon='$horizon'")
+            is SeriesLookupResult.UnsupportedHorizon -> Log.w(TAG, "UNSUPPORTED_HORIZON: symbol='$symbol' horizon='$horizon'")
+            is SeriesLookupResult.Matched -> { }
+        }
         val matched =
             result as? SeriesLookupResult.Matched
                 ?: return null // UnsupportedAsset / UnsupportedHorizon: no rounds call.
@@ -158,9 +170,9 @@ class PredictFunClient(
             try {
                 rest("/v1/series/${matched.slug}/rounds")
             } catch (e: IOException) {
-                if (e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true) throw e
-                null
-            } ?: return null
+                Log.w(TAG, "IOException fetching rounds: ${e.message}")
+                throw e
+            }
         if (activeLookupKey != lookupKey) return null
         return resolveMarketIdFromRounds(payload, symbol, roundEndMs)
     }
@@ -174,6 +186,11 @@ class PredictFunClient(
         val catalog = seriesCache.map { toSeriesDescriptor(it) }
         val result = PredictSeriesResolver(catalog).resolve(asset, horizonSecondsOf(horizon))
         lastSeriesLookupResult = result
+        when (result) {
+            is SeriesLookupResult.UnsupportedAsset -> Log.w(TAG, "UNSUPPORTED_ASSET: asset='$asset' horizon='$horizon'")
+            is SeriesLookupResult.UnsupportedHorizon -> Log.w(TAG, "UNSUPPORTED_HORIZON: asset='$asset' horizon='$horizon'")
+            is SeriesLookupResult.Matched -> { }
+        }
         return result
     }
 
@@ -186,6 +203,11 @@ class PredictFunClient(
         val catalog = seriesCache.map { toSeriesDescriptor(it) }
         val result = PredictSeriesResolver(catalog).resolve(asset, horizonSeconds)
         lastSeriesLookupResult = result
+        when (result) {
+            is SeriesLookupResult.UnsupportedAsset -> Log.w(TAG, "UNSUPPORTED_ASSET: asset='$asset' horizonSeconds=$horizonSeconds")
+            is SeriesLookupResult.UnsupportedHorizon -> Log.w(TAG, "UNSUPPORTED_HORIZON: asset='$asset' horizonSeconds=$horizonSeconds")
+            is SeriesLookupResult.Matched -> { }
+        }
         return result
     }
 
@@ -198,39 +220,46 @@ class PredictFunClient(
         // snapshot can satisfy the request without a network round-trip.
         if (dao != null && (seriesCache.isEmpty() || now - seriesCacheAtMs > SERIES_CACHE_MS)) {
             val cached = runCatching { dao.getAll() }.getOrNull().orEmpty()
-            if (cached.isNotEmpty()) {
-                val fetchedAt = cached.maxOfOrNull { it.fetchedAtMs } ?: 0L
+            val validCached =
+                cached.mapNotNull { row ->
+                    if (row.slug.isBlank()) null else SeriesEntry(row.slug, row.symbol, row.intervalSeconds.toLong())
+                }
+            if (validCached.isNotEmpty()) {
+                val fetchedAtMsList =
+                    validCached.mapNotNull { entry -> cached.firstOrNull { it.slug == entry.slug }?.fetchedAtMs }
+                val fetchedAt = fetchedAtMsList.maxOrNull() ?: cached.maxOfOrNull { it.fetchedAtMs } ?: 0L
                 if (now - fetchedAt <= SERIES_CACHE_MS) {
-                    seriesCache = cached.map { SeriesEntry(it.slug, it.symbol, it.intervalSeconds.toLong()) }
+                    seriesCache = validCached
                     seriesCacheAtMs = fetchedAt
+                    Log.d(TAG, "SERIES_CACHE_HIT: entries=${validCached.size}")
                 }
             }
         }
         if (seriesCache.isEmpty() || now - seriesCacheAtMs > SERIES_CACHE_MS) {
+            Log.d(TAG, "SERIES_NETWORK_FETCH: /v1/series")
             val payload =
                 try {
                     rest("/v1/series")
                 } catch (e: IOException) {
+                    Log.w(TAG, "IOException fetching series: ${e.message}")
                     if (e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true) throw e
-                    null
+                    throw e
                 }
-            if (payload != null) {
-                seriesCache = parseSeries(payload)
-                seriesCacheAtMs = now
-                if (dao != null) {
-                    runCatching {
-                        dao.replaceAll(
-                            seriesCache.map {
-                                org.daemonlogic.scry.data.db.SeriesCatalogEntity(
-                                    slug = it.slug,
-                                    symbol = it.symbol,
-                                    intervalSeconds = it.horizonSeconds.toInt(),
-                                    isActive = true,
-                                    fetchedAtMs = now,
-                                )
-                            },
-                        )
-                    }
+            seriesCache = parseSeries(payload)
+            seriesCacheAtMs = now
+            if (dao != null) {
+                runCatching {
+                    dao.replaceAll(
+                        seriesCache.map {
+                            org.daemonlogic.scry.data.db.SeriesCatalogEntity(
+                                slug = it.slug,
+                                symbol = it.symbol,
+                                intervalSeconds = it.horizonSeconds.toInt(),
+                                isActive = true,
+                                fetchedAtMs = now,
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -288,27 +317,42 @@ class PredictFunClient(
         roundEndMs: Long,
     ): String? {
         val wanted = baseSymbol(symbol)
-        val wantedSlug = wanted.lowercase(java.util.Locale.US) + "-updown"
+        val roundEndMsNorm = roundEndMs.asEpochMillis()
+        val assetMatched =
+            roundCandidates(payload).filter { candidate ->
+                // Strict asset + status + variant matching: never grab the first market.
+                if (candidate.status != null && !candidate.status.equals("OPEN", ignoreCase = true)) return@filter false
+                if (candidate.marketVariant != null && !candidate.marketVariant.equals("CRYPTO_UP_DOWN", ignoreCase = true)) return@filter false
+                val slug = candidate.seriesSlug?.lowercase(java.util.Locale.US).orEmpty()
+                val feed = candidate.priceFeedSymbol?.let { baseSymbol(it) }.orEmpty()
+                val assetOk =
+                    (slug.isNotBlank() && (slug.startsWith(wanted.lowercase(java.util.Locale.US)) || slug.contains(wanted.lowercase(java.util.Locale.US) + "-updown"))) ||
+                        (feed.isNotBlank() && feed == wanted) ||
+                        (candidate.symbol != null && baseSymbol(candidate.symbol!!) == wanted)
+                if (!assetOk) return@filter false
+                // Reject cross-asset slugs explicitly (e.g. BNB must not bind to eth-updown-5m).
+                if (slug.isNotBlank() && slug.contains("-updown") && !slug.startsWith(wanted.lowercase(java.util.Locale.US))) return@filter false
+                true
+            }
         val matches =
-            roundCandidates(payload)
-                .filter { candidate ->
-                    // Strict asset + status + variant matching: never grab the first market.
-                    if (candidate.status != null && !candidate.status.equals("OPEN", ignoreCase = true)) return@filter false
-                    if (candidate.marketVariant != null && !candidate.marketVariant.equals("CRYPTO_UP_DOWN", ignoreCase = true)) return@filter false
-                    val slug = candidate.seriesSlug?.lowercase(java.util.Locale.US).orEmpty()
-                    val feed = candidate.priceFeedSymbol?.let { baseSymbol(it) }.orEmpty()
-                    val assetOk =
-                        (slug.isNotBlank() && (slug.startsWith(wanted.lowercase(java.util.Locale.US)) || slug.contains(wanted.lowercase(java.util.Locale.US) + "-updown"))) ||
-                            (feed.isNotBlank() && feed == wanted) ||
-                            (candidate.symbol != null && baseSymbol(candidate.symbol!!) == wanted)
-                    if (!assetOk) return@filter false
-                    // Reject cross-asset slugs explicitly (e.g. BNB must not bind to eth-updown-5m).
-                    if (slug.isNotBlank() && slug.contains("-updown") && !slug.startsWith(wanted.lowercase(java.util.Locale.US))) return@filter false
-                    val endsAt = candidate.endsAtMs ?: return@filter false
-                    kotlin.math.abs(endsAt - roundEndMs) <= ROUND_MATCH_TOLERANCE_MS
+            assetMatched
+                .mapNotNull { candidate ->
+                    val endsAt = candidate.endsAtMs ?: return@mapNotNull null
+                    if (kotlin.math.abs(endsAt - roundEndMsNorm) <= ROUND_MATCH_TOLERANCE_MS) candidate else null
                 }.sortedBy { candidate ->
-                    kotlin.math.abs((candidate.endsAtMs ?: 0L) - roundEndMs)
+                    kotlin.math.abs((candidate.endsAtMs ?: 0L) - roundEndMsNorm)
                 }
+        if (matches.isEmpty() && assetMatched.isNotEmpty()) {
+            val closest = assetMatched.mapNotNull { c -> c.endsAtMs?.let { e -> c to kotlin.math.abs(e - roundEndMsNorm) } }.minByOrNull { it.second }
+            if (closest != null) {
+                Log.w(
+                    TAG,
+                    "NO_ROUND_WITHIN_TOLERANCE: roundEndMs=$roundEndMs closestEndsAt=${closest.first.endsAtMs} deltaMs=${closest.second}",
+                )
+            } else {
+                Log.w(TAG, "NO_ROUND_WITHIN_TOLERANCE: roundEndMs=$roundEndMs no candidates with endsAt")
+            }
+        }
         matches.firstOrNull { it.symbol == wanted && wanted.isNotBlank() }?.let { return it.id }
         return matches.firstOrNull()?.takeIf { wanted.isNotBlank() }?.id
     }

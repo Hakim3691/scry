@@ -1,0 +1,14 @@
+## Summary Counts
+
+- Total files audited: 288
+- KEEP: 196
+- HARD REVIEW: 29
+- DELETE: 15
+- RENAME-REFACTOR: 48
+- Total tracked size: 12612534 bytes (12.03 MiB)
+- Size if all DELETE removed: 77785 bytes (0.07 MiB); remaining 12534749 bytes
+- Size if all DELETE + HARD REVIEW removed: 4235265 bytes (4.04 MiB); remaining 8377269 bytes
+
+Age check: no file created or last modified more than 5 days ago (all commits 2026-12-24..2026-12-28); zero files flagged by age.
+
+AlphaPulse: pinned URL preserved in ModelArtifactSource.kt only.
