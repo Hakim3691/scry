@@ -193,8 +193,10 @@ class PredictFunClient(
     private suspend fun loadSeriesCatalog() {
         val now = System.currentTimeMillis()
         val dao = seriesCatalogDao
-        // Room-backed cache (short TTL) when available.
-        if (dao != null && seriesCache.isEmpty()) {
+        // Room-backed cache (short TTL) when available. Consult Room even when the
+        // in-memory cache is expired but still non-empty, so a fresh persisted
+        // snapshot can satisfy the request without a network round-trip.
+        if (dao != null && (seriesCache.isEmpty() || now - seriesCacheAtMs > SERIES_CACHE_MS)) {
             val cached = runCatching { dao.getAll() }.getOrNull().orEmpty()
             if (cached.isNotEmpty()) {
                 val fetchedAt = cached.maxOfOrNull { it.fetchedAtMs } ?: 0L
