@@ -3,13 +3,17 @@ package org.daemonlogic.scry.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -23,13 +27,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.model.ScreenedCoin
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandCard
 import org.daemonlogic.scry.ui.theme.BrandSurface
+import org.daemonlogic.scry.ui.theme.SpaceGrotesk
+import org.daemonlogic.scry.ui.theme.SurfaceContainerLow
 import org.daemonlogic.scry.ui.theme.TextPrimary
+import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 
 @Composable
@@ -40,34 +50,72 @@ fun CoinDropdown(
     selectedSpotPrice: Double? = null,
     onCoinSelected: (String) -> Unit = {},
     testTag: String = "coin_dropdown",
+    compact: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val matches = matchesFor(coins, query)
     val label =
-        if (selectedSpotPrice != null && selectedSpotPrice > 0.0) {
+        if (compact) {
+            selectedSymbol.removeSuffix("USDT").ifBlank { "Select" }
+        } else if (selectedSpotPrice != null && selectedSpotPrice > 0.0) {
             "${selectedSymbol.removeSuffix("USDT")} (${Formatters.formatPrice5Dec(selectedSpotPrice)})"
         } else {
             selectedLabel(coins, selectedSymbol)
         }
+    val shape = if (compact) RoundedCornerShape(999.dp) else RoundedCornerShape(6.dp)
 
     Box(
         modifier =
-            modifier
-                .fillMaxWidth()
-                .background(BrandCard)
-                .border(1.dp, BrandBorder, RoundedCornerShape(6.dp))
-                .clickable { expanded = true }
-                .testTag(testTag)
-                .padding(8.dp),
+            if (compact) {
+                modifier
+                    .background(SurfaceContainerLow, shape)
+                    .border(1.dp, BrandBorder, shape)
+                    .clickable { expanded = true }
+                    .testTag(testTag)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            } else {
+                modifier
+                    .fillMaxWidth()
+                    .background(BrandCard)
+                    .border(1.dp, BrandBorder, shape)
+                    .clickable { expanded = true }
+                    .testTag(testTag)
+                    .padding(8.dp)
+            },
     ) {
-        Text(text = label, color = TextPrimary)
-        Icon(
-            imageVector = Icons.Default.ArrowDropDown,
-            contentDescription = "Open",
-            tint = TextTertiary,
-            modifier = Modifier.align(Alignment.CenterEnd),
-        )
+        if (compact) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = label,
+                    color = TextPrimary,
+                    fontFamily = SpaceGrotesk,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ArrowDropDown,
+                    contentDescription = "Open",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        } else {
+            Text(
+                text = label,
+                color = TextPrimary,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+            Icon(
+                imageVector = Icons.Default.ArrowDropDown,
+                contentDescription = "Open",
+                tint = TextTertiary,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = {

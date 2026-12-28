@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -21,18 +22,36 @@ import androidx.core.view.WindowCompat
 private val DarkColorScheme =
     darkColorScheme(
         primary = BrandAccent,
-        onPrimary = TextPrimary,
-        primaryContainer = BrandCard,
-        onPrimaryContainer = TextPrimary,
-        secondary = BrandNeural,
-        onSecondary = TextPrimary,
+        onPrimary = Color(0xFF003919),
+        primaryContainer = PrimaryContainerTone,
+        onPrimaryContainer = OnPrimaryContainerTone,
+        secondary = BrandBearish,
+        onSecondary = Color(0xFF5D170D),
+        secondaryContainer = SecondaryContainerTone,
+        onSecondaryContainer = OnSecondaryContainerTone,
+        tertiary = BrandAmber,
+        onTertiary = Color(0xFF402D00),
+        tertiaryContainer = Color(0xFFEDBD56),
+        onTertiaryContainer = Color(0xFF684C00),
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
         background = BrandDark,
         onBackground = TextPrimary,
         surface = BrandSurface,
         onSurface = TextPrimary,
-        surfaceVariant = BrandCard,
+        surfaceVariant = BrandBorder,
         onSurfaceVariant = TextSecondary,
-        outline = BrandBorder,
+        outline = OutlineStrong,
+        outlineVariant = OutlineVariant,
+        surfaceDim = SurfaceDim,
+        surfaceBright = Color(0xFF333B34),
+        surfaceContainerLowest = SurfaceContainerLowest,
+        surfaceContainerLow = SurfaceContainerLow,
+        surfaceContainer = SurfaceContainerTone,
+        surfaceContainerHigh = SurfaceContainerHigh,
+        surfaceContainerHighest = SurfaceContainerHighest,
     )
 
 @Composable

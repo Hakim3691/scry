@@ -36,13 +36,11 @@ class SelectedPointReadoutBddSpec {
             "Basis Offset",
             "Distance to Target",
             "Market Up / Down",
+            "Net Edge",
             "Settlement Status",
         ).forEach { label -> assertTrue(readout.contains(label)) }
-        // Spot Price, Chronos Up / Down and Net Edge must not be repeated in the grid.
-        listOf(
-            "Chronos Up / Down",
-            "Net Edge",
-        ).forEach { label -> assertTrue(!readout.contains(label)) }
+        // Chronos Up / Down is already the Up / Down decision card, so the grid omits it.
+        assertTrue(!readout.contains("Chronos Up / Down"))
     }
 
     @Test

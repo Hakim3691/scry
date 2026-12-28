@@ -4,27 +4,45 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.TrendingDown
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.domain.decision.DecisionStripCalculator
+import org.daemonlogic.scry.ui.theme.BrandAccent
+import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandBullish
+import org.daemonlogic.scry.ui.theme.BrandCard
+import org.daemonlogic.scry.ui.theme.SpaceGrotesk
+import org.daemonlogic.scry.ui.theme.SpaceMono
+import org.daemonlogic.scry.ui.theme.SurfaceContainerHigh
+import org.daemonlogic.scry.ui.theme.SurfaceContainerTone
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 import java.util.Locale
 
-/** Read-only Binance-inspired Up/Down decision strip. */
+/** Read-only Up / Down decision card: Scry probability against Predict.fun market odds. */
 @Composable
 fun DecisionStrip(
     symbol: String,
@@ -46,6 +64,8 @@ fun DecisionStrip(
     clockOffsetMs: Long = 0L,
     hasNextRound: Boolean = false,
     onSwitchToNextRound: (() -> Unit)? = null,
+    marketStatus: String? = null,
+    marketConnected: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val result =
@@ -69,62 +89,105 @@ fun DecisionStrip(
             isSettled = isSettled,
         )
 
-// Surface stale market status in diagnostics: stale quotes keep last good odds.
+    // Surface stale market status in diagnostics: stale quotes keep last good odds.
     val effectiveMarketUpProb =
         marketImpliedUpProb ?: marketYesAskPrice.takeIf { it in 0.0..1.0 }
     val effectiveMarketDownProb =
         marketImpliedDownProb ?: effectiveMarketUpProb?.let { 1.0 - it }
 
     val favoredUp = result.bestSide == "UP" || (result.bestSide == "NONE" && pUp >= pDown)
-    val upColor = if (favoredUp) BrandBullish else TextSecondary
-    val downColor = if (favoredUp) TextSecondary else BrandBearish
     val gateText = gateReason.ifBlank { result.guardrailReason }
     val tradeGateText = if (gateText.isBlank()) "TRADE" else gateText
+    val marketLabel = if (marketConnected) "LIVE" else marketStatus?.takeIf { it.isNotBlank() } ?: "--"
+    val marketColor =
+        when {
+            marketConnected -> BrandAccent
+            marketStatus == "MISSING_API_KEY" -> BrandBearish
+            marketStatus != null -> BrandAmber
+            else -> TextTertiary
+        }
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(org.daemonlogic.scry.ui.theme.BrandSurface, RoundedCornerShape(10.dp))
-                .border(1.dp, BrandBorder, RoundedCornerShape(10.dp))
-                .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+                .background(BrandCard, RoundedCornerShape(16.dp))
+                .border(1.dp, BrandBorder, RoundedCornerShape(16.dp))
+                .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // The round window and countdown live in the round strip above the chart, so
-        // this card opens straight on the Up / Down probabilities.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UpDownCard(
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DirectionTile(
                 label = "Up",
+                up = true,
                 percent = pUp * 100.0,
                 marketPercent = effectiveMarketUpProb?.let { it * 100.0 },
-                color = upColor,
+                accent = BrandBullish,
                 highlighted = favoredUp,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
-            UpDownCard(
+            DirectionTile(
                 label = "Down",
+                up = false,
                 percent = pDown * 100.0,
-                marketPercent = effectiveMarketDownProb?.let { it * 100.0 } ?: effectiveMarketUpProb?.let { (1.0 - it).coerceAtLeast(0.0) * 100.0 },
-                color = downColor,
+                marketPercent =
+                    effectiveMarketDownProb?.let { it * 100.0 }
+                        ?: effectiveMarketUpProb?.let { (1.0 - it).coerceAtLeast(0.0) * 100.0 },
+                accent = BrandBearish,
                 highlighted = !favoredUp,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "Trade Gate: $tradeGateText", color = TextSecondary, fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
-            if (result.isBasisRiskHigh) {
-                Text(text = "BASIS RISK — NO TRADE", color = Color(0xFFFF5252), fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
-            }
-            if (result.isProxyBasis) {
-                Text(text = "Basis: proxy", color = Color(0xFFFF5252), fontSize = 9.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, maxLines = 1, softWrap = false)
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Trade Gate: $tradeGateText",
+                color = TextSecondary,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "Market: $marketLabel",
+                color = marketColor,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
 
-        if (hasNextRound && onSwitchToNextRound != null) {
+        if (result.isBasisRiskHigh || result.isProxyBasis) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onSwitchToNextRound) {
-                    Text(text = "Next round")
+                if (result.isBasisRiskHigh) {
+                    Text(
+                        text = "BASIS RISK \u2014 NO TRADE",
+                        color = BrandBearish,
+                        fontSize = 10.sp,
+                        fontFamily = SpaceMono,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                if (result.isProxyBasis) {
+                    Text(
+                        text = "Basis: proxy",
+                        color = BrandBearish,
+                        fontSize = 10.sp,
+                        fontFamily = SpaceMono,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
@@ -132,32 +195,59 @@ fun DecisionStrip(
 }
 
 @Composable
-private fun UpDownCard(
+private fun DirectionTile(
     label: String,
+    up: Boolean,
     percent: Double,
     marketPercent: Double?,
-    color: Color,
+    accent: Color,
     highlighted: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val shape = RoundedCornerShape(8.dp)
+    val background = if (highlighted) SurfaceContainerHigh else SurfaceContainerTone
+    val borderColor = if (highlighted) accent else BrandBorder
+    val borderWidth = if (highlighted) 2.dp else 1.dp
+    val iconColor = if (highlighted) accent else TextSecondary
+    val labelColor = if (highlighted) accent else TextPrimary
+    val marketColor = if (highlighted) accent else TextSecondary
+
     Column(
         modifier =
             modifier
-                .background(if (highlighted) color.copy(alpha = 0.18f) else org.daemonlogic.scry.ui.theme.BrandCard, RoundedCornerShape(8.dp))
-                .border(if (highlighted) 2.dp else 1.dp, if (highlighted) color else BrandBorder, RoundedCornerShape(8.dp))
-                .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+                .background(background, shape)
+                .border(borderWidth, borderColor, shape)
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(text = label, color = color, fontSize = 10.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
-        Text(text = "Chronos " + String.format(Locale.US, "%.2f", percent) + "%", color = TextPrimary, fontSize = 16.sp, fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
+        Icon(
+            imageVector = if (up) Icons.AutoMirrored.Outlined.TrendingUp else Icons.AutoMirrored.Outlined.TrendingDown,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = label,
+            color = labelColor,
+            style = MaterialTheme.typography.titleMedium.copy(fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            text = String.format(Locale.US, "%.2f%%", percent),
+            color = TextPrimary,
+            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+        )
         Text(
             text = "Market ${marketPercent?.let { String.format(Locale.US, "%.0f", it) + "%" } ?: "--"}",
-            color = if (marketPercent != null) org.daemonlogic.scry.ui.theme.BrandNeural else TextTertiary,
-            fontSize = 9.sp,
-            fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+            color = marketColor,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
             maxLines = 1,
             softWrap = false,
         )
     }
 }
-// singleLine = true

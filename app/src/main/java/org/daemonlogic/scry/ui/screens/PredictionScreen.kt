@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,7 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
@@ -35,7 +36,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.network.BinanceSpotWebSocketClient
 import org.daemonlogic.scry.data.network.BscChainlinkClient
@@ -53,9 +53,13 @@ import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.daemonlogic.scry.ui.components.SpotPredictionOverlayChart
 import org.daemonlogic.scry.ui.model.ScryUiState
 import org.daemonlogic.scry.ui.theme.BrandAccent
+import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandDark
-import org.daemonlogic.scry.ui.theme.BrandNeural
+import org.daemonlogic.scry.ui.theme.OutlineVariant
+import org.daemonlogic.scry.ui.theme.SpaceMono
+import org.daemonlogic.scry.ui.theme.SurfaceContainerHigh
+import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 import org.daemonlogic.scry.ui.viewmodel.AlphaPulseViewModel
 import org.daemonlogic.scry.ui.viewmodel.PredictionUiState
@@ -287,8 +291,8 @@ fun PredictionScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ChronosDownloadBanner(uiState = uiState, onRetry = { vm?.retryChronosDownload() })
 
@@ -297,29 +301,6 @@ fun PredictionScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "Scry",
-                color = org.daemonlogic.scry.ui.theme.TextPrimary,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceGrotesk,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = hitRatePill,
-                    color = org.daemonlogic.scry.ui.theme.BrandAccent,
-                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "Asset",
-                color = TextTertiary,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.labelSmall,
-            )
             CoinDropdown(
                 coins = uiState?.allActiveCoins.orEmpty(),
                 selectedSymbol = selectedSymbol,
@@ -328,7 +309,24 @@ fun PredictionScreen(
                     // Switch the coin in place so the new coin's predictions stay on screen.
                     vm?.selectCoin(symbol)
                 },
+                compact = true,
             )
+            Box(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(SurfaceContainerHigh)
+                        .border(1.dp, OutlineVariant, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = hitRatePill,
+                    color = BrandAccent,
+                    fontFamily = SpaceMono,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                )
+            }
         }
 
         var stripIndex by remember { mutableStateOf(0) }
@@ -355,85 +353,15 @@ fun PredictionScreen(
             onDispose { predictionViewModel?.clearPredictionMarket() }
         }
 
-        val heroDelta = alignedSpotState.spotDeltaToTargetUsd
-        val heroRoundEndMs = stripRow?.targetTimestamp ?: 0L
-        var heroNowMs by remember(heroRoundEndMs, clockOffsetMs) { mutableStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(heroRoundEndMs, clockOffsetMs) {
-            while (true) {
-                heroNowMs = System.currentTimeMillis()
-                kotlinx.coroutines.delay(1000L)
-            }
-        }
-        val heroRemainingMs = heroRoundEndMs - (heroNowMs + clockOffsetMs)
-        val heroCountdown =
-            if (heroRoundEndMs <= 0L || heroRemainingMs <= 0L) {
-                "ENDED"
-            } else {
-                val total = if (heroRemainingMs < 0L) 0L else heroRemainingMs
-                val mins = (total / 60_000L).toInt()
-                val secs = ((total % 60_000L) / 1000L).toInt()
-                String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
-            }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Live spot price",
-                    color = org.daemonlogic.scry.ui.theme.TextTertiary,
-                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                Text(
-                    text = if (alignedSpot > 0.0) Formatters.formatPrice5Dec(alignedSpot) else "--",
-                    color = org.daemonlogic.scry.ui.theme.TextPrimary,
-                    fontFamily = org.daemonlogic.scry.ui.theme.SpaceGrotesk,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (heroDelta != null) {
-                    val deltaColor = if (heroDelta >= 0.0) org.daemonlogic.scry.ui.theme.BrandBullish else org.daemonlogic.scry.ui.theme.BrandBearish
-                    Text(
-                        text = String.format(java.util.Locale.US, "%s$%.2f", if (heroDelta >= 0.0) "+" else "-", kotlin.math.abs(heroDelta)),
-                        color = deltaColor,
-                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                Box(
-                    modifier =
-                        Modifier
-                            .clip(
-                                androidx.compose.foundation.shape
-                                    .RoundedCornerShape(999.dp),
-                            ).background(org.daemonlogic.scry.ui.theme.BrandCard)
-                            .border(
-                                1.dp,
-                                org.daemonlogic.scry.ui.theme.BrandBorder,
-                                androidx.compose.foundation.shape
-                                    .RoundedCornerShape(999.dp),
-                            ).padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = "Closes in $heroCountdown",
-                        color = if (heroCountdown == "ENDED") org.daemonlogic.scry.ui.theme.BrandBearish else org.daemonlogic.scry.ui.theme.TextPrimary,
-                        fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
-        }
-
+        val glanceHorizon =
+            stripRow?.horizonId ?: horizonFilter.takeIf { it != "ALL" } ?: "--"
         HeaderStrip(
             priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow?.basePrice,
             roundStartMs = stripRow?.let { it.targetTimestamp - it.minutes * 60_000L } ?: 0L,
             roundEndMs = stripRow?.targetTimestamp ?: 0L,
+            spotPrice = alignedSpot,
+            spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
+            horizon = glanceHorizon,
             clockOffsetMs = clockOffsetMs,
         )
 
@@ -468,6 +396,13 @@ fun PredictionScreen(
             }
         val chartIsBasisStale = chartRow?.let { r -> alignedFor(r)?.isBasisStale } ?: false
 
+        val basisHeaderText =
+            when {
+                !showOracleBasis -> "Basis: OFF"
+                chartOracleBasis == null -> "Basis: N/A"
+                chartIsBasisStale -> "Basis: stale"
+                else -> "Basis: ${String.format(java.util.Locale.US, "%.5f", chartOracleBasis)}"
+            }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -475,26 +410,31 @@ fun PredictionScreen(
         ) {
             Text(
                 text = "PRICE CHART",
-                color = org.daemonlogic.scry.ui.theme.TextTertiary,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Cone: ${if (showCone) "ON" else "OFF"}",
-                    color = if (showCone) BrandAccent else TextTertiary,
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.labelSmall,
+                    color = if (showCone) TextSecondary else TextTertiary,
+                    fontFamily = SpaceMono,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     modifier = Modifier.clickable { showCone = !showCone },
                 )
                 Text(
-                    text = "Basis: ${if (showOracleBasis) "ON" else "OFF"}",
-                    color = if (showOracleBasis) BrandNeural else TextTertiary,
-                    fontFamily = FontFamily.Monospace,
+                    text = "\u00b7",
+                    color = TextTertiary,
+                    fontFamily = SpaceMono,
                     style = MaterialTheme.typography.labelSmall,
+                )
+                Text(
+                    text = basisHeaderText,
+                    color = if (chartIsBasisStale || chartOracleBasis == null) BrandAmber else TextSecondary,
+                    fontFamily = SpaceMono,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     modifier = Modifier.clickable { showOracleBasis = !showOracleBasis },
                 )
             }
@@ -525,14 +465,6 @@ fun PredictionScreen(
             )
         } // key(selectedSymbol)
 
-        if (predictionUiState.predictionMarketStatus != null) {
-            Text(
-                text = "Market status: ${predictionUiState.predictionMarketStatus}",
-                color = TextTertiary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
         if (stripRow != null) {
             val stripAligned = alignedFor(stripRow)
             DecisionStrip(
@@ -558,6 +490,8 @@ fun PredictionScreen(
                 clockOffsetMs = clockOffsetMs,
                 hasNextRound = nextStripRow != null,
                 onSwitchToNextRound = if (nextStripRow != null) ({ stripIndex++ }) else null,
+                marketStatus = predictionUiState.predictionMarketStatus,
+                marketConnected = predictionUiState.predictionMarketConnected,
             )
         }
 

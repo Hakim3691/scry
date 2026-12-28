@@ -19,9 +19,12 @@ class DecisionStripLabelBddSpec {
     }
 
     @Test
-    fun `decision strip cards are labeled chronos and market`() {
+    fun `decision strip tiles are labeled up down and market`() {
         val source = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/DecisionStrip.kt").readText()
-        assertTrue(source.contains("Chronos"))
-        assertTrue(source.contains("Market"))
+        assertTrue(source.contains("label = \"Up\""))
+        assertTrue(source.contains("label = \"Down\""))
+        assertTrue(source.contains("Market "))
+        assertTrue(source.contains("Trade Gate: "))
+        assertTrue(source.contains("Market: "))
     }
 }

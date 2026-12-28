@@ -10,9 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
@@ -21,6 +22,8 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.core.Formatters
@@ -29,9 +32,10 @@ import org.daemonlogic.scry.domain.alignment.AlignedPrediction
 import org.daemonlogic.scry.domain.chart.OverlayGeometry
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
+import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandCard
-import org.daemonlogic.scry.ui.theme.BrandNeural
+import org.daemonlogic.scry.ui.theme.SpaceMono
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
@@ -42,8 +46,8 @@ import java.util.Locale
 /**
  * Crosshair readout for the selected chart point or prediction row.
  *
- * A clean 2-column grid with human-readable labels. Times use the device's local
- * time zone, so the label matches the clock on the phone.
+ * A clean 2-column, 3-row grid with human-readable labels and info tooltips.
+ * Times use the device's local time zone, so the label matches the clock on the phone.
  */
 @Composable
 fun SelectedPointReadout(
@@ -69,20 +73,8 @@ fun SelectedPointReadout(
     val staleness = if (effectiveStale) "stale" else "fresh"
     val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-    // Spot is shown in the hero row and in the chart callout pill, so the grid repeats it
-    // only while scrubbing a settled (historical) row, where the live value is not the
-    // value that was forecast.
     val cells =
         buildList {
-            if (prediction.settled) {
-                add(
-                    ReadoutCell(
-                        label = "Spot Price",
-                        value = if (spotPrice > 0.0) Formatters.formatPrice5Dec(spotPrice) else "N/A",
-                        hint = "Binance Spot price at the historical crosshair you are inspecting.",
-                    ),
-                )
-            }
             add(
                 ReadoutCell(
                     label = "Price to Beat",
@@ -103,10 +95,15 @@ fun SelectedPointReadout(
                 ReadoutCell(
                     label = "Distance to Target",
                     value = distance?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
+                    color =
+                        when {
+                            distance == null -> TextTertiary
+                            distance >= 0.0 -> BrandAccent
+                            else -> BrandBearish
+                        },
                     hint = "How far the live Spot price must move to reach the price to beat.",
                 ),
             )
-            // Chronos and Net edge already headline the Up / Down decision cards.
             add(
                 ReadoutCell(
                     label = "Market Up / Down",
@@ -122,15 +119,28 @@ fun SelectedPointReadout(
                                 downPercent,
                             )
                         } ?: "--",
-                    color = if (marketImpliedUpProb != null) BrandNeural else TextTertiary,
+                    color = if (marketImpliedUpProb != null) BrandAccent else TextTertiary,
                     hint = "Predict.fun market-implied odds, read from the live quote.",
+                ),
+            )
+            add(
+                ReadoutCell(
+                    label = "Net Edge",
+                    value = String.format(Locale.US, "%+.4f", prediction.netEdge),
+                    color = if (prediction.netEdge >= 0.0) BrandAccent else BrandBearish,
+                    hint = "Chronos-3 Up probability minus the market-implied Up probability.",
                 ),
             )
             add(
                 ReadoutCell(
                     label = "Settlement Status",
                     value = settlement,
-                    color = if (prediction.settled) TextPrimary else BrandAmber,
+                    color =
+                        when {
+                            !prediction.settled -> BrandAmber
+                            prediction.inCone == true -> BrandAccent
+                            else -> BrandBearish
+                        },
                     hint = "Pending until the round closes, then hit or miss.",
                 ),
             )
@@ -140,10 +150,10 @@ fun SelectedPointReadout(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(BrandCard, RoundedCornerShape(8.dp))
-                .border(1.dp, BrandBorder, RoundedCornerShape(8.dp))
-                .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+                .background(BrandCard, RoundedCornerShape(16.dp))
+                .border(1.dp, BrandBorder, RoundedCornerShape(16.dp))
+                .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -153,28 +163,27 @@ fun SelectedPointReadout(
             Text(
                 text = "Crosshair readout: ${prediction.symbol} ${prediction.horizonId}",
                 color = TextPrimary,
-                fontSize = 10.sp,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = SpaceMono, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp),
             )
             Text(
                 text = timeFmt.format(Date(prediction.targetTimestamp)),
-                color = TextTertiary,
-                fontSize = 9.sp,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                color = TextSecondary,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
             )
         }
-        // 2-column portrait grid with info tooltips.
-        cells.chunked(2).forEach { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                pair.forEach { cell ->
-                    ReadoutValue(cell = cell, modifier = Modifier.weight(1f))
-                }
-                if (pair.size == 1) {
-                    Column(modifier = Modifier.weight(1f)) {}
+        // 2-column by 3-row grid with info tooltips.
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            cells.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    pair.forEach { cell ->
+                        ReadoutValue(cell = cell, modifier = Modifier.weight(1f))
+                    }
+                    if (pair.size == 1) {
+                        Column(modifier = Modifier.weight(1f)) {}
+                    }
                 }
             }
         }
@@ -185,7 +194,7 @@ private data class ReadoutCell(
     val label: String,
     val value: String,
     val hint: String,
-    val color: androidx.compose.ui.graphics.Color = TextPrimary,
+    val color: Color = TextPrimary,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -194,13 +203,12 @@ private fun ReadoutValue(
     cell: ReadoutCell,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = cell.label,
                 color = TextSecondary,
-                fontSize = 9.sp,
-                fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+                style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
             )
             val tooltipState = rememberTooltipState()
@@ -210,18 +218,17 @@ private fun ReadoutValue(
                 state = tooltipState,
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Info,
+                    imageVector = Icons.Outlined.Info,
                     contentDescription = cell.label,
-                    tint = BrandAccent.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(start = 3.dp).size(10.dp),
+                    tint = TextSecondary,
+                    modifier = Modifier.padding(start = 4.dp).size(12.dp),
                 )
             }
         }
         Text(
             text = cell.value,
             color = cell.color,
-            fontSize = 10.sp,
-            fontFamily = org.daemonlogic.scry.ui.theme.SpaceMono,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
             maxLines = 1,
         )
     }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -25,13 +26,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.chart.OverlayGeometry
@@ -41,7 +39,9 @@ import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandBullish
 import org.daemonlogic.scry.ui.theme.BrandNeural
-import org.daemonlogic.scry.ui.theme.BrandSurface
+import org.daemonlogic.scry.ui.theme.SpaceMono
+import org.daemonlogic.scry.ui.theme.SurfaceContainerHigh
+import org.daemonlogic.scry.ui.theme.SurfaceContainerLow
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 
@@ -127,40 +127,13 @@ fun SpotPredictionOverlayChart(
         }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Basis micro-label only: Spot and Target are already shown in the hero row,
-        // the round strip and the right-edge callout pills.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-        ) {
-            if (showOracleBasis) {
-                val basisText =
-                    if (oracleBasisOffsetUsd == null) {
-                        "Basis (Spot - Ref): N/A"
-                    } else if (isBasisStale) {
-                        "Basis (Spot - Ref): stale"
-                    } else {
-                        "Basis (Spot - Ref): ${String.format(java.util.Locale.US, "%.5f", oracleBasisOffsetUsd)}"
-                    }
-                Text(
-                    text = basisText,
-                    color = if (oracleBasisOffsetUsd == null || isBasisStale) BrandAmber else TextTertiary,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
         Box(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .height(220.dp)
-                    .background(BrandSurface, RoundedCornerShape(8.dp))
-                    .border(1.dp, BrandBorder, RoundedCornerShape(8.dp)),
+                    .background(SurfaceContainerLow, RoundedCornerShape(16.dp))
+                    .border(1.dp, BrandBorder, RoundedCornerShape(16.dp)),
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
@@ -257,7 +230,7 @@ fun SpotPredictionOverlayChart(
                         val scaledBounds = bounds.copy(right = w, bottom = h)
 
                         // Minimal gridlines (horizontal only, 4 lines).
-                        val gridColor = Color(0x22FFFFFF)
+                        val gridColor = BrandBorder.copy(alpha = 0.35f)
                         for (i in 1..3) {
                             val y = h * i / 4f
                             drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
@@ -380,6 +353,24 @@ fun SpotPredictionOverlayChart(
                                 end = Offset(overlay.endX, h),
                                 strokeWidth = 1f,
                             )
+                            // Prediction trajectory: dashed path from live spot to the
+                            // predicted expiry point for the highlighted (or first pending) row.
+                            val isTrajectoryRow =
+                                row.id == highlightPredictionId ||
+                                    (
+                                        highlightPredictionId == null &&
+                                            !row.settled &&
+                                            row.id == filteredPredictions.firstOrNull { !it.settled }?.id
+                                    )
+                            if (isTrajectoryRow && spotPrice > 0.0) {
+                                drawLine(
+                                    color = BrandBearish,
+                                    start = Offset(overlay.startX, OverlayGeometry.priceToY(spotPrice, scaledBounds)),
+                                    end = Offset(overlay.endX, overlay.predictedY),
+                                    strokeWidth = 3f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 12f)),
+                                )
+                            }
                             // predicted price pin (viewport-clamped dot)
                             val pinColor =
                                 if (row.settled) {
@@ -408,7 +399,7 @@ fun SpotPredictionOverlayChart(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     PillBadge(
-                        label = if (alignedTargetSpotEquivalent != null) "Target (Spot-Eq.)" else "Target (Raw)",
+                        label = "Target",
                         value =
                             (alignedTargetSpotEquivalent ?: targetPrice)?.let { Formatters.formatPriceDynamic(it) } ?: "N/A",
                         color = BrandAmber,
@@ -432,12 +423,22 @@ private fun PillBadge(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier =
             Modifier
-                .background(color.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
-                .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .background(SurfaceContainerHigh, RoundedCornerShape(8.dp))
+                .border(1.dp, color, RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
-        Text(text = label, color = color, fontSize = 8.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-        Text(text = value, color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+        Text(
+            text = label,
+            color = color,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+        Text(
+            text = value,
+            color = TextPrimary,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
+            maxLines = 1,
+        )
     }
 }
 

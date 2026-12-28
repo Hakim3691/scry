@@ -3,7 +3,6 @@ package org.daemonlogic.scry.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,13 +10,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -26,16 +25,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.ui.theme.BrandAccent
-import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandBorder
-import org.daemonlogic.scry.ui.theme.BrandBullish
-import org.daemonlogic.scry.ui.theme.BrandCard
+import org.daemonlogic.scry.ui.theme.SpaceGrotesk
+import org.daemonlogic.scry.ui.theme.SpaceMono
+import org.daemonlogic.scry.ui.theme.SurfaceContainerTone
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
 
@@ -54,21 +52,22 @@ fun LedgerSettledToggle(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier =
             modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(BrandCard)
-                .border(1.dp, BrandBorder, RoundedCornerShape(4.dp))
+                .clip(shape)
+                .background(SurfaceContainerTone)
+                .border(1.dp, BrandBorder, shape)
                 .clickable { onToggle() }
-                .padding(horizontal = 6.dp, vertical = 3.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
         Text(
-            text = if (showSettled) "SHOW PENDING" else "SHOW ALL",
-            color = if (showSettled) BrandBullish else TextSecondary,
-            fontSize = 9.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
+            text = if (showSettled) "Show Pending" else "Show All",
+            color = if (showSettled) BrandAccent else TextPrimary,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -85,39 +84,40 @@ fun LedgerActionButton(
     tint: Color,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier =
             Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(BrandCard)
-                .border(1.dp, BrandBorder, RoundedCornerShape(4.dp))
+                .clip(shape)
+                .background(SurfaceContainerTone)
+                .border(1.dp, BrandBorder, shape)
                 .clickable { onClick() }
-                .padding(horizontal = 6.dp, vertical = 3.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(11.dp),
+                modifier = Modifier.size(14.dp),
             )
             Text(
                 text = label,
                 color = tint,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
 }
 
 /**
- * The header the ledgers share: title, `Pend:`/`Settled:` counters, a
- * filter-scoped summary line and the settled toggle plus reset action.
+ * The header the ledgers share: title with check icon, Pend / Settled counters,
+ * a filter-scoped summary line and the settled toggle plus reset action.
  *
  * Ported from AlphaPulse (§21 Prediction Audit Ledger).
  */
@@ -134,10 +134,8 @@ fun LedgerHeader(
     onInfoClick: (() -> Unit)? = null,
 ) {
     Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp, start = 12.dp, end = 12.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -145,25 +143,29 @@ fun LedgerHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Default.CheckCircle,
+                    imageVector = Icons.Outlined.CheckCircle,
                     contentDescription = null,
-                    tint = BrandBullish,
-                    modifier = Modifier.size(14.dp),
+                    tint = BrandAccent,
+                    modifier = Modifier.size(18.dp),
                 )
                 Text(
                     text = title,
                     color = TextPrimary,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
+                    style =
+                        MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = SpaceGrotesk,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    maxLines = 1,
                 )
                 if (onInfoClick != null) {
                     Icon(
-                        imageVector = Icons.Default.Info,
+                        imageVector = Icons.Outlined.Info,
                         contentDescription = "Trade ideas behind this ledger",
                         tint = BrandAccent,
                         modifier =
@@ -175,61 +177,49 @@ fun LedgerHeader(
                 }
             }
 
-            // C-83: at 360dp the counters used to run under the title and clip. The
-            // block keeps its place and scrolls instead of being cut off.
-            Row(
-                modifier =
-                    Modifier
-                        .weight(1f, fill = false)
-                        .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Pend: $pendingCount",
-                    color = BrandAmber,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "Settled: $settledCount",
-                    color = BrandBullish,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            Text(
+                text = "Pend: $pendingCount \u00b7 Settled: $settledCount",
+                color = TextSecondary,
+                style =
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = SpaceMono,
+                        fontFeatureSettings = "tnum",
+                    ),
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
+            )
         }
 
-        // C-94: the summary used to share this line with three actions and was painted
-        // underneath them at phone width. It now owns its own row, and the actions sit
-        // below it, right-aligned.
-        Text(
-            text = summary,
-            color = summaryColor,
-            fontSize = 10.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 3.dp)
-                    .testTag("ledger_summary"),
-        )
-
         Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 3.dp, bottom = 2.dp)
-                    .testTag("ledger_actions"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LedgerSettledToggle(showSettled = showSettled, onToggle = onToggleSettled)
-            LedgerActionButton("RESET", Icons.Default.Refresh, BrandBearish, onClearClick)
+            Text(
+                text = summary,
+                color = summaryColor,
+                style =
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = SpaceMono,
+                        fontFeatureSettings = "tnum",
+                    ),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .testTag("ledger_summary"),
+            )
+            Row(
+                modifier = Modifier.testTag("ledger_actions"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LedgerSettledToggle(showSettled = showSettled, onToggle = onToggleSettled)
+                LedgerActionButton("Reset", Icons.Outlined.Refresh, BrandBearish, onClearClick)
+            }
         }
     }
 }

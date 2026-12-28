@@ -69,7 +69,7 @@ fun ChronosDownloadBanner(
                             (uiState.chronosDownloadError?.let { " — ${it.take(60)}" } ?: "")
                     },
                 color = TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 modifier = Modifier.weight(1f),
             )
             if (!downloading) {

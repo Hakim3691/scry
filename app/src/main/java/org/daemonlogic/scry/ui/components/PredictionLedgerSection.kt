@@ -12,15 +12,18 @@ package org.daemonlogic.scry.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,36 +34,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
+import org.daemonlogic.scry.domain.alignment.AlignedPrediction
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandBullish
 import org.daemonlogic.scry.ui.theme.BrandCard
-import org.daemonlogic.scry.ui.theme.BrandNeural
-import org.daemonlogic.scry.ui.theme.BrandSurface
-import org.daemonlogic.scry.ui.theme.GreenGlow
-import org.daemonlogic.scry.ui.theme.RedGlow
+import org.daemonlogic.scry.ui.theme.OnPrimaryContainerTone
+import org.daemonlogic.scry.ui.theme.PrimaryContainerTone
+import org.daemonlogic.scry.ui.theme.SpaceMono
+import org.daemonlogic.scry.ui.theme.SurfaceContainerTone
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.max
 
 /**
- * PRICE PREDICTION card: header, horizon filter, tactical/strategic captions and
- * the pinned ledger table with live countdowns and the SGD learning action.
+ * PRICE PREDICTION card: header, horizon chips and the five-column ledger table
+ * with live countdowns, inline row expansion and the SGD learning action.
  *
  * [rows] are already scoped to the selected coin and to [horizonFilter].
  */
@@ -75,9 +79,9 @@ fun PredictionLedgerSection(
     /** Per-row aligned basis; defaults to the stored (non-null) entity basis. */
     basisOf: (PredictionEntity) -> Double? = { it.oracleBasisOffsetUsd },
     /** Per-row aligned prediction output (stale/source metadata). */
-    alignmentOf: ((PredictionEntity) -> org.daemonlogic.scry.domain.alignment.AlignedPrediction?)? = null,
+    alignmentOf: ((PredictionEntity) -> AlignedPrediction?)? = null,
     /** Alias for [alignmentOf]. */
-    alignedOf: ((PredictionEntity) -> org.daemonlogic.scry.domain.alignment.AlignedPrediction?)? = null,
+    alignedOf: ((PredictionEntity) -> AlignedPrediction?)? = null,
     emptyMessage: String = "No forecast rows match the active filter",
     showSettled: Boolean = false,
     onToggleSettled: ((Boolean) -> Unit)? = null,
@@ -145,14 +149,26 @@ fun PredictionLedgerSection(
         }
     }
     val syncedNow = currentTime + clockOffsetMs
+    val roundFmt = SimpleDateFormat("HH:mm", Locale.US)
+    val roundDateTimeFmt = SimpleDateFormat("MMM dd HH:mm", Locale.US)
+
+    // All times use the device's local time zone, so the ledger matches the phone clock.
+    fun dayKey(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
+
+    fun formatTargetTime(ms: Long): String {
+        val includeDate = dayKey(ms) != dayKey(syncedNow)
+        return (if (includeDate) roundDateTimeFmt else roundFmt).format(Date(ms))
+    }
 
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(BrandSurface)
-                .border(1.dp, BrandBorder, RoundedCornerShape(10.dp)),
+                .clip(RoundedCornerShape(16.dp))
+                .background(BrandCard)
+                .border(1.dp, BrandBorder, RoundedCornerShape(16.dp))
+                .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         LedgerHeader(
             title = "PRICE PREDICTION",
@@ -165,329 +181,296 @@ fun PredictionLedgerSection(
             onClearClick = onClearClick,
         )
 
-        HorizontalDivider(color = BrandBorder)
-
-        // Horizon Filter row
+        // Horizon filter chips: active chip uses the design system primaryContainer.
         Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "HORIZON FILTER:",
-                color = TextTertiary,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("ALL", "1m", "5m", "15m", "30m", "1h").forEach { h ->
-                    val isSelected = horizonFilter == h
-                    Box(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (isSelected) BrandAccent.copy(alpha = 0.2f) else BrandCard)
-                                .border(1.dp, if (isSelected) BrandAccent else BrandBorder, RoundedCornerShape(4.dp))
-                                .clickable { onFilterChange(h) }
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = h,
-                            color = if (isSelected) BrandAccent else TextSecondary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+            listOf("ALL", "1m", "5m", "15m", "30m", "1h").forEach { h ->
+                val isSelected = horizonFilter == h
+                val shape = RoundedCornerShape(8.dp)
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(shape)
+                            .background(if (isSelected) PrimaryContainerTone else SurfaceContainerTone)
+                            .border(1.dp, if (isSelected) PrimaryContainerTone else BrandBorder, shape)
+                            .clickable { onFilterChange(h) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = h,
+                        color = if (isSelected) OnPrimaryContainerTone else TextSecondary,
+                        style =
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = SpaceMono,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
 
-        HorizontalDivider(color = BrandBorder.copy(alpha = 0.6f))
-
-        // Responsive table: ASSET and HORIZON stay pinned, the remaining columns
-        // scroll together on one shared state, so no header is clipped at 360dp.
-        val roundFmt = SimpleDateFormat("HH:mm", Locale.US)
-
-        // All times use the device's local time zone, so the ledger matches the phone clock.
-        fun dayKey(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
-
-        fun formatTargetTime(ms: Long): String {
-            val includeDate = dayKey(ms) != dayKey(syncedNow)
-            val sdf = SimpleDateFormat(if (includeDate) "MMM dd HH:mm:ss" else "HH:mm:ss", Locale.US)
-            return sdf.format(Date(ms))
-        }
-        val tableRows =
-            visibleList.map { item ->
-                val diff = max(0L, item.targetTimestamp - syncedNow)
-                val m = (diff / 60000).toString().padStart(2, '0')
-                val s = ((diff % 60000) / 1000).toString().padStart(2, '0')
-                LedgerPinnedRow(
-                    pinned = {
-                        Text(
-                            text = item.symbol.replace("USDT", ""),
-                            color = TextPrimary,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.width(60.dp),
-                        )
-                        Text(
-                            text = item.horizonId,
-                            color = BrandNeural,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(65.dp),
-                        )
-                    },
-                    scroll = {
-                        Text(
-                            text = if (item.targetTimestamp > 0L) formatTargetTime(item.targetTimestamp) else "--",
-                            color = TextSecondary,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(75.dp),
-                        )
-                        Text(
-                            text = Formatters.formatPrice5Dec(item.predictedPrice),
-                            color = TextPrimary,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(75.dp),
-                        )
-                        Text(
-                            text = item.realizedPrice?.let { Formatters.formatPrice5Dec(it) } ?: "--",
-                            color = TextPrimary,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.width(75.dp),
-                        )
-                        val devText =
-                            if (item.settled && item.errorPct != null) {
-                                val sign = if (item.errorPct >= 0) "+" else ""
-                                "$sign${String.format(Locale.US, "%.2f", item.errorPct)}%"
-                            } else {
-                                "--"
-                            }
-                        val devColor = if (item.settled && (item.errorPct ?: 0.0) >= 0) BrandBullish else BrandBearish
-                        Text(
-                            text = devText,
-                            color = devColor,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.width(85.dp),
-                        )
-                        Box(modifier = Modifier.width(90.dp)) {
-                            if (item.settled) {
-                                val hit = item.inCone == true
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(if (hit) GreenGlow else RedGlow)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = if (hit) "\u2713 In Cone" else "\u2717 Breach",
-                                        color = if (hit) BrandBullish else BrandBearish,
-                                        fontSize = 9.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            } else {
-                                val countdown = if (diff == 0L) "Validating..." else "In $m:$s"
-                                // Explicit round window on pending rows (e.g. 20:35–20:40).
-                                val roundStartMs = item.targetTimestamp - item.minutes * 60_000L
-                                val windowFmt =
-                                    if (dayKey(item.targetTimestamp) != dayKey(syncedNow)) {
-                                        SimpleDateFormat("MMM dd HH:mm", Locale.US)
-                                    } else {
-                                        roundFmt
-                                    }
-                                val roundWindow = "${windowFmt.format(Date(roundStartMs))}\u2013${windowFmt.format(Date(item.targetTimestamp))}"
-                                Column {
-                                    Text(
-                                        text = countdown,
-                                        color = BrandAmber,
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                    Text(
-                                        text = roundWindow,
-                                        color = TextTertiary,
-                                        fontSize = 8.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            text = String.format(Locale.US, "%.2f", item.pUp),
-                            color = TextSecondary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(55.dp),
-                        )
-                        Text(
-                            text = String.format(Locale.US, "%.2f", item.pDown),
-                            color = TextSecondary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(55.dp),
-                        )
-                        // Modelled YES ask baseline (risk-neutral 0.50 + half-spread), not a venue quote.
-                        Text(
-                            text = item.marketYesAskPrice?.let { String.format(Locale.US, "%.4f", it) } ?: "--",
-                            color = TextSecondary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(70.dp),
-                        )
-                        Text(
-                            text = String.format(Locale.US, "%.4f", item.netEdge),
-                            color = TextSecondary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(60.dp),
-                        )
-                        val alignedBasis = basisOf(item)
-                        val alignment = (alignmentOf ?: alignedOf)?.invoke(item)
-                        val stale = alignment?.isBasisStale == true
-                        val none = alignment?.oracleSource == org.daemonlogic.scry.domain.alignment.OracleSource.NONE || alignedBasis == null
-                        val badgeText =
-                            if (none && alignedBasis == null) {
-                                "NONE"
-                            } else if (stale) {
-                                "stale"
-                            } else {
-                                null
-                            }
-                        Box(modifier = Modifier.width(70.dp)) {
-                            Text(
-                                text = alignedBasis?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
-                                color = if (alignedBasis == null) BrandAmber else TextSecondary,
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                            if (badgeText != null) {
-                                Text(
-                                    text = badgeText,
-                                    color = BrandAmber,
-                                    fontSize = 7.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.align(Alignment.TopEnd),
-                                )
-                            }
-                        }
-                        Text(
-                            text = item.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--",
-                            color = TextSecondary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(65.dp),
-                        )
-                        Text(
-                            text = item.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--",
-                            color = TextSecondary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(65.dp),
-                        )
-                        Text(
-                            text = if (item.gateReason.isBlank()) "--" else item.gateReason,
-                            color = TextSecondary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(80.dp),
-                        )
-                        Text(
-                            text = item.learningAction,
-                            color = TextTertiary,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.width(130.dp),
-                        )
-                    },
-                    selected = item.id == effectiveSelectedPredictionId,
-                    expandedContent = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            // The drawer repeats no headline value: Spot and Target are in
-                            // the strip and chart pills, Chronos and Net edge are in the
-                            // Up / Down cards, and Basis is in the readout grid.
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(text = "Predicted: ${Formatters.formatPrice5Dec(item.predictedPrice)}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                Text(text = "Realized: ${item.realizedPrice?.let { Formatters.formatPrice5Dec(it) } ?: "--"}", color = TextPrimary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                Text(text = "Deviation: ${item.errorPct?.let { String.format(Locale.US, "%.2f", it) } ?: "--"}%", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                Text(text = "Cone: ${if (item.inCone == true) "In cone" else "Breach"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(text = "Yes ask: ${item.marketYesAskPrice?.let { String.format(Locale.US, "%.4f", it) } ?: "--"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                Text(text = "Brier: ${item.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                Text(text = "Log loss: ${item.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"}", color = TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                            }
-                        }
-                    },
-                    hovered = item.id == effectiveHoveredPredictionId,
-                    onClick = { selectPrediction(if (item.id == effectiveSelectedPredictionId) null else item.id) },
-                    onHover = { hoverPrediction(item.id) },
-                )
+        // Five-column table: Asset | Horizon | Target | Predicted | Realized.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TableHeaderCell("Asset", 0.9f)
+                TableHeaderCell("Horizon", 0.8f)
+                TableHeaderCell("Target", 0.9f)
+                TableHeaderCell("Predicted", 1.2f)
+                TableHeaderCell("Realized", 1.1f, alignEnd = true)
             }
+            HorizontalDivider(color = BrandBorder.copy(alpha = 0.7f))
 
-        PinnedLedgerTable(
-            pinnedWidth = 153.dp,
-            pinnedHeader = {
-                LedgerHeaderCell("ASSET", 60.dp, "Base cryptocurrency symbol for this prediction row.")
-                LedgerHeaderCell("HORIZON", 65.dp, "Forecast timeframe from creation to target expiry (1m, 5m, 15m, 30m, 1h).")
-            },
-            scrollHeader = {
-                LedgerHeaderCell("TARGET TIME", 75.dp, "Scheduled settlement/expiration timestamp for this prediction.")
-                LedgerHeaderCell("PREDICTED", 75.dp, "Model-forecasted price at the target expiration time.")
-                LedgerHeaderCell("REALIZED", 75.dp, "Actual Spot price recorded at settlement (-- while pending).")
-                LedgerHeaderCell("DEVIATION", 85.dp, "Percentage difference between predicted and realized price.")
-                LedgerHeaderCell("CONE STATUS", 90.dp, "Countdown/validation state while pending, or whether the realized price stayed within the forecast cone.")
-                LedgerHeaderCell("Up Prob", 55.dp, "Model probability of an upward move.")
-                LedgerHeaderCell("Down Prob", 55.dp, "Model probability of a downward move.")
-                LedgerHeaderCell("Yes Ask", 70.dp, "Market ask price for the 'Yes' contract.")
-                LedgerHeaderCell("Net Edge", 60.dp, "Expected edge after fees and costs.")
-                LedgerHeaderCell("Oracle Basis", 70.dp, "Spot minus oracle reference in USD (spot - oracleReference; N/A if unavailable).")
-                LedgerHeaderCell("Brier Score", 65.dp, "Calibration error contribution for this prediction (lower is better).")
-                LedgerHeaderCell("Log Loss", 65.dp, "Logarithmic loss contribution for this prediction (lower is better).")
-                LedgerHeaderCell("Trade Gate", 80.dp, "Execution filter result (TRADE, WIDE CONE, NO TRADE).")
-                LedgerHeaderCell("SGD LEARNING ACTION", 130.dp, "Online learning update status applied after settlement (Pending Settlement until resolved).")
-            },
-            rows = tableRows,
-            emptyContent = {
-                Text(
-                    text =
-                        if (filteredList.isEmpty()) {
-                            emptyMessage
-                        } else {
-                            "No pending predictions for this filter. $settledCount settled row(s) hidden \u2014 SHOW ALL to review them."
-                        },
-                    color = TextTertiary,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.testTag("price_ledger_empty"),
-                )
-            },
+            if (visibleList.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text =
+                            if (filteredList.isEmpty()) {
+                                emptyMessage
+                            } else {
+                                "No pending predictions for this filter. $settledCount settled row(s) hidden \u2014 Show All to review them."
+                            },
+                        color = TextTertiary,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono),
+                        modifier = Modifier.testTag("price_ledger_empty"),
+                    )
+                }
+            } else {
+                visibleList.forEach { item ->
+                    val selected = item.id == effectiveSelectedPredictionId
+                    val hovered = item.id == effectiveHoveredPredictionId
+                    val alignment = (alignmentOf ?: alignedOf)?.invoke(item)
+                    val alignedBasis = basisOf(item)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        when {
+                                            selected -> BrandAccent.copy(alpha = 0.08f)
+                                            hovered -> BrandAccent.copy(alpha = 0.04f)
+                                            else -> Color.Transparent
+                                        },
+                                    ).then(
+                                        if (onPredictionHovered != null || onRowHovered != null) {
+                                            Modifier.pointerInput(item.id) {
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent()
+                                                        val change = event.changes.firstOrNull() ?: continue
+                                                        if (!change.pressed) hoverPrediction(item.id)
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ).clickable { selectPrediction(if (selected) null else item.id) }
+                                    .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = item.symbol.replace("USDT", ""),
+                                color = TextPrimary,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                modifier = Modifier.weight(0.9f),
+                            )
+                            Text(
+                                text = item.horizonId,
+                                color = BrandAccent,
+                                style =
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = SpaceMono,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                maxLines = 1,
+                                modifier = Modifier.weight(0.8f),
+                            )
+                            Text(
+                                text = if (item.targetTimestamp > 0L) formatTargetTime(item.targetTimestamp) else "--",
+                                color = TextSecondary,
+                                style =
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = SpaceMono,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                maxLines = 1,
+                                modifier = Modifier.weight(0.9f),
+                            )
+                            Text(
+                                text = "$" + String.format(Locale.US, "%.2f", item.predictedPrice),
+                                color = TextPrimary,
+                                style =
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = SpaceMono,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                maxLines = 1,
+                                modifier = Modifier.weight(1.2f),
+                            )
+                            val realizedText =
+                                item.realizedPrice?.let { "$" + String.format(Locale.US, "%.2f", it) } ?: "--"
+                            val realizedColor =
+                                when {
+                                    item.realizedPrice == null -> BrandAmber
+                                    item.settled && item.inCone == true -> BrandAccent
+                                    else -> TextPrimary
+                                }
+                            Text(
+                                text = realizedText,
+                                color = realizedColor,
+                                style =
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = SpaceMono,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1.1f),
+                            )
+                        }
+                        if (selected) {
+                            ExpandedRowCard(
+                                item = item,
+                                alignedBasis = alignedBasis,
+                                alignment = alignment,
+                            )
+                        }
+                        HorizontalDivider(color = BrandBorder.copy(alpha = 0.4f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TableHeaderCell(
+    text: String,
+    weight: Float,
+    alignEnd: Boolean = false,
+) {
+    Text(
+        text = text,
+        color = TextSecondary,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+        maxLines = 1,
+        modifier = Modifier.weight(weight),
+    )
+}
+
+@Composable
+private fun ExpandedRowCard(
+    item: PredictionEntity,
+    alignedBasis: Double?,
+    alignment: AlignedPrediction?,
+) {
+    val predicted = Formatters.formatPrice5Dec(item.predictedPrice)
+    val realized = item.realizedPrice?.let { Formatters.formatPrice5Dec(it) } ?: "--"
+    val deviationText =
+        if (item.settled && item.errorPct != null) {
+            val sign = if (item.errorPct >= 0) "+" else ""
+            "$sign${String.format(Locale.US, "%.2f", item.errorPct)}%"
+        } else {
+            "--%"
+        }
+    val coneText = if (item.inCone == true) "In Cone" else "Breach"
+    val stale = alignment?.isBasisStale == true
+    val none =
+        alignment?.oracleSource == org.daemonlogic.scry.domain.alignment.OracleSource.NONE ||
+            alignedBasis == null
+    val badgeText =
+        if (none && alignedBasis == null) {
+            "NONE"
+        } else if (stale) {
+            "stale"
+        } else {
+            null
+        }
+    val coneValue =
+        "$deviationText \u00b7 $coneText" + (badgeText?.let { " \u00b7 $it" } ?: "")
+    val coneColor = if (item.inCone == true) BrandAccent else BrandBearish
+    val yesAsk = item.marketYesAskPrice?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+    val netEdge = String.format(Locale.US, "%+.4f", item.netEdge)
+    val brier = item.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+    val logLoss = item.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+                .background(SurfaceContainerTone, RoundedCornerShape(8.dp))
+                .border(1.dp, BrandBorder, RoundedCornerShape(8.dp))
+                .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExpandedCell(
+                label = "Predicted / Realized",
+                value = "$predicted / $realized",
+                color = TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            ExpandedCell(
+                label = "Deviation / Cone",
+                value = coneValue,
+                color = coneColor,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExpandedCell(
+                label = "Yes Ask / Net Edge",
+                value = "$yesAsk / $netEdge",
+                color = BrandAccent,
+                modifier = Modifier.weight(1f),
+            )
+            ExpandedCell(
+                label = "Brier / Log Loss",
+                value = "$brier / $logLoss",
+                color = TextSecondary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpandedCell(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            color = TextSecondary,
+            style = MaterialTheme.typography.labelSmall,
+        )
+        Text(
+            text = value,
+            color = color,
+            style =
+                MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = SpaceMono,
+                    fontFeatureSettings = "tnum",
+                ),
         )
     }
 }

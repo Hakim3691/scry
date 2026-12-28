@@ -97,15 +97,15 @@ class ScryStartScreenBddSpec {
         )
         listOf(
             "PRICE PREDICTION",
-            "HORIZON FILTER:",
-            "ASSET",
-            "HORIZON",
-            "TARGET TIME",
-            "PREDICTED",
-            "REALIZED",
-            "DEVIATION",
-            "CONE STATUS",
-            "SGD LEARNING ACTION",
+            "Asset",
+            "Horizon",
+            "Target",
+            "Predicted",
+            "Realized",
+            "Predicted / Realized",
+            "Deviation / Cone",
+            "Yes Ask / Net Edge",
+            "Brier / Log Loss",
         ).forEach { literal ->
             assertTrue("Price ledger must keep `$literal`", ledger.contains(literal))
         }
