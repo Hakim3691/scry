@@ -69,6 +69,11 @@ fun DecisionStrip(
             isSettled = isSettled,
         )
 
+    val effectiveMarketUpProb =
+        marketImpliedUpProb ?: marketYesAskPrice.takeIf { it in 0.0..1.0 }
+    val effectiveMarketDownProb =
+        marketImpliedDownProb ?: effectiveMarketUpProb?.let { 1.0 - it }
+
     val favoredUp = result.bestSide == "UP" || (result.bestSide == "NONE" && pUp >= pDown)
     val upColor = if (favoredUp) BrandBullish else TextSecondary
     val downColor = if (favoredUp) TextSecondary else BrandBearish
@@ -90,7 +95,7 @@ fun DecisionStrip(
             UpDownCard(
                 label = "Up",
                 percent = pUp * 100.0,
-                marketPercent = marketImpliedUpProb?.let { it * 100.0 },
+                marketPercent = effectiveMarketUpProb?.let { it * 100.0 },
                 color = upColor,
                 highlighted = favoredUp,
                 modifier = Modifier.weight(1f),
@@ -98,7 +103,7 @@ fun DecisionStrip(
             UpDownCard(
                 label = "Down",
                 percent = pDown * 100.0,
-                marketPercent = marketImpliedDownProb?.let { it * 100.0 } ?: marketImpliedUpProb?.let { (1.0 - it).coerceAtLeast(0.0) * 100.0 },
+                marketPercent = effectiveMarketDownProb?.let { it * 100.0 } ?: effectiveMarketUpProb?.let { (1.0 - it).coerceAtLeast(0.0) * 100.0 },
                 color = downColor,
                 highlighted = !favoredUp,
                 modifier = Modifier.weight(1f),

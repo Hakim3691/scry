@@ -52,6 +52,7 @@ fun SelectedPointReadout(
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
     marketImpliedUpProb: Double? = null,
+    marketImpliedDownProb: Double? = null,
     isBasisStale: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -111,11 +112,14 @@ fun SelectedPointReadout(
                     label = "Market Up / Down",
                     value =
                         marketImpliedUpProb?.let {
+                            val downPercent =
+                                marketImpliedDownProb?.let { it * 100.0 }
+                                    ?: (1.0 - it).coerceAtLeast(0.0) * 100.0
                             String.format(
                                 Locale.US,
                                 "%.1f%% / %.1f%%",
                                 it * 100.0,
-                                (1.0 - it).coerceAtLeast(0.0) * 100.0,
+                                downPercent,
                             )
                         } ?: "--",
                     color = if (marketImpliedUpProb != null) BrandNeural else TextTertiary,
@@ -229,8 +233,10 @@ fun SelectedPointReadoutCard(
     aligned: AlignedPrediction?,
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
+    marketImpliedUpProb: Double? = null,
+    marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)
 
 @Composable
 fun selectedPointReadout(
@@ -238,8 +244,10 @@ fun selectedPointReadout(
     aligned: AlignedPrediction?,
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
+    marketImpliedUpProb: Double? = null,
+    marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)
 
 @Composable
 fun CrosshairReadout(
@@ -247,8 +255,10 @@ fun CrosshairReadout(
     aligned: AlignedPrediction?,
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
+    marketImpliedUpProb: Double? = null,
+    marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)
 
 @Composable
 fun crosshairReadout(
@@ -256,8 +266,10 @@ fun crosshairReadout(
     aligned: AlignedPrediction?,
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
+    marketImpliedUpProb: Double? = null,
+    marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)
 
 @Composable
 fun CrosshairReadoutCard(
@@ -265,5 +277,7 @@ fun CrosshairReadoutCard(
     aligned: AlignedPrediction?,
     spotPrice: Double,
     oracleSourceLabel: String = "NONE",
+    marketImpliedUpProb: Double? = null,
+    marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, null, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)

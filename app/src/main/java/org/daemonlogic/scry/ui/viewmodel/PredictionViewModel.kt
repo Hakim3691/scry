@@ -12,6 +12,7 @@ import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.network.PredictFunClient
 import org.daemonlogic.scry.data.network.SeriesLookupResult
 import org.daemonlogic.scry.di.ServiceLocator
+import kotlin.math.pow
 
 /** User-entered Decision Strip inputs keyed by `symbol + horizon`. */
 data class DecisionStripState(
@@ -58,6 +59,15 @@ class PredictionViewModel(
 
     private val _uiState = MutableStateFlow(PredictionUiState())
     val uiState: StateFlow<PredictionUiState> = _uiState.asStateFlow()
+
+    private fun complementProbability(
+        probability: Double,
+        precision: Int?,
+    ): Double {
+        val places = (precision ?: 4).coerceAtLeast(0)
+        val scale = 10.0.pow(places.toDouble())
+        return kotlin.math.round((1.0 - probability) * scale) / scale
+    }
 
     private var predictionMarketJob: Job? = null
     private var resolveMarketJob: Job? = null
@@ -165,8 +175,15 @@ class PredictionViewModel(
                             _uiState.value.copy(predictionMarketConnected = false)
                         } else {
                             _uiState.value.copy(
-                                marketImpliedUpProb = snapshot.upBestAsk ?: snapshot.marketImpliedUpProb,
-                                marketImpliedDownProb = snapshot.downBestAsk ?: snapshot.marketImpliedDownProb ?: (1.0 - snapshot.marketImpliedUpProb),
+                                marketImpliedUpProb =
+                                    snapshot.upBestAsk ?: snapshot.marketImpliedUpProb,
+                                marketImpliedDownProb =
+                                    snapshot.downBestAsk
+                                        ?: snapshot.marketImpliedDownProb
+                                        ?: (
+                                            snapshot.upBestAsk?.let { complementProbability(it, snapshot.decimalPrecision) }
+                                                ?: complementProbability(snapshot.marketImpliedUpProb, snapshot.decimalPrecision)
+                                        ),
                                 predictionMarketConnected = true,
                                 predictionMarketStatus = snapshot.status ?: "Live",
                             )

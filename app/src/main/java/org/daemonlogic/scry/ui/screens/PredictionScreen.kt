@@ -536,8 +536,11 @@ fun PredictionScreen(
                 oracleBasisOffsetUsd = alignedSpotState.oracleBasisOffsetUsd,
                 isBasisStale = alignedSpotState.isBasisStale,
                 oracleSourceLabel = stripAligned?.oracleSource?.name ?: "NONE",
-                marketImpliedUpProb = predictionUiState.marketImpliedUpProb,
-                marketImpliedDownProb = predictionUiState.marketImpliedDownProb,
+                marketImpliedUpProb =
+                    predictionUiState.marketImpliedUpProb ?: stripRow.marketYesAskPrice,
+                marketImpliedDownProb =
+                    predictionUiState.marketImpliedDownProb
+                        ?: stripRow.marketYesAskPrice?.let { 1.0 - it },
                 pUp = stripRow.pUp,
                 pDown = stripRow.pDown,
                 gateReason = stripRow.gateReason,
@@ -563,7 +566,11 @@ fun PredictionScreen(
                 prediction = selectedRow,
                 aligned = selectedAligned,
                 spotPrice = alignedSpot,
-                marketImpliedUpProb = predictionUiState.marketImpliedUpProb,
+                marketImpliedUpProb =
+                    predictionUiState.marketImpliedUpProb ?: selectedRow?.marketYesAskPrice,
+                marketImpliedDownProb =
+                    predictionUiState.marketImpliedDownProb
+                        ?: selectedRow?.marketYesAskPrice?.let { 1.0 - it },
                 isBasisStale = selectedAligned?.isBasisStale == true,
                 oracleSourceLabel = selectedAligned?.oracleSource?.name ?: "NONE",
             )
