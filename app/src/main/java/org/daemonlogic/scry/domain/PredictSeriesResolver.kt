@@ -1,0 +1,11 @@
+package org.daemonlogic.scry.domain
+
+import org.daemonlogic.scry.data.network.HorizonDurationAdapter as CanonicalHorizonDurationAdapter
+import org.daemonlogic.scry.data.network.PredictSeriesResolver as CanonicalPredictSeriesResolver
+import org.daemonlogic.scry.data.network.SeriesDescriptor as CanonicalSeriesDescriptor
+import org.daemonlogic.scry.data.network.SeriesLookupResult as CanonicalSeriesLookupResult
+
+typealias PredictSeriesResolver = CanonicalPredictSeriesResolver
+typealias SeriesDescriptor = CanonicalSeriesDescriptor
+typealias SeriesLookupResult = CanonicalSeriesLookupResult
+typealias HorizonDurationAdapter = CanonicalHorizonDurationAdapter

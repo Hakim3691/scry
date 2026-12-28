@@ -112,8 +112,8 @@ class ScreenedUniverseCacheBddSpec {
             val raw = upgraded.openHelper.writableDatabase
 
             assertEquals(
-                "Room must record the upgraded version (21 rebuilds the coin cache tables)",
-                21,
+                "Room must record the upgraded version (22 adds the series catalog)",
+                22,
                 queryInt(raw, "PRAGMA user_version"),
             )
             assertEquals(
@@ -528,6 +528,7 @@ class ScreenedUniverseCacheBddSpec {
                 AppDatabase.MIGRATION_18_19,
                 AppDatabase.MIGRATION_19_20,
                 AppDatabase.MIGRATION_20_21,
+                AppDatabase.MIGRATION_21_22,
             ).build()
 
     private fun queryInt(

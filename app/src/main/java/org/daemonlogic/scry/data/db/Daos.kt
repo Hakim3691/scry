@@ -317,3 +317,22 @@ interface CoinUniverseMetaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(meta: CoinUniverseMetaEntity)
 }
+
+/** Cached Predict.fun series catalog, refreshed on a short TTL. */
+@Dao
+interface SeriesCatalogDao {
+    @Query("SELECT * FROM series_catalog")
+    suspend fun getAll(): List<SeriesCatalogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(rows: List<SeriesCatalogEntity>)
+
+    @Query("DELETE FROM series_catalog")
+    suspend fun clearAll()
+
+    @Transaction
+    suspend fun replaceAll(rows: List<SeriesCatalogEntity>) {
+        clearAll()
+        upsertAll(rows)
+    }
+}

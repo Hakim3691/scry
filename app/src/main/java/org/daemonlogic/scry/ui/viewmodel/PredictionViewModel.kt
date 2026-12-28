@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.network.PredictFunClient
+import org.daemonlogic.scry.data.network.SeriesLookupResult
 import org.daemonlogic.scry.di.ServiceLocator
 
 /** User-entered Decision Strip inputs keyed by `symbol + horizon`. */
@@ -102,8 +103,20 @@ class PredictionViewModel(
                     clearPredictionMarket()
                     if (authFailed) {
                         _uiState.value = _uiState.value.copy(predictionMarketStatus = "MISSING_API_KEY")
-                    } else if (client.isConfigured) {
-                        _uiState.value = _uiState.value.copy(predictionMarketStatus = "Predict.fun round not found")
+                    } else {
+                        val result = client.lastSeriesLookupResult
+                        val status =
+                            when (result) {
+                                is SeriesLookupResult.UnsupportedAsset ->
+                                    "Predict.fun: unsupported asset"
+                                is SeriesLookupResult.UnsupportedHorizon ->
+                                    "Predict.fun: unsupported horizon"
+                                else ->
+                                    if (client.isConfigured) "Predict.fun round not found" else null
+                            }
+                        if (status != null) {
+                            _uiState.value = _uiState.value.copy(predictionMarketStatus = status)
+                        }
                     }
                 } else {
                     bindPredictionMarket(marketId, chronosSpotUpProb)

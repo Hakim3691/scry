@@ -36,10 +36,11 @@ import org.daemonlogic.scry.data.local.CandleEntity
         TradeIdeaEntity::class, ScreenedUniverseStateEntity::class,
         StrategySignalLedgerEntity::class,
         ActiveCoinsEntity::class, CoinUniverseMetaEntity::class,
+        SeriesCatalogEntity::class,
         // C-101: the workspace tables the retired `proactive_ms_db` used to own.
         AssetEntity::class, CampaignEntity::class, AuditTrailEntity::class, CandleEntity::class,
     ],
-    version = 21,
+    version = 22,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -93,6 +94,9 @@ abstract class AppDatabase : RoomDatabase() {
 
     /** Metadata for the active coin universe cache. */
     abstract fun coinUniverseMetaDao(): CoinUniverseMetaDao
+
+    /** Cached Predict.fun series catalog. */
+    abstract fun seriesCatalogDao(): SeriesCatalogDao
 
     companion object {
         private const val DATABASE_NAME = "alphapulse_db"
@@ -358,6 +362,18 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
+        internal val MIGRATION_21_22 =
+            object : Migration(21, 22) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `series_catalog` (" +
+                            "`slug` TEXT NOT NULL, `symbol` TEXT NOT NULL, " +
+                            "`intervalSeconds` INTEGER NOT NULL, `isActive` INTEGER NOT NULL, " +
+                            "`fetchedAtMs` INTEGER NOT NULL, PRIMARY KEY(`slug`))",
+                    )
+                }
+            }
+
         /**
          * Adds a column only when it is missing, so a migration can be re-run safely.
          */
@@ -432,6 +448,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_18_19,
                     MIGRATION_19_20,
                     MIGRATION_20_21,
+                    MIGRATION_21_22,
                 ).addCallback(CATALOGUE_SEED)
                 .build()
     }

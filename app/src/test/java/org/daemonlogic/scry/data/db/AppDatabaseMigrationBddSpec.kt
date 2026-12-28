@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Room migration coverage for every version step from 3 to 21.
+ * Room migration coverage for every version step from 3 to 22.
  *
  * Each migration object is checked for its declared version range, and one
  * end-to-end upgrade runs the whole chain (3 -> 21) so a broken step in the
@@ -149,6 +149,12 @@ class AppDatabaseMigrationBddSpec {
     }
 
     @Test
+    fun `migration 21 to 22 maps versions`() {
+        assertEquals(21, AppDatabase.MIGRATION_21_22.startVersion)
+        assertEquals(22, AppDatabase.MIGRATION_21_22.endVersion)
+    }
+
+    @Test
     fun `migration chain is contiguous from 3 to 21`() {
         val migrations =
             listOf(
@@ -170,9 +176,10 @@ class AppDatabaseMigrationBddSpec {
                 AppDatabase.MIGRATION_18_19,
                 AppDatabase.MIGRATION_19_20,
                 AppDatabase.MIGRATION_20_21,
+                AppDatabase.MIGRATION_21_22,
             )
         assertEquals(3, migrations.first().startVersion)
-        assertEquals(21, migrations.last().endVersion)
+        assertEquals(22, migrations.last().endVersion)
         for (i in 1 until migrations.size) {
             assertEquals(
                 "Migration chain must be contiguous",
@@ -192,7 +199,7 @@ class AppDatabaseMigrationBddSpec {
             val upgraded = openAtCurrentVersion()
             val raw = upgraded.openHelper.writableDatabase
 
-            assertEquals("Room must record the upgraded version", 21, queryInt(raw, "PRAGMA user_version"))
+            assertEquals("Room must record the upgraded version", 22, queryInt(raw, "PRAGMA user_version"))
             upgraded.close()
         }
 
@@ -322,6 +329,7 @@ class AppDatabaseMigrationBddSpec {
                 AppDatabase.MIGRATION_18_19,
                 AppDatabase.MIGRATION_19_20,
                 AppDatabase.MIGRATION_20_21,
+                AppDatabase.MIGRATION_21_22,
             ).build()
 
     private fun queryInt(

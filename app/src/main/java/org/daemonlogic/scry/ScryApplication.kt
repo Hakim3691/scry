@@ -17,6 +17,7 @@ import java.util.Locale
  */
 class ScryApplication : Application() {
     override fun onCreate() {
+        appContext = this
         super.onCreate()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -51,6 +52,10 @@ class ScryApplication : Application() {
     }
 
     companion object {
+        @Volatile
+        var appContext: android.content.Context? = null
+            private set
+
         private const val TAG = "ScryApplication"
     }
 }

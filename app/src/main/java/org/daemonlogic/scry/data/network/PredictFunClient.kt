@@ -59,13 +59,22 @@ data class PredictionMarketSnapshot(
  */
 class PredictFunClient(
     private val apiKey: String = BuildConfig.PREDICT_FUN_API_KEY.trim(),
+    private val seriesCatalogDao: org.daemonlogic.scry.data.db.SeriesCatalogDao? = null,
 ) {
     companion object {
         const val REST_BASE = "https://api.predict.fun"
         const val WS_BASE = "wss://ws.predict.fun/ws"
 
         private const val TAG = "PredictFunClient"
-        private const val SERIES_CACHE_MS = 600_000L
+        internal const val SERIES_CACHE_MS = 600_000L
+
+        /** Pure cache-TTL check used by tests and the catalog loader. */
+        fun isSeriesCacheFresh(
+            fetchedAtMs: Long,
+            nowMs: Long,
+            ttlMs: Long = SERIES_CACHE_MS,
+        ): Boolean = nowMs - fetchedAtMs <= ttlMs
+
         private const val HEARTBEAT_MS = 15_000L
         private const val THROTTLE_MS = 250L
 
@@ -93,9 +102,17 @@ class PredictFunClient(
     private var scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var heartbeatJob: Job? = null
     private var marketId: String = ""
+    internal var activeLookupKey: String? = null
     private var chronosSpotUpProb: Double = 0.5
+
+    /** Last (asset, horizon) resolution result; exposed for typed unavailable states. */
+    var lastSeriesLookupResult: SeriesLookupResult? = null
+        private set
     private var lastSeenTimestampMs: Long = 0L
     private var lastEmitMs: Long = 0L
+
+    /** Returns true when a mid-flight lookup key no longer matches the active one. */
+    fun isLookupStale(lookupKey: String): Boolean = activeLookupKey != lookupKey
 
     /** `GET /v1/series/{slug}/rounds` — active rounds and their `endsAt` countdowns. */
     suspend fun fetchRounds(slug: String): JSONArray = JSONArray(rest("/v1/series/$slug/rounds"))
@@ -111,31 +128,82 @@ class PredictFunClient(
      * from the series list and `GET /v1/series/{slug}/rounds`. Returns null when no
      * round closes at that time, so the caller never subscribes to an invented id.
      */
+
+    /**
+     * Resolve the Predict.fun market id for [symbol]'s round ending at [roundEndMs].
+     *
+     * The series catalog is loaded first and gated through [PredictSeriesResolver];
+     * `/v1/series/{slug}/rounds` is called only on [SeriesLookupResult.Matched].
+     * Unsupported assets/horizons short-circuit before any URL is built and never
+     * count as HTTP errors. In-flight lookups are ignored when the (asset, horizon)
+     * pair changes mid-flight.
+     */
     suspend fun resolveMarketId(
         symbol: String,
         horizon: String,
         roundEndMs: Long,
     ): String? {
         if (!isConfigured || symbol.isBlank() || roundEndMs <= 0L) return null
-        for (series in seriesFor(symbol, horizon)) {
-            val payload =
-                try {
-                    rest("/v1/series/${series.slug}/rounds")
-                } catch (e: IOException) {
-                    if (e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true) throw e
-                    null
-                } ?: continue
-            resolveMarketIdFromRounds(payload, symbol, roundEndMs)?.let { return it }
-        }
-        return null
+        val lookupKey = "${symbol.trim().uppercase()}|${horizon.trim()}|$roundEndMs"
+        activeLookupKey = lookupKey
+        val horizonSeconds = horizonSecondsOf(horizon)
+        val result = resolveSeries(symbol, horizonSeconds)
+        lastSeriesLookupResult = result
+        val matched =
+            result as? SeriesLookupResult.Matched
+                ?: return null // UnsupportedAsset / UnsupportedHorizon: no rounds call.
+        // Guard against a mid-flight (asset, horizon) switch.
+        if (activeLookupKey != lookupKey) return null
+        val payload =
+            try {
+                rest("/v1/series/${matched.slug}/rounds")
+            } catch (e: IOException) {
+                if (e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true) throw e
+                null
+            } ?: return null
+        if (activeLookupKey != lookupKey) return null
+        return resolveMarketIdFromRounds(payload, symbol, roundEndMs)
+    }
+
+    /** Resolve an (asset, horizon) pair through the strict resolver (suspending catalog load). */
+    suspend fun resolveSeries(
+        asset: String,
+        horizon: String,
+    ): SeriesLookupResult {
+        loadSeriesCatalog()
+        val catalog = seriesCache.map { toSeriesDescriptor(it) }
+        val result = PredictSeriesResolver(catalog).resolve(asset, horizonSecondsOf(horizon))
+        lastSeriesLookupResult = result
+        return result
+    }
+
+    /** Resolve an (asset, horizonSeconds) pair through the strict resolver (suspending catalog load). */
+    suspend fun resolveSeries(
+        asset: String,
+        horizonSeconds: Int,
+    ): SeriesLookupResult {
+        loadSeriesCatalog()
+        val catalog = seriesCache.map { toSeriesDescriptor(it) }
+        val result = PredictSeriesResolver(catalog).resolve(asset, horizonSeconds)
+        lastSeriesLookupResult = result
+        return result
     }
 
     /** Predict.fun series of [symbol], with the [horizon] series tried first. */
-    private suspend fun seriesFor(
-        symbol: String,
-        horizon: String,
-    ): List<SeriesEntry> {
+    private suspend fun loadSeriesCatalog() {
         val now = System.currentTimeMillis()
+        val dao = seriesCatalogDao
+        // Room-backed cache (short TTL) when available.
+        if (dao != null && seriesCache.isEmpty()) {
+            val cached = runCatching { dao.getAll() }.getOrNull().orEmpty()
+            if (cached.isNotEmpty()) {
+                val fetchedAt = cached.maxOfOrNull { it.fetchedAtMs } ?: 0L
+                if (now - fetchedAt <= SERIES_CACHE_MS) {
+                    seriesCache = cached.map { SeriesEntry(it.slug, it.symbol, it.intervalSeconds.toLong()) }
+                    seriesCacheAtMs = fetchedAt
+                }
+            }
+        }
         if (seriesCache.isEmpty() || now - seriesCacheAtMs > SERIES_CACHE_MS) {
             val payload =
                 try {
@@ -147,8 +215,30 @@ class PredictFunClient(
             if (payload != null) {
                 seriesCache = parseSeries(payload)
                 seriesCacheAtMs = now
+                if (dao != null) {
+                    runCatching {
+                        dao.replaceAll(
+                            seriesCache.map {
+                                org.daemonlogic.scry.data.db.SeriesCatalogEntity(
+                                    slug = it.slug,
+                                    symbol = it.symbol,
+                                    intervalSeconds = it.horizonSeconds.toInt(),
+                                    isActive = true,
+                                    fetchedAtMs = now,
+                                )
+                            },
+                        )
+                    }
+                }
             }
         }
+    }
+
+    private suspend fun seriesFor(
+        symbol: String,
+        horizon: String,
+    ): List<SeriesEntry> {
+        loadSeriesCatalog()
         val wanted = baseSymbol(symbol)
         return seriesCache
             .filter { baseSymbol(it.symbol) == wanted }
@@ -166,11 +256,24 @@ class PredictFunClient(
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
             val slug = obj.optString("slug").takeIf { it.isNotBlank() } ?: continue
+            val rawInterval = obj.optLong("intervalSeconds", 0L)
+            val hintedInterval = intervalSecondsFromSlug(slug)
+            val interval =
+                if (rawInterval > 0L && (hintedInterval == 0 || hintedInterval == rawInterval.toInt())) {
+                    rawInterval
+                } else if (hintedInterval > 0) {
+                    hintedInterval.toLong()
+                } else {
+                    rawInterval
+                }
+            val symbol =
+                obj.optString("symbol").takeIf { it.isNotBlank() }
+                    ?: baseSymbolFromSlug(slug)
             entries +=
                 SeriesEntry(
                     slug = slug,
-                    symbol = obj.optString("symbol"),
-                    horizonSeconds = obj.optLong("intervalSeconds", 0L),
+                    symbol = symbol,
+                    horizonSeconds = interval,
                 )
         }
         return entries
@@ -274,8 +377,11 @@ class PredictFunClient(
             }
 
         // Seed the first quote from REST so the strip fills before the first frame arrives.
+        val boundMarketId = marketId
         scope.launch {
-            val payload = runCatching { fetchQuote(marketId) }.getOrNull() ?: return@launch
+            if (this@PredictFunClient.marketId != boundMarketId) return@launch
+            val payload = runCatching { fetchQuote(boundMarketId) }.getOrNull() ?: return@launch
+            if (this@PredictFunClient.marketId != boundMarketId) return@launch
             val data = payload.optJSONObject("data") ?: payload
             runCatching { publishSnapshot(data) }
                 .onFailure { Log.d(TAG, "Ignoring malformed quote: ${it.message}") }
@@ -481,6 +587,62 @@ class PredictFunClient(
         val startPrice: Double? = null,
         val endPrice: Double? = null,
     )
+
+    /** Maps a cached series entry to the strict resolver's descriptor. */
+    private fun toSeriesDescriptor(entry: SeriesEntry): SeriesDescriptor =
+        SeriesDescriptor(
+            slug = entry.slug,
+            symbol =
+                entry.symbol.takeIf { it.isNotBlank() } ?: baseSymbolFromSlug(entry.slug),
+            intervalSeconds =
+                if (entry.horizonSeconds > 0L) {
+                    entry.horizonSeconds.toInt()
+                } else {
+                    intervalSecondsFromSlug(entry.slug)
+                },
+            isActive = true,
+        )
+
+    /** Parse a trailing interval hint such as `5m` or `1h` from a slug. */
+    private fun intervalSecondsFromSlug(slug: String): Int {
+        val match = Regex("(\\d+)\\s*(m|min|h|d)", RegexOption.IGNORE_CASE).find(slug) ?: return 0
+        val value = match.groupValues[1].toIntOrNull() ?: return 0
+        return when (match.groupValues[2].lowercase()) {
+            "m", "min" -> value * 60
+            "h" -> value * 3600
+            "d" -> value * 86400
+            else -> value
+        }
+    }
+
+    private fun baseSymbolFromSlug(slug: String): String {
+        val core = slug.substringBefore("-updown").substringBefore("-")
+        return baseSymbol(core)
+    }
+
+    private fun horizonSecondsOf(horizon: String): Int {
+        val trimmed = horizon.trim().lowercase()
+        trimmed.toIntOrNull()?.let { return it }
+        trimmed.removeSuffix("s").toIntOrNull()?.let { return it }
+        val match = Regex("^(\\d+)\\s*(m|min|h|d)$").find(trimmed)
+        if (match != null) {
+            val value = match.groupValues[1].toIntOrNull() ?: 0
+            return when (match.groupValues[2]) {
+                "m", "min" -> value * 60
+                "h" -> value * 3600
+                "d" -> value * 86400
+                else -> value
+            }
+        }
+        return when (trimmed) {
+            "1m" -> 60
+            "5m" -> 300
+            "15m" -> 900
+            "30m" -> 1800
+            "1h" -> 3600
+            else -> 0
+        }
+    }
 
     private data class SeriesEntry(
         val slug: String,

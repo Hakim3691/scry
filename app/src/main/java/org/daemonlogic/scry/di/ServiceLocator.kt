@@ -1,6 +1,7 @@
 package org.daemonlogic.scry.di
 
 import android.content.Context
+import org.daemonlogic.scry.ScryApplication
 import org.daemonlogic.scry.data.db.AppDatabase
 import org.daemonlogic.scry.data.network.BinanceWebSocketManager
 import org.daemonlogic.scry.data.network.BybitProvider
@@ -32,6 +33,9 @@ object ServiceLocator {
     @Volatile
     private var production: Graph? = null
 
+    @Volatile
+    private var appContext: Context? = null
+
 /** Immutable wiring of the app's long-lived dependencies. */
     class Graph(
         val client: ResilientBinanceClient,
@@ -47,6 +51,7 @@ object ServiceLocator {
      * [context] on first access.
      */
     fun graph(context: Context): Graph {
+        appContext = context.applicationContext
         overridden?.let { return it }
         return production ?: synchronized(this) {
             production ?: buildProduction(context.applicationContext).also { production = it }
@@ -79,7 +84,11 @@ object ServiceLocator {
     fun failoverProvider(context: Context): FailoverExchangeProvider = graph(context).failoverProvider
 
     /** Predict.fun is separate from the Room candle cache and the Chronos-3 model. */
-    val predictFun: PredictFunClient by lazy { PredictFunClient() }
+    val predictFun: PredictFunClient by lazy {
+        val ctx = appContext ?: ScryApplication.appContext
+        val dao = ctx?.let { AppDatabase.getDatabase(it).seriesCatalogDao() }
+        PredictFunClient(seriesCatalogDao = dao)
+    }
 
     private fun buildProduction(appContext: Context): Graph {
         val client = ResilientBinanceClient()
