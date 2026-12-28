@@ -108,41 +108,41 @@ class PredictionViewModel(
         }
         resolveMarketJob =
             viewModelScope.launch {
-                val marketId =
-                    runCatching { client.resolveMarketId(symbol, horizon, roundEndMs) }
+                val round =
+                    runCatching { client.resolveRoundMatch(symbol, horizon, roundEndMs) }
                         .onFailure { error ->
                             val message = error.message.orEmpty()
                             val status =
                                 if (message.contains("HTTP 401") || message.contains("HTTP 403")) {
-                                    "MISSING_API_KEY"
+                                    "AUTH_ERROR"
+                                } else if (message.contains("HTTP")) {
+                                    "FETCH_ERROR"
                                 } else {
                                     "Predict.fun: ${message.ifBlank { "lookup failed" }}"
                                 }
                             _uiState.value =
                                 _uiState.value.copy(predictionMarketStatus = status)
                         }.getOrNull()
-                if (marketId == null) {
-                    val authFailed = _uiState.value.predictionMarketStatus == "MISSING_API_KEY"
+                if (round == null) {
                     clearPredictionMarket()
-                    if (authFailed) {
-                        _uiState.value = _uiState.value.copy(predictionMarketStatus = "MISSING_API_KEY")
-                    } else {
-                        val result = client.lastSeriesLookupResult
-                        val status =
-                            when (result) {
-                                is SeriesLookupResult.UnsupportedAsset ->
-                                    "Predict.fun: unsupported asset"
-                                is SeriesLookupResult.UnsupportedHorizon ->
-                                    "Predict.fun: unsupported horizon"
-                                else ->
-                                    if (client.isConfigured) "Predict.fun round not found" else null
-                            }
-                        if (status != null) {
-                            _uiState.value = _uiState.value.copy(predictionMarketStatus = status)
+                    val result = client.lastRoundLookupResult
+                    val status =
+                        when (result) {
+                            is SeriesLookupResult.MissingApiKey -> "MISSING_API_KEY"
+                            is SeriesLookupResult.AuthError -> "AUTH_ERROR"
+                            is SeriesLookupResult.FetchError -> "FETCH_ERROR"
+                            is SeriesLookupResult.UnsupportedAsset -> "Predict.fun: unsupported asset"
+                            is SeriesLookupResult.UnsupportedHorizon -> "Predict.fun: unsupported horizon"
+                            is SeriesLookupResult.NoActiveRound -> "Predict.fun: no active round"
+                            is SeriesLookupResult.InvalidParams -> "INVALID_PARAMS"
+                            else ->
+                                if (client.isConfigured) "Predict.fun round not found" else null
                         }
+                    if (status != null) {
+                        _uiState.value = _uiState.value.copy(predictionMarketStatus = status)
                     }
                 } else {
-                    bindPredictionMarket(marketId, chronosSpotUpProb)
+                    bindPredictionMarket(round.marketId, chronosSpotUpProb)
                 }
             }
     }

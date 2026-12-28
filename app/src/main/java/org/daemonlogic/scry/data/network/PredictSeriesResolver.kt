@@ -1,16 +1,28 @@
 package org.daemonlogic.scry.data.network
 
-/**
- * Result of resolving a Scry (asset, horizon) pair to a Predict.fun series slug.
- *
- * Only [Matched] may drive a `/v1/series/{slug}/rounds` call. The other two cases
- * short-circuit before any URL is built, so unsupported assets/horizons never
- * reach Predict.fun and are not counted as HTTP errors.
- */
+fun normalizeBaseAsset(raw: String): String {
+    val cleaned = raw.trim().uppercase().filter { it.isLetterOrDigit() }
+    return when {
+        cleaned.length > 4 && cleaned.endsWith("USDT") -> cleaned.dropLast(4)
+        cleaned.length > 3 && cleaned.endsWith("USD") -> cleaned.dropLast(3)
+        else -> cleaned
+    }
+}
+
+object BaseAssetNormalizer {
+    fun normalize(raw: String): String = normalizeBaseAsset(raw)
+}
+
 sealed interface SeriesLookupResult {
     data class Matched(
         val slug: String,
         val intervalSeconds: Int,
+    ) : SeriesLookupResult
+
+    data class Resolved(
+        val slug: String,
+        val intervalSeconds: Int,
+        val round: RoundMatch? = null,
     ) : SeriesLookupResult
 
     data class UnsupportedAsset(
@@ -21,22 +33,47 @@ sealed interface SeriesLookupResult {
         val asset: String,
         val horizonSeconds: Int,
     ) : SeriesLookupResult
+
+    data class NoActiveRound(
+        val asset: String,
+        val horizonSeconds: Int,
+        val reason: String? = null,
+    ) : SeriesLookupResult
+
+    data class MissingApiKey(
+        val message: String? = null,
+    ) : SeriesLookupResult
+
+    data class AuthError(
+        val statusCode: Int? = null,
+        val body: String? = null,
+        val apiCode: String? = null,
+    ) : SeriesLookupResult
+
+    data class FetchError(
+        val statusCode: Int? = null,
+        val body: String? = null,
+        val apiCode: String? = null,
+        val cause: Throwable? = null,
+    ) : SeriesLookupResult
+
+    data class InvalidParams(
+        val message: String? = null,
+    ) : SeriesLookupResult
 }
 
-/**
- * One Predict.fun series as exposed by `GET /v1/series`.
- */
+typealias RoundLookupResult = SeriesLookupResult
+typealias RoundResolutionResult = SeriesLookupResult
+typealias PredictLookupResult = SeriesLookupResult
+
 data class SeriesDescriptor(
     val slug: String,
-    val symbol: String, // normalized, e.g. "BNB"
-    val intervalSeconds: Int, // e.g. 300 for 5m, 900 for 15m
+    val symbol: String,
+    val intervalSeconds: Int,
     val isActive: Boolean = true,
+    val marketVariant: String? = null,
 )
 
-/**
- * Strict resolver: an (asset, horizon) pair resolves only when an active series
- * for that asset advertises the exact horizon length.
- */
 class PredictSeriesResolver(
     private val seriesCatalog: List<SeriesDescriptor>,
 ) {
@@ -44,24 +81,32 @@ class PredictSeriesResolver(
         asset: String,
         horizonSeconds: Int,
     ): SeriesLookupResult {
-        val normalizedAsset = asset.trim().uppercase()
-        val byAsset =
-            seriesCatalog.filter { it.symbol.equals(normalizedAsset, ignoreCase = true) }
-        if (byAsset.isEmpty()) {
-            return SeriesLookupResult.UnsupportedAsset(normalizedAsset)
-        }
-        val match =
-            byAsset.firstOrNull { it.isActive && it.intervalSeconds == horizonSeconds }
-                ?: byAsset.firstOrNull { it.intervalSeconds == horizonSeconds }
-                ?: return SeriesLookupResult.UnsupportedHorizon(normalizedAsset, horizonSeconds)
-        return SeriesLookupResult.Matched(slug = match.slug, intervalSeconds = match.intervalSeconds)
+        val normalizedAsset = normalizeBaseAsset(asset)
+        val byAsset = seriesCatalog.filter { normalizeBaseAsset(it.symbol) == normalizedAsset }
+        if (byAsset.isEmpty()) return SeriesLookupResult.UnsupportedAsset(normalizedAsset)
+        val active = byAsset.filter { it.isActive }
+        if (active.isEmpty()) return SeriesLookupResult.NoActiveRound(normalizedAsset, horizonSeconds, "inactive series")
+        val exact = active.filter { it.intervalSeconds == horizonSeconds }
+        if (exact.isEmpty()) return SeriesLookupResult.UnsupportedHorizon(normalizedAsset, horizonSeconds)
+        val match = exact.maxByOrNull { variantRank(it) } ?: exact.first()
+        return SeriesLookupResult.Matched(match.slug, match.intervalSeconds)
     }
+
+    companion object {
+        fun normalizeBaseAsset(raw: String): String =
+            org.daemonlogic.scry.data.network
+                .normalizeBaseAsset(raw)
+
+        fun baseSymbol(raw: String): String = normalizeBaseAsset(raw)
+    }
+
+    private fun variantRank(descriptor: SeriesDescriptor): Int =
+        when (descriptor.marketVariant?.uppercase()) {
+            "CRYPTO_UP_DOWN" -> 2
+            else -> if (descriptor.slug.contains("updown", ignoreCase = true)) 1 else 0
+        }
 }
 
-/**
- * Adapter from Scry horizon labels/enums to whole seconds, so callers can pass
- * either a `kotlin.time.Duration`-derived value or a horizon string.
- */
 object HorizonDurationAdapter {
     fun toSeconds(horizon: String): Int {
         val trimmed = horizon.trim().lowercase()

@@ -1,9 +1,41 @@
 package org.daemonlogic.scry.ui.viewmodel
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.daemonlogic.scry.data.network.PredictFunClient
+import org.daemonlogic.scry.data.network.SeriesLookupResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class PredictionViewModelBddSpec {
+    private fun repoFile(relativePath: String): File {
+        var directory: File? = File("").absoluteFile
+        while (directory != null) {
+            if (File(directory, "settings.gradle.kts").isFile) {
+                val file = File(directory, relativePath)
+                if (!file.exists()) throw AssertionError("Missing repository file: $relativePath")
+                return file
+            }
+            directory = directory.parentFile
+        }
+        throw AssertionError("Could not locate the repository root")
+    }
+
     @Test
     fun `select coin updates state`() {
         val vm = PredictionViewModel()
@@ -36,4 +68,75 @@ class PredictionViewModelBddSpec {
         assertEquals(2.0, vm.decisionStripState("BTCUSDT", "1h").upPct, 1e-9)
         assertEquals(0.0, vm.decisionStripState("BTCUSDT", "5m").upPct, 1e-9)
     }
+
+    @Test
+    fun `blank key surfaces missing api key`() =
+        runTest {
+            val vm = PredictionViewModel(PredictFunClient(apiKey = ""))
+            vm.bindPredictionRound("BNB", "5m", 1700000300000L, 0.5)
+            assertEquals("MISSING_API_KEY", vm.uiState.value.predictionMarketStatus)
+        }
+
+    @Test
+    fun `invalid params surface invalid params`() =
+        runTest {
+            val vm = PredictionViewModel(PredictFunClient(apiKey = "test-key"))
+            vm.bindPredictionRound("", "5m", 0L, 0.5)
+            assertEquals("INVALID_PARAMS", vm.uiState.value.predictionMarketStatus)
+        }
+
+    @Test
+    fun `view model maps auth and fetch statuses from typed results`() {
+        val viewModelSource = repoFile("app/src/main/java/org/daemonlogic/scry/ui/viewmodel/PredictionViewModel.kt").readText()
+        assertTrue(viewModelSource.contains("SeriesLookupResult.AuthError -> \"AUTH_ERROR\""))
+        assertTrue(viewModelSource.contains("SeriesLookupResult.FetchError -> \"FETCH_ERROR\""))
+        assertTrue(viewModelSource.contains("SeriesLookupResult.MissingApiKey -> \"MISSING_API_KEY\""))
+    }
+
+    @Test
+    fun `unbound markets render dash dash for odds`() {
+        val strip = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/DecisionStrip.kt").readText()
+        assertTrue(strip.contains("marketYesAskPrice: Double? = null"))
+        assertFalse(strip.contains("marketYesAskPrice: Double = 0.52"))
+        val screen = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt").readText()
+        assertFalse(screen.contains("?: 0.52"))
+    }
+
+    @Test
+    fun `base price stays separate from venue start price`() {
+        val screen = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt").readText()
+        assertTrue(screen.contains("stripRow.basePrice"))
+        val client = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
+        assertTrue(client.contains("venueStartPrice"))
+    }
+
+    @Test
+    fun `failing round does not reuse stale series result`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            Dispatchers.setMain(dispatcher)
+            val server = MockWebServer()
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""{"data":[{"slug":"bnb-updown-5m","symbol":"BNB","intervalSeconds":300,"active":true}]}"""),
+            )
+            server.enqueue(MockResponse().setResponseCode(401).setBody("""{"code":"UNAUTHORIZED"}"""))
+            val client = PredictFunClient(apiKey = "test-key", restBase = base)
+            client.setLastSeriesLookupResultForTest(SeriesLookupResult.Matched("stale", 300))
+            client.setLastRoundLookupResultForTest(null)
+            val vm = PredictionViewModel(client)
+            vm.bindPredictionRound("BNB", "5m", 1700000300000L, 0.5)
+            val deadline = System.currentTimeMillis() + 5000L
+            while (vm.uiState.value.predictionMarketStatus == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50L)
+                advanceUntilIdle()
+            }
+            assertEquals("AUTH_ERROR", vm.uiState.value.predictionMarketStatus)
+            assertTrue(client.lastRoundLookupResultForTest() is SeriesLookupResult.AuthError)
+            server.shutdown()
+            Dispatchers.resetMain()
+        }
 }

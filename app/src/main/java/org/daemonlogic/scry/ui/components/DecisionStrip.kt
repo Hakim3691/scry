@@ -50,7 +50,7 @@ fun DecisionStrip(
     priceToBeat: Double?,
     spotDeltaToTargetUsd: Double?,
     oracleBasisOffsetUsd: Double?,
-    marketYesAskPrice: Double = 0.52,
+    marketYesAskPrice: Double? = null,
     isBasisStale: Boolean,
     oracleSourceLabel: String = "NONE",
     marketImpliedUpProb: Double? = null,
@@ -80,7 +80,7 @@ fun DecisionStrip(
             stakeUsd = 0.0,
             feeRate = 0.0,
             askPrice = 0.0,
-            marketYesAskPrice = marketYesAskPrice,
+            marketYesAskPrice = marketYesAskPrice ?: 0.0,
             oracleSource = oracleSourceLabel,
             isBasisStale = isBasisStale,
             oracleBasisOffsetUsd = oracleBasisOffsetUsd,
@@ -89,9 +89,9 @@ fun DecisionStrip(
             isSettled = isSettled,
         )
 
-    // Surface stale market status in diagnostics: stale quotes keep last good odds.
+    // Market odds are ask-based and nullable: unbound markets render --, never a synthetic default.
     val effectiveMarketUpProb =
-        marketImpliedUpProb ?: marketYesAskPrice.takeIf { it in 0.0..1.0 }
+        marketImpliedUpProb ?: marketYesAskPrice?.takeIf { it in 0.0..1.0 }
     val effectiveMarketDownProb =
         marketImpliedDownProb ?: effectiveMarketUpProb?.let { 1.0 - it }
 

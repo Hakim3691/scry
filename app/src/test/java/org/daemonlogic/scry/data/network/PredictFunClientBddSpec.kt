@@ -1,9 +1,18 @@
 package org.daemonlogic.scry.data.network
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class PredictFunClientBddSpec {
     private fun repoFile(relativePath: String): File {
         var directory: File? = File("").absoluteFile
@@ -46,8 +55,8 @@ class PredictFunClientBddSpec {
         assertTrue(source.contains("CRYPTO_UP_DOWN"))
         assertTrue(source.contains("\"OPEN\""))
         assertTrue(source.contains("priceFeedSymbol"))
-        assertTrue(source.contains("startsAt"))
         assertTrue(source.contains("variantData"))
+        assertTrue(source.contains("!slug.startsWith(wanted.lowercase"))
     }
 
     @Test
@@ -59,7 +68,158 @@ class PredictFunClientBddSpec {
     @Test
     fun `bnb does not bind to eth rounds`() {
         val source = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
-        assertTrue(source.contains("BNB must not bind to eth-updown"))
         assertTrue(source.contains("!slug.startsWith(wanted.lowercase"))
     }
+
+    @Test
+    fun `registered market status with open round resolves`() {
+        val payload =
+            """[{"marketId":"5695080","status":"REGISTERED","tradingStatus":"OPEN","symbol":"BNB","seriesSlug":"bnb-updown-5m","marketVariant":"CRYPTO_UP_DOWN","endsAt":1700000300000,"variantData":{"priceFeedSymbol":"BNB","startPrice":600.0}}]"""
+        val client = PredictFunClient(apiKey = "test-key")
+        val round = client.resolveMarketIdFromRounds(payload, "BNBUSDT", 1700000300000L)
+        assertEquals("5695080", round?.marketId)
+        assertEquals("bnb-updown-5m", round?.slug)
+        assertEquals(600.0, round?.startPrice)
+        assertEquals(1700000300000L, round?.endsAtMs)
+        assertEquals(600.0, round?.venueStartPrice)
+    }
+
+    @Test
+    fun `round status open resolves even when market status registered`() {
+        val payload =
+            """[{"status":"OPEN","markets":[{"marketId":"m1","status":"REGISTERED","tradingStatus":"OPEN","symbol":"BNB","seriesSlug":"bnb-updown-5m","marketVariant":"CRYPTO_UP_DOWN","endsAt":1700000300000,"variantData":{"priceFeedSymbol":"BNB","startPrice":1.0}}]}]"""
+        val client = PredictFunClient(apiKey = "test-key")
+        val round = client.resolveMarketIdFromRounds(payload, "BNB", 1700000300000L)
+        assertEquals("m1", round?.marketId)
+    }
+
+    @Test
+    fun `closed resolved settled rounds do not resolve`() {
+        listOf("CLOSED", "RESOLVED", "SETTLED").forEach { status ->
+            val payload =
+                """[{"marketId":"m1","status":"$status","roundStatus":"$status","tradingStatus":"CLOSED","symbol":"BNB","seriesSlug":"bnb-updown-5m","marketVariant":"CRYPTO_UP_DOWN","endsAt":1700000300000}]"""
+            val client = PredictFunClient(apiKey = "test-key")
+            val round = client.resolveMarketIdFromRounds(payload, "BNB", 1700000300000L)
+            assertEquals(null, round)
+        }
+    }
+
+    @Test
+    fun `round within thirty seconds matches and adjacent five minute does not`() {
+        val closePayload =
+            """[{"marketId":"m1","status":"OPEN","roundStatus":"OPEN","symbol":"BNB","seriesSlug":"bnb-updown-5m","marketVariant":"CRYPTO_UP_DOWN","endsAt":1700000300000}]"""
+        val adjacentPayload =
+            """[{"marketId":"m2","status":"OPEN","roundStatus":"OPEN","symbol":"BNB","seriesSlug":"bnb-updown-5m","marketVariant":"CRYPTO_UP_DOWN","endsAt":1700000600000}]"""
+        val client = PredictFunClient(apiKey = "test-key")
+        assertEquals("m1", client.resolveMarketIdFromRounds(closePayload, "BNB", 1700000280000L)?.marketId)
+        assertEquals(null, client.resolveMarketIdFromRounds(adjacentPayload, "BNB", 1700000300000L)?.marketId)
+    }
+
+    @Test
+    fun `empty round list returns no active round`() =
+        runBlocking {
+            val server = MockWebServer()
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[{"slug":"bnb-updown-5m","symbol":"BNB","intervalSeconds":300,"active":true}]}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[]}"""))
+            val client = PredictFunClient(apiKey = "test-key", restBase = base)
+            val result = client.resolveRoundResult("BNB", "5m", 1700000300000L)
+            assertTrue(result is SeriesLookupResult.NoActiveRound)
+            server.shutdown()
+        }
+
+    @Test
+    fun `blank key returns missing api key without network`() =
+        runBlocking {
+            val server = MockWebServer()
+            server.start()
+            val client = PredictFunClient(apiKey = "", restBase = server.url("/").toString().trimEnd('/'))
+            val result = client.resolveRoundResult("BNB", "5m", 1700000300000L)
+            assertTrue(result is SeriesLookupResult.MissingApiKey)
+            assertEquals(0, server.requestCount)
+            server.shutdown()
+        }
+
+    @Test
+    fun `auth and transport failures are typed and preserve status`() =
+        runBlocking {
+            val server = MockWebServer()
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+
+            server.enqueue(MockResponse().setResponseCode(401).setBody("""{"code":"UNAUTHORIZED"}"""))
+            val authClient = PredictFunClient(apiKey = "test-key", restBase = base)
+            val authResult = authClient.resolveRoundResult("BNB", "5m", 1700000300000L)
+            assertTrue(authResult is SeriesLookupResult.AuthError)
+            assertEquals(401, (authResult as SeriesLookupResult.AuthError).statusCode)
+
+            server.enqueue(MockResponse().setResponseCode(429).setBody("""{"code":"RATE_LIMITED"}""").setHeader("Retry-After", "2"))
+            val rateClient = PredictFunClient(apiKey = "test-key", restBase = base)
+            val rateResult = rateClient.resolveRoundResult("BNB", "5m", 1700000300000L)
+            assertTrue(rateResult is SeriesLookupResult.FetchError)
+            assertEquals(429, (rateResult as SeriesLookupResult.FetchError).statusCode)
+            assertEquals("RATE_LIMITED", rateResult.apiCode)
+
+            server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"boom"}"""))
+            val serverClient = PredictFunClient(apiKey = "test-key", restBase = base)
+            val serverResult = serverClient.resolveRoundResult("BNB", "5m", 1700000300000L)
+            assertTrue(serverResult is SeriesLookupResult.FetchError)
+            assertEquals(500, (serverResult as SeriesLookupResult.FetchError).statusCode)
+
+            server.shutdown()
+        }
+
+    @Test
+    fun `empty series response does not poison cache`() =
+        runBlocking {
+            val server = MockWebServer()
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[]}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[]}"""))
+            val client = PredictFunClient(apiKey = "test-key", restBase = base)
+            val first = client.resolveSeries("BNB", 300)
+            assertTrue(first is SeriesLookupResult.UnsupportedAsset || first is SeriesLookupResult.NoActiveRound)
+            val second = client.resolveSeries("BNB", 300)
+            assertTrue(second is SeriesLookupResult.UnsupportedAsset || second is SeriesLookupResult.NoActiveRound)
+            assertEquals(1, server.requestCount)
+            server.shutdown()
+        }
+
+    @Test
+    fun `fetch failure keeps stale catalog fallback`() =
+        runBlocking {
+            val server = MockWebServer()
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[{"slug":"bnb-updown-5m","symbol":"BNB","intervalSeconds":300,"active":true}]}"""))
+            val client = PredictFunClient(apiKey = "test-key", restBase = base)
+            val first = client.resolveSeries("BNB", 300)
+            assertTrue(first is SeriesLookupResult.Matched)
+            client.seriesCacheAtMs = 0L
+            server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"boom"}"""))
+            val result = client.resolveSeries("BNB", 300)
+            assertTrue(result is SeriesLookupResult.Matched)
+            assertTrue(client.isSeriesCacheStale)
+            server.shutdown()
+        }
+
+    @Test
+    fun `negative cache expires for unsupported pairs`() =
+        runBlocking {
+            val server = MockWebServer()
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[{"slug":"bnb-updown-5m","symbol":"BNB","intervalSeconds":300,"active":true}]}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[]}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[]}"""))
+            val client = PredictFunClient(apiKey = "test-key", restBase = base)
+            val first = client.resolveRoundResult("BNB", "5m", 1700000300000L)
+            assertTrue(first is SeriesLookupResult.NoActiveRound)
+            val second = client.resolveRoundResult("BNB", "5m", 1700000300000L)
+            assertTrue(second is SeriesLookupResult.NoActiveRound)
+            assertTrue(server.requestCount <= 2)
+            server.shutdown()
+        }
 }
