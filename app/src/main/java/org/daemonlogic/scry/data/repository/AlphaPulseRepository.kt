@@ -1448,7 +1448,7 @@ class AlphaPulseRepository(
                     }
                     val parsed = mutableListOf<KlineData>()
                     try {
-                        val klinesArr = client.getJsonArray("/api/v3/klines?symbol=$symbol&interval=1m&limit=40")
+                        val klinesArr = client.getJsonArray("/api/v3/klines?symbol=$symbol&interval=1m&limit=120")
                         for (i in 0 until klinesArr.length()) {
                             val k = klinesArr.getJSONArray(i)
                             parsed.add(
@@ -1697,8 +1697,6 @@ class AlphaPulseRepository(
                             ?: klines.minByOrNull { kotlin.math.abs(it.openTime - roundOpenMs) }
                     val oracleReference =
                         roundOpenBar?.close?.takeIf { it > 0.0 }
-                            ?: klines.dropLast(1).lastOrNull()?.close
-                            ?: klines.lastOrNull()?.close
                             ?: currentSpot
                     // Resolve the Predict.fun round so its venue price can bridge basis adjustment.
                     val venuePriceToBeat =

@@ -50,8 +50,8 @@ object CycleNetworkBudget {
     /** `/api/v3/depth?limit=50` — 100 price tiers plus overhead. */
     const val DEPTH_BYTES = 6_000L
 
-    /** 40 × 1m klines, ~220 bytes of JSON per bar. */
-    const val KLINES_1M_BYTES = 9_000L
+    /** 120 × 1m klines, ~220 bytes of JSON per bar. */
+    const val KLINES_1M_BYTES = 27_000L
 
     /** Pattern horizons request this many bars each. */
     const val PATTERN_BARS = 60
