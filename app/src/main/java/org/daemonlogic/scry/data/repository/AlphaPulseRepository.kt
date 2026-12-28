@@ -22,6 +22,7 @@ import org.daemonlogic.scry.data.db.ScreenedCoinEntity
 import org.daemonlogic.scry.data.db.ScreenedUniverseStateEntity
 import org.daemonlogic.scry.data.db.toLedgerRow
 import org.daemonlogic.scry.data.db.toSignal
+import org.daemonlogic.scry.di.ServiceLocator
 import org.daemonlogic.scry.data.local.CandleEntity
 import org.daemonlogic.scry.data.model.*
 import org.daemonlogic.scry.data.network.BinanceWebSocketManager
@@ -1686,8 +1687,24 @@ class AlphaPulseRepository(
                     // forecast within the same candle replaces (REPLACE) rather than duplicates.
                     val modelProvider =
                         if (EnsembleWeighting.CHRONOS_ID in mountedExtras) EnsembleWeighting.CHRONOS_ID else ""
+                    // Binance price at the round's open: the bar whose open time is at or just
+                    // before the round start (targetTimestamp - horizon). This is the moment the
+                    // Predict.fun venue start price was fixed, so the basis bridge compares
+                    // like-for-like moments instead of mixing a 1m close with a round-open quote.
+                    val roundOpenMs = targetTimestamp - h.minutes * 60_000L
+                    val roundOpenBar =
+                        klines.filter { it.openTime <= roundOpenMs }.maxByOrNull { it.openTime }
+                            ?: klines.minByOrNull { kotlin.math.abs(it.openTime - roundOpenMs) }
                     val oracleReference =
-                        klines.dropLast(1).lastOrNull()?.close ?: klines.lastOrNull()?.close ?: currentSpot
+                        roundOpenBar?.close?.takeIf { it > 0.0 }
+                            ?: klines.dropLast(1).lastOrNull()?.close
+                            ?: klines.lastOrNull()?.close
+                            ?: currentSpot
+                    // Resolve the Predict.fun round so its venue price can bridge basis adjustment.
+                    val venuePriceToBeat =
+                        runCatching {
+                            ServiceLocator.predictFun.resolveRoundMatch(symbol, h.id, targetTimestamp)?.venueStartPrice
+                        }.getOrNull()
                     val telemetry =
                         PredictionTelemetryCalculator.telemetry(
                             spot = currentSpot,
@@ -1696,6 +1713,17 @@ class AlphaPulseRepository(
                             sigma = calibratedSigma,
                             oracleReference = oracleReference,
                             spreadBufferUsd = bookSpreadUsd,
+                            chronosQuantiles =
+                                tsfmForecasts[EnsembleWeighting.CHRONOS_ID]
+                                    ?.quantiles
+                                    ?.mapNotNull { band ->
+                                        val index = (h.minutes - 1).coerceIn(0, band.lastIndex)
+                                        band.getOrNull(index)?.takeIf { it.isFinite() }
+                                    }
+                                    ?.toDoubleArray()
+                                    ?.takeIf { it.size == 9 },
+                            venuePriceToBeat = venuePriceToBeat,
+                            venuePriceAtT = venuePriceToBeat,
                         )
                     val newEntity =
                         PredictionEntity(
@@ -1722,6 +1750,7 @@ class AlphaPulseRepository(
                             marketYesAskPrice = telemetry.marketYesAskPrice,
                             netEdge = telemetry.netEdge,
                             oracleBasisOffsetUsd = telemetry.oracleBasisOffsetUsd,
+                            venuePriceToBeat = venuePriceToBeat,
                             gateReason = telemetry.gateReason,
                         )
                     database.predictionDao().insert(newEntity)

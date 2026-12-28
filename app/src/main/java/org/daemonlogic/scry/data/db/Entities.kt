@@ -51,6 +51,8 @@ data class PredictionEntity(
     @ColumnInfo(defaultValue = "0.0") val netEdge: Double = 0.0,
     /** Prediction-market telemetry: oracle basis offset in USD. */
     @ColumnInfo(defaultValue = "0.0") val oracleBasisOffsetUsd: Double = 0.0,
+    /** Predict.fun venue price to beat for this round, when resolved; null until known. */
+    val venuePriceToBeat: Double? = null,
     /** Prediction-market telemetry: Brier score contribution. */
     val brierContribution: Double? = null,
     /** Prediction-market telemetry: log-loss contribution. */

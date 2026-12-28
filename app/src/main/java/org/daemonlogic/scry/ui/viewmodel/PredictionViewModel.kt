@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.daemonlogic.scry.data.db.PredictionEntity
+import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.data.network.PredictFunClient
 import org.daemonlogic.scry.data.network.SeriesLookupResult
 import org.daemonlogic.scry.di.ServiceLocator
@@ -38,6 +39,10 @@ data class PredictionUiState(
     val showSettled: Boolean = false,
     val settledCount: Int = 0,
     val pendingCount: Int = 0,
+    /** Up/Down (directional) hit counts for the Up/Down decision panel. */
+    val upDownHitCount: Int = 0,
+    val upDownTotal: Int = 0,
+    val upDownHitRate: Double = 0.0,
     val chronosDownloadError: String? = null,
     val modelDownloadReady: Boolean = false,
     val pUp: Double = 0.0,
@@ -267,11 +272,15 @@ class PredictionViewModel(
     fun setPredictions(predictions: List<PredictionEntity>) {
         val settled = predictions.count { it.settled }
         val pending = predictions.count { !it.settled }
+        val upDownResult = UpDownHitRate.calculate(predictions)
         _uiState.value =
             _uiState.value.copy(
                 predictions = predictions,
                 settledCount = settled,
                 pendingCount = pending,
+                upDownHitCount = upDownResult.hits,
+                upDownTotal = upDownResult.total,
+                upDownHitRate = upDownResult.rate,
             )
     }
 
@@ -289,6 +298,9 @@ class PredictionViewModel(
                 predictions = emptyList(),
                 settledCount = 0,
                 pendingCount = 0,
+                upDownHitCount = 0,
+                upDownTotal = 0,
+                upDownHitRate = 0.0,
             )
     }
 

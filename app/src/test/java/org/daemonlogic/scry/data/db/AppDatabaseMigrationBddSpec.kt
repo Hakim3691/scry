@@ -155,6 +155,12 @@ class AppDatabaseMigrationBddSpec {
     }
 
     @Test
+    fun `migration 22 to 23 maps versions`() {
+        assertEquals(22, AppDatabase.MIGRATION_22_23.startVersion)
+        assertEquals(23, AppDatabase.MIGRATION_22_23.endVersion)
+    }
+
+    @Test
     fun `migration chain is contiguous from 3 to 21`() {
         val migrations =
             listOf(
@@ -177,9 +183,10 @@ class AppDatabaseMigrationBddSpec {
                 AppDatabase.MIGRATION_19_20,
                 AppDatabase.MIGRATION_20_21,
                 AppDatabase.MIGRATION_21_22,
+                AppDatabase.MIGRATION_22_23,
             )
         assertEquals(3, migrations.first().startVersion)
-        assertEquals(22, migrations.last().endVersion)
+        assertEquals(23, migrations.last().endVersion)
         for (i in 1 until migrations.size) {
             assertEquals(
                 "Migration chain must be contiguous",
@@ -199,7 +206,7 @@ class AppDatabaseMigrationBddSpec {
             val upgraded = openAtCurrentVersion()
             val raw = upgraded.openHelper.writableDatabase
 
-            assertEquals("Room must record the upgraded version", 22, queryInt(raw, "PRAGMA user_version"))
+            assertEquals("Room must record the upgraded version", 23, queryInt(raw, "PRAGMA user_version"))
             upgraded.close()
         }
 
@@ -330,6 +337,7 @@ class AppDatabaseMigrationBddSpec {
                 AppDatabase.MIGRATION_19_20,
                 AppDatabase.MIGRATION_20_21,
                 AppDatabase.MIGRATION_21_22,
+                AppDatabase.MIGRATION_22_23,
             ).build()
 
     private fun queryInt(

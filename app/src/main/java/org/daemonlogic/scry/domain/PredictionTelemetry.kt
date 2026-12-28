@@ -1,5 +1,6 @@
 package org.daemonlogic.scry.domain
 
+import java.util.logging.Logger
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
@@ -13,6 +14,7 @@ data class PredictionTelemetry(
     val netEdge: Double,
     val oracleBasisOffsetUsd: Double,
     val gateReason: String,
+    val usedLognormalFallback: Boolean = false,
 )
 
 /** Scores written on a settled prediction row. */
@@ -103,15 +105,48 @@ object PredictionTelemetryCalculator {
         sigma: Double,
         oracleReference: Double,
         spreadBufferUsd: Double = 0.0,
+        chronosQuantiles: DoubleArray? = null,
+        venuePriceToBeat: Double? = null,
+        venuePriceAtT: Double? = null,
     ): PredictionTelemetry {
         val safeSigma = if (sigma.isFinite() && sigma > 0.0) sigma else 1e-9
         // Price to beat is the previous-horizon close, not the live spot.
         val priceToBeat =
             if (oracleReference.isFinite() && oracleReference > 0.0) oracleReference else spot
+        // Basis bridge: shift Predict.fun's venue target into Binance Spot coordinates.
+        // Use the Binance price at the same moment as the venue price (oracle reference
+        // at round open) so the basis can be non-zero; fall back to live spot only when
+        // the reference is unavailable.
+        val binanceSpotAtT =
+            if (oracleReference.isFinite() && oracleReference > 0.0) oracleReference else spot
+        // Default venuePriceAtT to venuePriceToBeat when the caller omits it: Predict.fun's
+        // price to beat IS the venue price at round open, so the two coincide. This keeps
+        // the basis bridge from silently degrading to a zero basis (and a no-op adjustment)
+        // just because the issue-time venue quote was not threaded through separately.
+        val effectiveVenuePriceAtT =
+            venuePriceAtT?.takeIf { it.isFinite() }
+                ?: venuePriceToBeat?.takeIf { it.isFinite() && it > 0.0 }
+        val basis =
+            if (effectiveVenuePriceAtT != null) {
+                basis(effectiveVenuePriceAtT, binanceSpotAtT)
+            } else {
+                0.0
+            }
+        val adjustedTarget =
+            if (venuePriceToBeat != null && venuePriceToBeat.isFinite() && venuePriceToBeat > 0.0) {
+                adjustedPriceToBeat(venuePriceToBeat, basis)
+            } else {
+                priceToBeat
+            }
+        val usableQuantiles =
+            chronosQuantiles?.takeIf { it.size >= 9 && it.all { value -> value.isFinite() } }
+        if (usableQuantiles == null) {
+            Logger.getLogger("PredictionTelemetry").warning("Chronos-3 quantiles unavailable; falling back to synthetic lognormal grid")
+        }
         val probabilities =
             QuantileProbabilityEstimator.estimate(
-                quantiles(spot, expectedReturn, safeSigma),
-                priceToBeat,
+                usableQuantiles ?: quantiles(spot, expectedReturn, safeSigma),
+                adjustedTarget,
             )
         val pUp = probabilities.pUp.coerceIn(PROBABILITY_FLOOR, 1.0 - PROBABILITY_FLOOR)
         val pDown = 1.0 - pUp
@@ -142,6 +177,7 @@ object PredictionTelemetryCalculator {
             netEdge = netEdge,
             oracleBasisOffsetUsd = oracleBasis,
             gateReason = gate.gateReason,
+            usedLognormalFallback = usableQuantiles == null,
         )
     }
 
@@ -221,6 +257,53 @@ object PredictionTelemetryCalculator {
             gateReason = restored.gateReason,
         )
     }
+
+    /** Live basis in USD: venue price minus Binance Spot price at prediction time. */
+    fun basis(
+        venuePriceAtT: Double,
+        binanceSpotAtT: Double,
+    ): Double = venuePriceAtT - binanceSpotAtT
+
+    /** Adjusted Price to Beat: shifts Predict.fun's settlement target into Binance Spot coordinates. */
+    fun adjustedPriceToBeat(
+        venuePriceToBeat: Double,
+        basis: Double,
+    ): Double = venuePriceToBeat - basis
+
+    /** Basis bridge using the stored oracle basis offset when a live venue quote is unavailable. */
+    fun adjustedPriceToBeat(
+        venuePriceToBeat: Double,
+        venuePriceAtT: Double,
+        binanceSpotAtT: Double,
+    ): Double = venuePriceToBeat - (venuePriceAtT - binanceSpotAtT)
+
+    /**
+     * Up/Down probabilities derived purely from the 9 Chronos-3 quantiles via the CDF
+     * of the adjusted (basis-bridged) target. Predict.fun market ask odds are never mixed in.
+     */
+    fun upDownProbabilities(
+        quantiles: DoubleArray,
+        adjustedTarget: Double,
+    ): Pair<Double, Double> {
+        val result = QuantileProbabilityEstimator.estimate(quantiles, adjustedTarget)
+        return result.pUp to result.pDown
+    }
+
+    /** Predicted direction from the model's Up probability. */
+    fun predictedDirection(pUp: Double): String = if (pUp >= 0.5) "UP" else "DOWN"
+
+    /** Actual direction from a settled venue price (or Binance close fallback). */
+    fun actualDirection(
+        settledVenuePrice: Double,
+        venuePriceToBeat: Double,
+    ): String = if (settledVenuePrice >= venuePriceToBeat) "UP" else "DOWN"
+
+    /** Up/Down hit rate from directional hit counts. */
+    fun upDownHitRate(
+        directionalHits: Int,
+        totalSettledDirectionalRounds: Int,
+    ): Double =
+        if (totalSettledDirectionalRounds <= 0) 0.0 else (directionalHits.toDouble() / totalSettledDirectionalRounds) * 100.0
 
     /** Brier score contribution for one binary outcome. */
     fun brierContribution(

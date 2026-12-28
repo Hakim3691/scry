@@ -40,7 +40,7 @@ import org.daemonlogic.scry.data.local.CandleEntity
         // C-101: the workspace tables the retired `proactive_ms_db` used to own.
         AssetEntity::class, CampaignEntity::class, AuditTrailEntity::class, CandleEntity::class,
     ],
-    version = 22,
+    version = 23,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -374,6 +374,13 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
+        internal val MIGRATION_22_23 =
+            object : Migration(22, 23) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    addColumnIfMissing(db, "predictions", "venuePriceToBeat", "REAL")
+                }
+            }
+
         /**
          * Adds a column only when it is missing, so a migration can be re-run safely.
          */
@@ -449,6 +456,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_19_20,
                     MIGRATION_20_21,
                     MIGRATION_21_22,
+                    MIGRATION_22_23,
                 ).addCallback(CATALOGUE_SEED)
                 .build()
     }

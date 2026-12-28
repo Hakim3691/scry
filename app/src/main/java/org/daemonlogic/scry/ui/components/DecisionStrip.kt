@@ -66,6 +66,10 @@ fun DecisionStrip(
     onSwitchToNextRound: (() -> Unit)? = null,
     marketStatus: String? = null,
     marketConnected: Boolean = false,
+    /** Up/Down (directional) hit counts for the Up/Down decision panel. */
+    upDownHitCount: Int = 0,
+    upDownTotal: Int = 0,
+    upDownHitRate: Double? = null,
     modifier: Modifier = Modifier,
 ) {
     val result =
@@ -159,6 +163,28 @@ fun DecisionStrip(
             Text(
                 text = "Market: $marketLabel",
                 color = marketColor,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+
+        val upDownHitText =
+            if (upDownTotal <= 0) {
+                "Hit: -- (0/0)"
+            } else {
+                val rate = upDownHitRate ?: (upDownHitCount.toDouble() / upDownTotal * 100.0)
+                "Hit: ${String.format(Locale.US, "%.1f", rate)}% ($upDownHitCount/$upDownTotal)"
+            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = upDownHitText,
+                color = TextSecondary,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,

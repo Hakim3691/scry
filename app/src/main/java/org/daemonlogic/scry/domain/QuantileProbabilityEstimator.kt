@@ -12,37 +12,53 @@ object QuantileProbabilityEstimator {
         val pDown: Double,
     )
 
+    /**
+     * Empirical CDF F(target) = P(Spot_T <= target) from the 9 Chronos-3 quantiles
+     * `[0.1 .. 0.9]` using piecewise linear interpolation, clamped to `[0.0, 1.0]`
+     * at the tails (extrapolation beyond the outer quantiles is clamped).
+     */
+    fun cdf(
+        quantiles: DoubleArray,
+        target: Double,
+    ): Double {
+        require(quantiles.size >= levels.size) { "need 9 quantiles" }
+        val q = quantiles.copyOfRange(0, levels.size)
+        // Below the lowest quantile: extrapolate on the first segment, then clamp.
+        if (target <= q.first()) {
+            // F at q0 is 0.1; linear extrapolation below q0 keeps the slope of the
+            // first segment (levels 0.1 -> 0.2), clamped to [0.0, 1.0] at the tail.
+            val denom = (q[1] - q[0]).takeIf { it != 0.0 } ?: 1.0
+            val extrapolated = 0.1 + (0.2 - 0.1) * ((target - q[0]) / denom)
+            return extrapolated.coerceIn(0.0, 1.0)
+        }
+        // Above the highest quantile: extrapolate on the last segment, then clamp.
+        if (target >= q.last()) {
+            val span = (q.last() - q[q.size - 2]).takeIf { it > 0.0 } ?: 1.0
+            val extrapolated = 0.9 + (0.9 - 0.8) * ((target - q.last()) / span)
+            return extrapolated.coerceIn(0.0, 1.0)
+        }
+        // Find interval.
+        var i = 0
+        while (i < q.size - 1 && target > q[i + 1]) i++
+        val qLow = q[i]
+        val qHigh = q[i + 1]
+        val pLow = levels[i]
+        val pHigh = levels[i + 1]
+        val t = if (qHigh - qLow == 0.0) 0.0 else (target - qLow) / (qHigh - qLow)
+        val pLe = pLow + (pHigh - pLow) * t
+        return pLe.coerceIn(0.0, 1.0)
+    }
+
     fun estimate(
         quantiles: DoubleArray,
         priceToBeat: Double,
     ): Result {
         require(quantiles.size >= levels.size) { "need 9 quantiles" }
-        val q = quantiles.copyOfRange(0, levels.size)
-        // Tail decay outside bounds.
-        if (priceToBeat <= q.first()) {
-            val span = (q[1] - q[0]).takeIf { it > 0 } ?: 1.0
-            val decay = ((q[0] - priceToBeat) / span).coerceAtLeast(0.0)
-            val p = (1.0 - 0.1 * decay).coerceIn(0.9, 1.0)
-            return Result(p, 1.0 - p)
-        }
-        if (priceToBeat >= q.last()) {
-            val span = (q.last() - q[q.size - 2]).takeIf { it > 0 } ?: 1.0
-            val decay = ((priceToBeat - q.last()) / span).coerceAtLeast(0.0)
-            val p = (0.1 - 0.1 * decay).coerceIn(0.0, 0.1)
-            return Result(p, 1.0 - p)
-        }
-        // Find interval.
-        var i = 0
-        while (i < q.size - 1 && priceToBeat > q[i + 1]) i++
-        val qLow = q[i]
-        val qHigh = q[i + 1]
-        val pLow = levels[i]
-        val pHigh = levels[i + 1]
-        val t = if (qHigh - qLow == 0.0) 0.0 else (priceToBeat - qLow) / (qHigh - qLow)
-        // Probability that price <= priceToBeat increases with quantile level; pUp is tail.
-        val pLe = pLow + (pHigh - pLow) * t
-        val pUp = (1.0 - pLe).coerceIn(0.0, 1.0)
-        return Result(pUp, 1.0 - pUp)
+        // F(adjustedTarget) = P(Spot_T <= adjustedTarget); pDown = F, pUp = 1 - F.
+        val f = cdf(quantiles, priceToBeat)
+        val pDown = f.coerceIn(0.0, 1.0)
+        val pUp = (1.0 - pDown).coerceIn(0.0, 1.0)
+        return Result(pUp, pDown)
     }
 
     fun pUp(

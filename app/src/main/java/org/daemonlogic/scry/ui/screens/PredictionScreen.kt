@@ -41,6 +41,7 @@ import org.daemonlogic.scry.data.network.BinanceSpotWebSocketClient
 import org.daemonlogic.scry.data.network.BscChainlinkClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
 import org.daemonlogic.scry.domain.AlignedPrediction
+import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.domain.AlignedSpotState
 import org.daemonlogic.scry.domain.alignPredictionToSpot
 import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
@@ -276,6 +277,7 @@ fun PredictionScreen(
     val symbolPredictions = rows
     val settledCount = symbolPredictions.count { it.settled }
     val hitCount = symbolPredictions.count { it.settled && it.inCone == true }
+    val upDownHit = UpDownHitRate.calculate(symbolPredictions)
     val hitRatePill =
         if (settledCount == 0) {
             "0/0 \u00b7 -- Hit"
@@ -492,6 +494,9 @@ fun PredictionScreen(
                 onSwitchToNextRound = if (nextStripRow != null) ({ stripIndex++ }) else null,
                 marketStatus = predictionUiState.predictionMarketStatus,
                 marketConnected = predictionUiState.predictionMarketConnected,
+                upDownHitCount = upDownHit.hits,
+                upDownTotal = upDownHit.total,
+                upDownHitRate = upDownHit.rate,
             )
         }
 
