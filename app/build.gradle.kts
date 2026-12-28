@@ -35,10 +35,12 @@ val localProperties =
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
   }
+val localPredictFunApiKey = localProperties.getProperty("PREDICT_FUN_API_KEY")
+val projectPredictFunApiKey = project.findProperty("PREDICT_FUN_API_KEY")?.toString()
+val envPredictFunApiKey = System.getenv("PREDICT_FUN_API_KEY")
 val predictFunApiKeyRaw =
-  localProperties.getProperty("PREDICT_FUN_API_KEY")
-    ?: project.findProperty("PREDICT_FUN_API_KEY")?.toString()
-    ?: System.getenv("PREDICT_FUN_API_KEY")
+  listOf(localPredictFunApiKey, projectPredictFunApiKey, envPredictFunApiKey)
+    .firstOrNull { !it.isNullOrBlank() }
     ?: ""
 val predictFunApiKey = predictFunApiKeyRaw.trim()
 

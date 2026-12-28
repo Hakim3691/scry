@@ -45,6 +45,15 @@ jobs:
           fi
           chmod 600 "$RUNNER_TEMP/keystore/release.jks"
 
+      - name: Require Predict.fun API key
+        env:
+          PREDICT_FUN_API_KEY: ${{ secrets.PREDICT_FUN_API_KEY }}
+        run: |
+          if [ -z "$(printf '%s' "$PREDICT_FUN_API_KEY" | tr -d '[:space:]')" ]; then
+            echo "::error::PREDICT_FUN_API_KEY secret is missing or blank; refusing to build a release APK without the key."
+            exit 1
+          fi
+
       - name: Build signed artifact
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/keystore/release.jks
