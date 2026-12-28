@@ -75,7 +75,6 @@ class PredictFunClient(
             ttlMs: Long = SERIES_CACHE_MS,
         ): Boolean = nowMs - fetchedAtMs <= ttlMs
 
-        private const val HEARTBEAT_MS = 15_000L
         private const val THROTTLE_MS = 250L
 
         /** A round must close within this window of Scry's round end to be a match. */
@@ -100,8 +99,11 @@ class PredictFunClient(
 
     private var webSocket: WebSocket? = null
     private var scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private var heartbeatJob: Job? = null
     private var marketId: String = ""
+    private var userClosed: Boolean = false
+    private var suppressReconnect: Boolean = false
+    private var reconnectJob: Job? = null
+    private var reconnectAttempt: Int = 0
     internal var activeLookupKey: String? = null
     private var chronosSpotUpProb: Double = 0.5
 
@@ -370,8 +372,22 @@ class PredictFunClient(
         this.chronosSpotUpProb = spotUpProb.coerceIn(0.0, 1.0)
         lastSeenTimestampMs = 0L
         lastEmitMs = 0L
-        closeSocket()
+        userClosed = false
+        reconnectAttempt = 0
+        reconnectJob?.cancel()
+        reconnectJob = null
         // Keep the last good snapshot so a reconnect or rollover never blanks the strip.
+        suppressReconnect = true
+        closeSocket()
+        suppressReconnect = false
+
+        openSocket()
+    }
+
+    /** Open (or reopen) the WebSocket for the current [marketId] and seed a REST quote. */
+    private fun openSocket() {
+        val boundMarketId = marketId
+        if (boundMarketId.isBlank()) return
 
         // OkHttp negotiates permessage-deflate automatically; apiKey is sent via query param and header.
         val url = "$WS_BASE?apiKey=$apiKey"
@@ -382,7 +398,7 @@ class PredictFunClient(
                 .header("x-api-key", apiKey)
                 .build()
 
-        webSocket =
+        val socket =
             client.newWebSocket(
                 request,
                 object : WebSocketListener() {
@@ -390,11 +406,24 @@ class PredictFunClient(
                         webSocket: WebSocket,
                         response: Response,
                     ) {
+                        reconnectAttempt = 0
+                        // Subscribe using the official request shape: method/subscribe/requestId/params.
                         val subscribe =
                             JSONObject()
-                                .put("type", "subscribe")
-                                .put("channel", "predictTopOfBook/$marketId")
+                                .put("method", "subscribe")
+                                .put("requestId", 1)
+                                .put("params", JSONArray().put("predictTopOfBook/$boundMarketId"))
                         webSocket.send(subscribe.toString())
+
+                        // Seed the first quote from REST so the strip fills before the first frame arrives.
+                        scope.launch {
+                            if (this@PredictFunClient.marketId != boundMarketId) return@launch
+                            val payload = runCatching { fetchQuote(boundMarketId) }.getOrNull() ?: return@launch
+                            if (this@PredictFunClient.marketId != boundMarketId) return@launch
+                            val data = payload.optJSONObject("data") ?: payload
+                            runCatching { publishSnapshot(data) }
+                                .onFailure { Log.d(TAG, "Ignoring malformed quote: ${it.message}") }
+                        }
                     }
 
                     override fun onMessage(
@@ -410,28 +439,49 @@ class PredictFunClient(
                         response: Response?,
                     ) {
                         Log.d(TAG, "WebSocket failure: ${t.message}")
+                        scheduleReconnect()
+                    }
+
+                    override fun onClosed(
+                        webSocket: WebSocket,
+                        code: Int,
+                        reason: String,
+                    ) {
+                        if (suppressReconnect || userClosed) return
+                        scheduleReconnect()
                     }
                 },
             )
+        webSocket = socket
+    }
 
-        heartbeatJob =
+    /** Reconnect with backoff after a close we did not start. */
+    private fun scheduleReconnect(immediate: Boolean = false) {
+        if (userClosed) return
+        reconnectJob?.cancel()
+        reconnectJob = null
+        if (immediate) reconnectAttempt = 0
+        val attempt = reconnectAttempt
+        val waitMs =
+            if (attempt == 0) 0L else minOf(1000L * (1L shl (attempt - 1)), 10000L)
+        val jitterMs = if (attempt == 0) 0L else (Math.random() * 500.0).toLong()
+        reconnectAttempt = attempt + 1
+        reconnectJob =
             scope.launch {
-                while (isActive) {
-                    delay(HEARTBEAT_MS)
-                    webSocket?.send("""{"type":"heartbeat"}""")
-                }
+                val delayMs = waitMs + jitterMs
+                if (delayMs > 0L) delay(delayMs)
+                if (!isActive || userClosed) return@launch
+                suppressReconnect = true
+                closeSocket()
+                suppressReconnect = false
+                openSocket()
             }
+    }
 
-        // Seed the first quote from REST so the strip fills before the first frame arrives.
-        val boundMarketId = marketId
-        scope.launch {
-            if (this@PredictFunClient.marketId != boundMarketId) return@launch
-            val payload = runCatching { fetchQuote(boundMarketId) }.getOrNull() ?: return@launch
-            if (this@PredictFunClient.marketId != boundMarketId) return@launch
-            val data = payload.optJSONObject("data") ?: payload
-            runCatching { publishSnapshot(data) }
-                .onFailure { Log.d(TAG, "Ignoring malformed quote: ${it.message}") }
-        }
+    /** Resubscribe after a server-requested reconnect. */
+    private fun reconnectNow() {
+        reconnectAttempt = 0
+        scheduleReconnect(immediate = true)
     }
 
     /**
@@ -581,15 +631,18 @@ class PredictFunClient(
     }
 
     fun disconnect() {
+        userClosed = true
+        reconnectJob?.cancel()
+        reconnectJob = null
+        suppressReconnect = true
         closeSocket()
+        suppressReconnect = false
         scope.cancel()
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         // Retain the last valid snapshot across reconnects/rollovers; do not blank the UI.
     }
 
     private fun closeSocket() {
-        heartbeatJob?.cancel()
-        heartbeatJob = null
         try {
             webSocket?.close(1000, "client disconnect")
         } catch (_: Exception) {
@@ -604,14 +657,32 @@ class PredictFunClient(
         try {
             val root = JSONObject(text)
             val type = root.optString("type").lowercase(java.util.Locale.US)
+            val topic = root.optString("topic")
 
-            // Echo the server heartbeat so the connection stays open.
-            if (type == "ping" || type == "heartbeat") {
-                socket.send("""{"type":"pong"}""")
+            // Server heartbeat: {"type":"M","topic":"heartbeat","data":<ts>}. Echo its data back.
+            if (topic.equals("heartbeat", ignoreCase = true)) {
+                val data = root.opt("data")
+                val echo = JSONObject().put("method", "heartbeat").put("data", data)
+                socket.send(echo.toString())
                 return
             }
-            if (type == "pong") return
-
+            // Reconnect notice: {"type":"M","topic":"system","data":{"event":"reconnect",...}}.
+            if (topic.equals("system", ignoreCase = true)) {
+                val data = root.optJSONObject("data")
+                if (data?.optString("event") == "reconnect") {
+                    reconnectNow()
+                }
+                return
+            }
+            // Subscribe/unsubscribe responses: {"type":"R","requestId":..,"success":..}.
+            if (type == "r") {
+                if (!root.optBoolean("success", true)) {
+                    val err = root.optJSONObject("error")
+                    Log.d(TAG, "Request ${root.optInt("requestId")} failed: ${err?.optString("message")}")
+                }
+                return
+            }
+            // Topic messages carry the payload under "data".
             val data = root.optJSONObject("data") ?: root
             publishSnapshot(data)
         } catch (e: Exception) {
