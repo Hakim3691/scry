@@ -69,6 +69,7 @@ fun DecisionStrip(
             isSettled = isSettled,
         )
 
+// Surface stale market status in diagnostics: stale quotes keep last good odds.
     val effectiveMarketUpProb =
         marketImpliedUpProb ?: marketYesAskPrice.takeIf { it in 0.0..1.0 }
     val effectiveMarketDownProb =

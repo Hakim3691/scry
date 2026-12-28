@@ -1,5 +1,6 @@
 package org.daemonlogic.scry.ui.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -50,7 +51,13 @@ data class PredictionUiState(
     val predictionMarketId: String = "",
     val predictionMarketConnected: Boolean = false,
     val predictionMarketStatus: String? = null,
+    /** True when the last Predict.fun quote is stale (no fresh snapshot). */
+    val marketStale: Boolean = false,
+    val isMarketStale: Boolean = false,
 )
+
+/** Log tag for prediction-market diagnostics. */
+private const val TAG = "PredictionViewModel"
 
 class PredictionViewModel(
     private val predictFun: PredictFunClient? = null,
@@ -169,11 +176,19 @@ class PredictionViewModel(
             viewModelScope.launch {
                 _uiState.value = _uiState.value.copy(predictionMarketStatus = "Connecting to Predict.fun")
                 client.snapshot.collect { snapshot ->
-                    _uiState.value =
-                        if (snapshot == null) {
-                            // Retain the last good quote; do not blank the Market strip.
-                            _uiState.value.copy(predictionMarketConnected = false)
-                        } else {
+                    if (snapshot == null) {
+                        // Retain the last good quote; do not blank the Market strip.
+                        _uiState.value =
+                            _uiState.value.copy(
+                                predictionMarketConnected = false,
+                                // Surface stale market status in diagnostics.
+                                predictionMarketStatus = "Stale",
+                                marketStale = true,
+                                isMarketStale = true,
+                            )
+                        Log.d(TAG, "Predict.fun market quote stale")
+                    } else {
+                        _uiState.value =
                             _uiState.value.copy(
                                 marketImpliedUpProb =
                                     snapshot.upBestAsk ?: snapshot.marketImpliedUpProb,
@@ -186,8 +201,10 @@ class PredictionViewModel(
                                         ),
                                 predictionMarketConnected = true,
                                 predictionMarketStatus = snapshot.status ?: "Live",
+                                marketStale = false,
+                                isMarketStale = false,
                             )
-                        }
+                    }
                 }
             }
     }
@@ -206,6 +223,8 @@ class PredictionViewModel(
                 marketImpliedDownProb = null,
                 predictionMarketConnected = false,
                 predictionMarketStatus = null,
+                marketStale = false,
+                isMarketStale = false,
             )
     }
 
@@ -227,6 +246,8 @@ class PredictionViewModel(
                 marketImpliedUpProb = null,
                 marketImpliedDownProb = null,
                 predictionMarketConnected = false,
+                marketStale = false,
+                isMarketStale = false,
             )
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = false)

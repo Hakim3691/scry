@@ -525,6 +525,14 @@ fun PredictionScreen(
             )
         } // key(selectedSymbol)
 
+        if (predictionUiState.predictionMarketStatus != null) {
+            Text(
+                text = "Market status: ${predictionUiState.predictionMarketStatus}",
+                color = TextTertiary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
         if (stripRow != null) {
             val stripAligned = alignedFor(stripRow)
             DecisionStrip(
