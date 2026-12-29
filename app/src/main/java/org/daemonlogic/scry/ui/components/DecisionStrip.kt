@@ -109,21 +109,24 @@ fun DecisionStrip(
         )
 
     // Live/pending precedence: live quote -> last recorded real row quote -> unbound --.
+    val liveMarketOdds = resolveObservedMarketOdds(marketImpliedUpProb, marketImpliedDownProb)
+    val usingLiveOdds = liveMarketOdds.first != null || liveMarketOdds.second != null
     val (effectiveMarketUpProb, effectiveMarketDownProb) =
         resolveDecisionStripMarketOdds(
             marketImpliedUpProb = marketImpliedUpProb,
             marketImpliedDownProb = marketImpliedDownProb,
             marketYesAskPrice = marketYesAskPrice,
         )
+    val marketDegraded = !marketConnected && !marketStatus.isNullOrBlank()
+    val quoteIsStale = effectiveMarketUpProb != null && (!usingLiveOdds || marketDegraded)
 
     val favoredUp = result.bestSide == "UP" || (result.bestSide == "NONE" && pUp >= pDown)
-    val gateText = gateReason.ifBlank { result.guardrailReason }
-    val tradeGateText = if (gateText.isBlank()) "TRADE" else gateText
-    val marketLabel = if (marketConnected) "LIVE" else marketStatus?.takeIf { it.isNotBlank() } ?: "--"
+    val gateText = friendlyGateReason(gateReason.ifBlank { result.guardrailReason })
+    val marketLabel = if (marketConnected) "LIVE" else marketStatusLabel(marketStatus)
     val marketColor =
         when {
             marketConnected -> BrandAccent
-            marketStatus == "MISSING_API_KEY" -> BrandBearish
+            marketStatus == "MISSING_API_KEY" || marketStatus == "AUTH_ERROR" -> BrandBearish
             marketStatus != null -> BrandAmber
             else -> TextTertiary
         }
@@ -146,6 +149,7 @@ fun DecisionStrip(
                 up = true,
                 percent = pUp * 100.0,
                 marketPercent = effectiveMarketUpProb?.let { it * 100.0 },
+                marketStale = quoteIsStale,
                 accent = BrandBullish,
                 highlighted = favoredUp,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -156,6 +160,7 @@ fun DecisionStrip(
                 percent = pDown * 100.0,
                 marketPercent =
                     effectiveMarketDownProb?.let { it * 100.0 },
+                marketStale = quoteIsStale,
                 accent = BrandBearish,
                 highlighted = !favoredUp,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -168,7 +173,7 @@ fun DecisionStrip(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Trade Gate: $tradeGateText",
+                text = "Trade Gate: $gateText",
                 color = TextSecondary,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
                 maxLines = 1,
@@ -196,7 +201,7 @@ fun DecisionStrip(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 text = upDownHitText,
@@ -206,30 +211,30 @@ fun DecisionStrip(
                 maxLines = 1,
                 softWrap = false,
             )
-        }
-
-        if (result.isBasisRiskHigh || result.isProxyBasis) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (result.isBasisRiskHigh) {
-                    Text(
-                        text = "BASIS RISK \u2014 NO TRADE",
-                        color = BrandBearish,
-                        fontSize = 10.sp,
-                        fontFamily = SpaceMono,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                if (result.isProxyBasis) {
-                    Text(
-                        text = "Basis: proxy",
-                        color = BrandBearish,
-                        fontSize = 10.sp,
-                        fontFamily = SpaceMono,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+            if (result.isBasisRiskHigh || result.isProxyBasis) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (result.isBasisRiskHigh) {
+                        Text(
+                            text = basisRiskIndicatorCopy(result.guardrailReason),
+                            color = BrandBearish,
+                            fontSize = 10.sp,
+                            fontFamily = SpaceMono,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    if (result.isProxyBasis) {
+                        Text(
+                            text = "Proxy price used",
+                            color = BrandBearish,
+                            fontSize = 10.sp,
+                            fontFamily = SpaceMono,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }
@@ -242,6 +247,7 @@ private fun DirectionTile(
     up: Boolean,
     percent: Double,
     marketPercent: Double?,
+    marketStale: Boolean,
     accent: Color,
     highlighted: Boolean,
     modifier: Modifier = Modifier,
@@ -285,7 +291,12 @@ private fun DirectionTile(
             softWrap = false,
         )
         Text(
-            text = "Market ${marketPercent?.let { MarketOddsFormatter.format(it) + "%" } ?: "--"}",
+            text =
+                when {
+                    marketPercent == null -> "Market --"
+                    marketStale -> "Stale ${MarketOddsFormatter.format(marketPercent)}%"
+                    else -> "Market ${MarketOddsFormatter.format(marketPercent)}%"
+                },
             color = marketColor,
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
             maxLines = 1,

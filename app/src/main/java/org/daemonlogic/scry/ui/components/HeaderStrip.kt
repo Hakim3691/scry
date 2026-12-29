@@ -52,15 +52,17 @@ fun HeaderStrip(
     var nowMs by remember(roundEndMs, clockOffsetMs) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(roundEndMs, clockOffsetMs) {
         while (true) {
-            nowMs = System.currentTimeMillis()
+            nowMs = maxOf(nowMs, System.currentTimeMillis())
             delay(1000L)
         }
     }
     val syncedNow = nowMs + clockOffsetMs
     val remainingMs = roundEndMs - syncedNow
     val countdown =
-        if (roundEndMs <= 0L || remainingMs <= 0L) {
-            "ENDED"
+        if (roundEndMs <= 0L) {
+            "--"
+        } else if (remainingMs <= 0L) {
+            "Ended"
         } else {
             val total = if (remainingMs < 0L) 0L else remainingMs
             val periodMs = if (roundEndMs - roundStartMs < 3_600_000L) 3_600_000L else 86_400_000L
@@ -82,7 +84,7 @@ fun HeaderStrip(
         } else {
             "--"
         }
-    val priceToBeatText = priceToBeat?.let { String.format(Locale.US, "$%.2f", it) } ?: "N/A"
+    val priceToBeatText = priceToBeat?.let { String.format(Locale.US, "$%.2f", it) } ?: "--"
     val spotText = if (spotPrice > 0.0) String.format(Locale.US, "$%.2f", spotPrice) else "--"
     val deltaText =
         spotDeltaToTargetUsd?.let { delta ->

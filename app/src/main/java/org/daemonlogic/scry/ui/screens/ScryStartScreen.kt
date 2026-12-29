@@ -16,17 +16,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Help
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,8 +97,6 @@ fun ScryStartScreen(
 
     val updatedAtMs = uiState?.universeUpdatedAtMs ?: 0L
 
-    var helpExpanded by remember { mutableStateOf(false) }
-
     Column(
         modifier =
             Modifier
@@ -109,197 +107,168 @@ fun ScryStartScreen(
                 .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 1. App Title Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // 1. App Title Bar
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(32.dp)
-                            .background(BrandSurface, CircleShape),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ShowChart,
-                        contentDescription = null,
-                        tint = BrandAccent,
-                        modifier = Modifier.size(18.dp),
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(32.dp)
+                                .background(BrandSurface, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ShowChart,
+                            contentDescription = null,
+                            tint = BrandAccent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        text = "Scry",
+                        color = TextPrimary,
+                        fontFamily = SpaceGrotesk,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 22.sp,
                     )
                 }
-                Text(
-                    text = "Scry",
-                    color = TextPrimary,
-                    fontFamily = SpaceGrotesk,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 22.sp,
-                )
             }
-            IconButton(onClick = { helpExpanded = !helpExpanded }) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.Help,
-                    contentDescription = "How Scry works",
-                    tint = TextPrimary,
-                )
-            }
-        }
 
-        // Collapsible quick guide
-        if (helpExpanded) {
+            // 2. Coin Selection Search Combo
+            if (scryUiState.isStartScreenSingleSelector) {
+                CoinDropdown(
+                    coins = uiState?.allActiveCoins.orEmpty().ifEmpty { uiState?.screenedCoins.orEmpty() },
+                    selectedSymbol = uiState?.selectedSymbol.orEmpty(),
+                    selectedSpotPrice = uiState?.spotPrice ?: 0.0,
+                    onCoinSelected = { symbol ->
+                        vm?.selectCoin(symbol)
+                        onCoinSelected()
+                    },
+                )
+            }
+
+            // 3. Ready-State Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = BrandCard),
                 border = androidx.compose.foundation.BorderStroke(1.dp, BrandBorder),
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "How Scry works",
+                        text = "Choose an asset to load live forecasts",
                         color = TextPrimary,
                         fontFamily = SpaceGrotesk,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
                     )
                     Text(
-                        text = "1. Pick any asset above to load its live market round. 2. Compare Scry's forecast against live prediction market odds. 3. Inspect settled calls to verify accuracy.",
+                        text = "Select a coin above or tap a market below to load the live price chart, Scry's edge over market odds, and settled track record underneath.",
                         color = TextSecondary,
                         fontFamily = org.daemonlogic.scry.ui.theme.Geist,
+                        fontSize = 14.sp,
+                    )
+
+                    // Quick pick
+                    Text(
+                        text = "Quick pick",
+                        color = TextTertiary,
+                        fontFamily = org.daemonlogic.scry.ui.theme.Geist,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
                     )
-                }
-            }
-        }
-
-        // 2. Coin Selection Search Combo
-        if (scryUiState.isStartScreenSingleSelector) {
-            CoinDropdown(
-                coins = uiState?.allActiveCoins.orEmpty().ifEmpty { uiState?.screenedCoins.orEmpty() },
-                selectedSymbol = uiState?.selectedSymbol.orEmpty(),
-                selectedSpotPrice = uiState?.spotPrice ?: 0.0,
-                onCoinSelected = { symbol ->
-                    vm?.selectCoin(symbol)
-                    onCoinSelected()
-                },
-            )
-        }
-
-        // 3. Ready-State Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = BrandCard),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BrandBorder),
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "Choose an asset to load live forecasts",
-                    color = TextPrimary,
-                    fontFamily = SpaceGrotesk,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp,
-                )
-                Text(
-                    text = "Select a coin above or tap a market below to load the live price chart, Scry's edge over market odds, and settled track record underneath.",
-                    color = TextSecondary,
-                    fontFamily = org.daemonlogic.scry.ui.theme.Geist,
-                    fontSize = 14.sp,
-                )
-
-                // Quick pick
-                Text(
-                    text = "Quick pick",
-                    color = TextTertiary,
-                    fontFamily = org.daemonlogic.scry.ui.theme.Geist,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    quickPicks.forEach { coin ->
-                        Row(
-                            modifier =
-                                Modifier
-                                    .height(44.dp)
-                                    .border(1.dp, BrandBorder, RoundedCornerShape(16.dp))
-                                    .background(BrandSurface, RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        vm?.selectCoin(coin.symbol)
-                                        onCoinSelected()
-                                    }.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = coin.symbol.removeSuffix("USDT"),
-                                color = TextPrimary,
-                                fontFamily = SpaceGrotesk,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                            )
-                            Text(
-                                text = ScryQuickPick.priceText(coin.lastPrice, updatedAtMs, nowMs),
-                                color = BrandAccent,
-                                fontFamily = SpaceMono,
-                                fontSize = 12.sp,
-                                style = TextStyle(fontFeatureSettings = "tnum"),
-                            )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        quickPicks.forEach { coin ->
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .height(44.dp)
+                                        .border(1.dp, BrandBorder, RoundedCornerShape(16.dp))
+                                        .background(BrandSurface, RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            vm?.selectCoin(coin.symbol)
+                                            onCoinSelected()
+                                        }.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = coin.symbol.removeSuffix("USDT"),
+                                    color = TextPrimary,
+                                    fontFamily = SpaceGrotesk,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                )
+                                Text(
+                                    text = ScryQuickPick.priceText(coin.lastPrice, updatedAtMs, nowMs),
+                                    color = BrandAccent,
+                                    fontFamily = SpaceMono,
+                                    fontSize = 12.sp,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                )
+                            }
                         }
                     }
-                }
 
-                // Preview list
-                HorizontalDivider(color = BrandBorder)
-                Column {
-                    listOf(
-                        "Live spot price & prediction overlay" to "1m – 1h",
-                        "Scry Call vs. live market odds" to "Net Edge",
-                        "Verified track record & row diagnostics" to "Tap row",
-                    ).forEachIndexed { index, (left, right) ->
-                        if (index > 0) {
-                            HorizontalDivider(color = BrandBorder)
-                        }
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = left,
-                                color = TextSecondary,
-                                fontFamily = org.daemonlogic.scry.ui.theme.Geist,
-                                fontSize = 12.sp,
-                            )
-                            Text(
-                                text = right,
-                                color = if (right == "Net Edge") BrandAccent else TextPrimary,
-                                fontFamily = org.daemonlogic.scry.ui.theme.Geist,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                            )
+                    // Preview list
+                    HorizontalDivider(color = BrandBorder)
+                    Column {
+                        listOf(
+                            "Live spot price & prediction overlay" to "1m \u2013 1h",
+                            "Scry Call vs. live market odds" to "Net Edge",
+                            "Verified track record & row diagnostics" to "Tap row",
+                        ).forEachIndexed { index, (left, right) ->
+                            if (index > 0) {
+                                HorizontalDivider(color = BrandBorder)
+                            }
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = left,
+                                    color = TextSecondary,
+                                    fontFamily = org.daemonlogic.scry.ui.theme.Geist,
+                                    fontSize = 12.sp,
+                                )
+                                Text(
+                                    text = right,
+                                    color = if (right == "Net Edge") BrandAccent else TextPrimary,
+                                    fontFamily = org.daemonlogic.scry.ui.theme.Geist,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 4. Bottom Disclaimer Banner
+        // 4. Footer risk / educational disclaimer, pinned to the bottom of the screen.
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),

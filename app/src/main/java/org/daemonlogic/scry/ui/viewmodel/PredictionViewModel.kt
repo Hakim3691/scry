@@ -292,7 +292,16 @@ class PredictionViewModel(
         _uiState.value =
             _uiState.value.copy(
                 selectedSymbol = symbol,
+                predictions = emptyList(),
+                horizonFilter = "ALL",
                 isLoading = true,
+                error = null,
+                showSettled = false,
+                settledCount = 0,
+                pendingCount = 0,
+                upDownHitCount = 0,
+                upDownTotal = 0,
+                upDownHitRate = 0.0,
                 decisionStripStates = emptyMap(),
                 // The market quote belongs to the old coin's round.
                 predictionMarketId = "",
@@ -349,6 +358,9 @@ class PredictionViewModel(
         _uiState.value =
             _uiState.value.copy(
                 predictions = emptyList(),
+                horizonFilter = "ALL",
+                error = null,
+                showSettled = false,
                 settledCount = 0,
                 pendingCount = 0,
                 upDownHitCount = 0,

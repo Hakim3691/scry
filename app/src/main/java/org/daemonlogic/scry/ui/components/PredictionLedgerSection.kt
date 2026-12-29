@@ -45,6 +45,7 @@ import kotlinx.coroutines.isActive
 import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.alignment.AlignedPrediction
+import org.daemonlogic.scry.domain.validMarketOddsOrNull
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
@@ -82,7 +83,7 @@ fun PredictionLedgerSection(
     alignmentOf: ((PredictionEntity) -> AlignedPrediction?)? = null,
     /** Alias for [alignmentOf]. */
     alignedOf: ((PredictionEntity) -> AlignedPrediction?)? = null,
-    emptyMessage: String = "No forecast rows match the active filter",
+    emptyMessage: String = "No forecasts match this time range",
     showSettled: Boolean = false,
     onToggleSettled: ((Boolean) -> Unit)? = null,
     selectedPredictionId: String? = null,
@@ -145,7 +146,7 @@ fun PredictionLedgerSection(
     LaunchedEffect(Unit) {
         while (isActive) {
             delay(1000)
-            currentTime = System.currentTimeMillis()
+            currentTime = maxOf(currentTime, System.currentTimeMillis())
         }
     }
     val syncedNow = currentTime + clockOffsetMs
@@ -388,14 +389,19 @@ private fun ExpandedRowCard(
         } else {
             "--%"
         }
-    val coneText = if (item.inCone == true) "In Cone" else "Breach"
+    val coneText =
+        when {
+            !item.settled -> "Awaiting result"
+            item.inCone == true -> "Inside range"
+            else -> "Outside range"
+        }
     val stale = alignment?.isBasisStale == true
     val none =
         alignment?.oracleSource == org.daemonlogic.scry.domain.alignment.OracleSource.NONE ||
             alignedBasis == null
     val badgeText =
         if (none && alignedBasis == null) {
-            "NONE"
+            "No basis"
         } else if (stale) {
             "stale"
         } else {
@@ -403,8 +409,13 @@ private fun ExpandedRowCard(
         }
     val coneValue =
         "$deviationText \u00b7 $coneText" + (badgeText?.let { " \u00b7 $it" } ?: "")
-    val coneColor = if (item.inCone == true) BrandAccent else BrandBearish
-    val yesAsk = item.marketYesAskPrice?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+    val coneColor =
+        when {
+            !item.settled -> BrandAmber
+            item.inCone == true -> BrandAccent
+            else -> BrandBearish
+        }
+    val yesAsk = item.marketYesAskPrice.validMarketOddsOrNull()?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
     val netEdge = String.format(Locale.US, "%+.4f", item.netEdge)
     val brier = item.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
     val logLoss = item.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
@@ -427,7 +438,7 @@ private fun ExpandedRowCard(
                 modifier = Modifier.weight(1f),
             )
             ExpandedCell(
-                label = "Deviation / Cone",
+                label = "Deviation / Range",
                 value = coneValue,
                 color = coneColor,
                 modifier = Modifier.weight(1f),
@@ -435,7 +446,7 @@ private fun ExpandedRowCard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ExpandedCell(
-                label = "Yes Ask / Net Edge",
+                label = "Recorded Ask / Net Edge",
                 value = "$yesAsk / $netEdge",
                 color = BrandAccent,
                 modifier = Modifier.weight(1f),

@@ -282,9 +282,9 @@ fun PredictionScreen(
 
     val emptyMessage =
         if (predictions.isEmpty()) {
-            "No forecast rows for this coin yet"
+            "No forecasts for this coin yet"
         } else {
-            "No forecast rows match the active filter"
+            "No forecasts match this time range"
         }
 
     val symbolPredictions = rows
@@ -368,8 +368,10 @@ fun PredictionScreen(
 
         var stripIndex by remember { mutableStateOf(0) }
         LaunchedEffect(selectedSymbol) { stripIndex = 0 }
+        LaunchedEffect(rows.isEmpty()) { if (rows.isEmpty()) stripIndex = 0 }
         val stripRow = rows.getOrNull(stripIndex) ?: rows.firstOrNull()
         val nextStripRow = rows.getOrNull(stripIndex + 1)
+        val stripAligned = stripRow?.let { alignedFor(it) }
 
         // Compare Predict.fun's market Up probability with Chronos-3's Spot Up probability
         // for the round shown in the Decision Strip. The market id is looked up in the
@@ -414,11 +416,11 @@ fun PredictionScreen(
         val glanceHorizon =
             stripRow?.horizonId ?: horizonFilter.takeIf { it != "ALL" } ?: "--"
         HeaderStrip(
-            priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow?.basePrice,
+            priceToBeat = stripAligned?.priceToBeatSpotUsd ?: stripRow?.basePrice,
             roundStartMs = stripRow?.let { it.targetTimestamp - it.minutes * 60_000L } ?: 0L,
             roundEndMs = stripRow?.targetTimestamp ?: 0L,
             spotPrice = alignedSpot,
-            spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
+            spotDeltaToTargetUsd = stripAligned?.spotDeltaToTargetUsd,
             horizon = glanceHorizon,
             clockOffsetMs = clockOffsetMs,
         )
@@ -426,8 +428,8 @@ fun PredictionScreen(
         val status =
             uiState?.let { state ->
                 when {
-                    state.evaluationError != null -> "Inference error: ${state.evaluationError}"
-                    state.isEvaluating -> "Running inference for $baseSymbol\u2026"
+                    state.evaluationError != null -> "Forecast update failed. Try again shortly."
+                    state.isEvaluating -> "Updating forecast for $baseSymbol\u2026"
                     else -> null
                 }
             }
@@ -457,8 +459,8 @@ fun PredictionScreen(
         val basisHeaderText =
             when {
                 !showOracleBasis -> "Basis: OFF"
-                chartOracleBasis == null -> "Basis: N/A"
-                chartIsBasisStale -> "Basis: stale"
+                chartOracleBasis == null -> "Basis: --"
+                chartIsBasisStale -> "Basis: delayed"
                 else -> "Basis: ${String.format(java.util.Locale.US, "%.5f", chartOracleBasis)}"
             }
         Row(
@@ -532,7 +534,6 @@ fun PredictionScreen(
         } // key(selectedSymbol)
 
         if (stripRow != null) {
-            val stripAligned = alignedFor(stripRow)
             val stripLiveRoundMatches =
                 predictionUiState.predictionMarketSymbol?.equals(stripRow.symbol, ignoreCase = true) == true &&
                     predictionUiState.predictionMarketRoundEndMs == stripRow.targetTimestamp
@@ -541,11 +542,11 @@ fun PredictionScreen(
             DecisionStrip(
                 symbol = selectedSymbol,
                 horizon = stripRow.horizonId,
-                priceToBeat = alignedSpotState.priceToBeatSpotUsd ?: stripRow.basePrice,
+                priceToBeat = stripAligned?.priceToBeatSpotUsd ?: stripRow.basePrice,
                 marketYesAskPrice = stripRow.marketYesAskPrice,
-                spotDeltaToTargetUsd = alignedSpotState.spotDeltaToTargetUsd,
-                oracleBasisOffsetUsd = alignedSpotState.oracleBasisOffsetUsd,
-                isBasisStale = alignedSpotState.isBasisStale,
+                spotDeltaToTargetUsd = stripAligned?.spotDeltaToTargetUsd,
+                oracleBasisOffsetUsd = stripAligned?.oracleBasisOffsetUsd,
+                isBasisStale = stripAligned?.isBasisStale == true,
                 oracleSourceLabel = stripAligned?.oracleSource?.name ?: "NONE",
                 marketImpliedUpProb = stripLiveUp,
                 marketImpliedDownProb = stripLiveDown,

@@ -244,6 +244,7 @@ internal fun AlphaPulseUiState.withSelection(
         isMTFReady = false,
         isHTFReady = false,
         predictions = emptyList(),
+        horizonFilter = "ALL",
         decisionHistory = emptyList(),
         decisionLedger = emptyList(),
         patternLedger = emptyList(),
@@ -503,6 +504,9 @@ class AlphaPulseViewModel(
 
     /** In-flight guard for the once-per-load active coin universe fetch. */
     private var activeCoinsLoadJob: Job? = null
+
+    /** Prediction rows that already saved, or attempted to save, their observed quote. */
+    private val observedQuoteRowIds = mutableSetOf<String>()
 
     /**
      * C-71: the session clock is persisted, so a recreated view model resumes it instead
@@ -864,6 +868,7 @@ class AlphaPulseViewModel(
     private fun AlphaPulseUiState.withClearedPredictions(): AlphaPulseUiState =
         copy(
             predictions = emptyList(),
+            horizonFilter = "ALL",
             totalSettledForCoin = 0,
             coneHitRateForCoin = null,
             ltfHitRate = null,
@@ -1289,6 +1294,7 @@ class AlphaPulseViewModel(
 
     fun clearLedger() {
         viewModelScope.launch {
+            observedQuoteRowIds.clear()
             evaluationJob?.cancel()
             assetCycleJob?.cancel()
             val startMs = System.currentTimeMillis()
@@ -1320,8 +1326,8 @@ class AlphaPulseViewModel(
     /**
      * Records the first genuine Predict.fun quote observed for the bound pending row.
      *
-     * The repository write is one-shot and ignores rows that already have an observed
-     * quote, so live ticks cannot trigger repeated database writes.
+     * Each row is attempted once. Live ticks for a row that was already saved or checked
+     * return before touching the database.
      */
     fun recordObservedMarketQuote(
         predictionId: String,
@@ -1329,12 +1335,15 @@ class AlphaPulseViewModel(
         marketDownOdds: Double?,
     ) {
         if (predictionId.isBlank() || (marketUpOdds == null && marketDownOdds == null)) return
+        if (!observedQuoteRowIds.add(predictionId)) return
         viewModelScope.launch {
             try {
                 repository.recordObservedMarketQuote(predictionId, marketUpOdds, marketDownOdds)
             } catch (e: CancellationException) {
+                observedQuoteRowIds.remove(predictionId)
                 throw e
             } catch (e: Exception) {
+                observedQuoteRowIds.remove(predictionId)
                 Log.w(TAG, "Could not record observed market quote: ${e.message}")
             }
         }

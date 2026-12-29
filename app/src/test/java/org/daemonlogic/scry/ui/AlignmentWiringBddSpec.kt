@@ -53,7 +53,7 @@ class AlignmentWiringBddSpec {
         assertTrue(ledger.contains("alignmentOf"))
         assertTrue(ledger.contains("isBasisStale"))
         assertTrue(ledger.contains("OracleSource.NONE"))
-        assertTrue(ledger.contains("\"NONE\""))
+        assertTrue(ledger.contains("No basis"))
         assertTrue(ledger.contains("\"stale\""))
     }
 }

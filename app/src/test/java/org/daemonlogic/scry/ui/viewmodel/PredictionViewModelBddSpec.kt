@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.network.PredictFunClient
 import org.daemonlogic.scry.data.network.SeriesLookupResult
 import org.junit.Assert.assertEquals
@@ -166,4 +167,74 @@ class PredictionViewModelBddSpec {
             server.shutdown()
             Dispatchers.resetMain()
         }
+
+    @Test
+    fun `coin switch clears the old filter rows and counters`() {
+        val vm = PredictionViewModel()
+        vm.selectCoin("BTCUSDT")
+        vm.setHorizonFilter("1m")
+        vm.setPredictions(listOf(prediction("btc-1m", "BTCUSDT", "1m")))
+        assertEquals("1m", vm.uiState.value.horizonFilter)
+        assertEquals(1, vm.uiState.value.pendingCount)
+
+        vm.selectCoin("BNBUSDT")
+
+        val switched = vm.uiState.value
+        assertEquals("BNBUSDT", switched.selectedSymbol)
+        assertEquals("ALL", switched.horizonFilter)
+        assertTrue(switched.predictions.isEmpty())
+        assertEquals(0, switched.pendingCount)
+        assertEquals(0, switched.settledCount)
+
+        vm.setPredictions(listOf(prediction("bnb-5m", "BNBUSDT", "5m")))
+        assertEquals(1, vm.uiState.value.pendingCount)
+        assertEquals(0, vm.uiState.value.settledCount)
+    }
+
+    @Test
+    fun `clear ledger resets filter settled toggle and counters for a fresh reload`() {
+        val vm = PredictionViewModel()
+        vm.selectCoin("BTCUSDT")
+        vm.setHorizonFilter("1h")
+        vm.setShowSettled(true)
+        vm.setPredictions(listOf(prediction("btc-1h", "BTCUSDT", "1h")))
+        assertEquals(1, vm.uiState.value.pendingCount)
+
+        vm.clearLedger()
+
+        val cleared = vm.uiState.value
+        assertEquals("ALL", cleared.horizonFilter)
+        assertFalse(cleared.showSettled)
+        assertTrue(cleared.predictions.isEmpty())
+        assertEquals(0, cleared.pendingCount)
+        assertEquals(0, cleared.settledCount)
+        assertEquals(0, cleared.upDownTotal)
+
+        vm.setPredictions(listOf(prediction("btc-new", "BTCUSDT", "5m")))
+        assertEquals(1, vm.uiState.value.pendingCount)
+    }
+
+    private fun prediction(
+        id: String,
+        symbol: String,
+        horizon: String,
+    ): PredictionEntity =
+        PredictionEntity(
+            id = id,
+            symbol = symbol,
+            horizonId = horizon,
+            horizonLabel = horizon,
+            modelType = "Test",
+            minutes = 5,
+            issuedTimestamp = 1_000L,
+            targetTimestamp = 301_000L,
+            basePrice = 100.0,
+            predictedPrice = 101.0,
+            upperBound = 102.0,
+            lowerBound = 99.0,
+            muK = 0.0,
+            muP = 0.0,
+            muAlpha = 0.0,
+            settled = false,
+        )
 }

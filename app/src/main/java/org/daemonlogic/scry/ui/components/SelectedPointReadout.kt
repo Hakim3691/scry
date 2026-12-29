@@ -72,7 +72,7 @@ fun SelectedPointReadout(
         if (prediction.settled) {
             if (prediction.inCone == true) "Settled (hit)" else "Settled (miss)"
         } else {
-            "Pending Settlement"
+            "Awaiting result"
         }
     val effectiveStale = aligned?.isBasisStale == true || isBasisStale
     val (effectiveMarketUpProb, effectiveMarketDownProb) =
@@ -83,18 +83,21 @@ fun SelectedPointReadout(
             marketImpliedDownProb = marketImpliedDownProb,
         )
     val marketDegraded = !isHistoricalLocked && !marketConnected && !marketStatus.isNullOrBlank()
+    val statusLabel = marketStatusLabel(marketStatus)
     val marketHint =
         when {
             isHistoricalLocked ->
-                "Predict.fun market-implied odds frozen from the selected settled round. No live or synthetic fallback is used."
-            marketConnected -> "Predict.fun market-implied odds: live quote."
+                "Market odds frozen from the selected settled round."
+            marketConnected -> "Live Predict.fun market odds."
             marketDegraded && effectiveMarketUpProb != null ->
-                "Predict.fun market-implied odds: last-known quote (Market: $marketStatus, not live)."
+                "Market odds are not live (Market: $statusLabel). ${marketStatusDetail(marketStatus)}"
             marketDegraded ->
-                "Predict.fun market-implied odds unavailable (Market: $marketStatus)."
-            effectiveMarketUpProb != null -> "Predict.fun market-implied odds: last recorded quote for this round."
-            else -> "No Predict.fun quote available for this round."
+                "Market odds unavailable (Market: $statusLabel). ${marketStatusDetail(marketStatus)}"
+            effectiveMarketUpProb != null -> "Last recorded market odds for this round."
+            else -> "No market odds available for this round."
         }
+    val marketLabel =
+        if (marketDegraded && effectiveMarketUpProb != null) "Market Up / Down (last known)" else "Market Up / Down"
     val marketValueColor =
         when {
             effectiveMarketUpProb == null -> TextTertiary
@@ -118,7 +121,7 @@ fun SelectedPointReadout(
             add(
                 ReadoutCell(
                     label = "Basis Offset",
-                    value = basisValue?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
+                    value = basisValue?.let { String.format(Locale.US, "%.5f", it) } ?: "--",
                     color = if (effectiveStale) BrandAmber else TextPrimary,
                     hint = "Spot minus the oracle reference price, in USD. It shows how far Spot sits from the oracle feed. Source: $oracleSourceLabel, $staleness.",
                 ),
@@ -126,7 +129,7 @@ fun SelectedPointReadout(
             add(
                 ReadoutCell(
                     label = "Distance to Target",
-                    value = distance?.let { String.format(Locale.US, "%.5f", it) } ?: "N/A",
+                    value = distance?.let { String.format(Locale.US, "%.5f", it) } ?: "--",
                     color =
                         when {
                             distance == null -> TextTertiary
@@ -138,7 +141,7 @@ fun SelectedPointReadout(
             )
             add(
                 ReadoutCell(
-                    label = "Market Up / Down",
+                    label = marketLabel,
                     value =
                         effectiveMarketUpProb?.let { upProb ->
                             val downPercent = effectiveMarketDownProb?.let { it * 100.0 }

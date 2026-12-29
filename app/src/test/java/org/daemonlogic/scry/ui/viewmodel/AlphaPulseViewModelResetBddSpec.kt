@@ -56,6 +56,29 @@ class AlphaPulseViewModelResetBddSpec {
     }
 
     @Test
+    fun `coin switch and ledger reset clear the active horizon filter`() {
+        val source =
+            repoFile("app/src/main/java/org/daemonlogic/scry/ui/viewmodel/AlphaPulseViewModel.kt")
+                .readText()
+        val withSelection =
+            source
+                .substringAfter("internal fun AlphaPulseUiState.withSelection(")
+                .substringBefore("/**\n * True when a completed evaluation")
+        assertTrue(
+            "Switching coin must reset the horizon filter so old filters cannot hide new rows",
+            withSelection.contains("horizonFilter = \"ALL\""),
+        )
+        val cleared =
+            source
+                .substringAfter("private fun AlphaPulseUiState.withClearedPredictions()")
+                .substringBefore("/**\n     * §21/§29")
+        assertTrue(
+            "Reset must clear the horizon filter so the reload is visible",
+            cleared.contains("horizonFilter = \"ALL\""),
+        )
+    }
+
+    @Test
     fun `clear ledger restarts the live cycle after the database clear`() {
         val source =
             repoFile("app/src/main/java/org/daemonlogic/scry/ui/viewmodel/AlphaPulseViewModel.kt")

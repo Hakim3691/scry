@@ -83,7 +83,7 @@ class MarketOddsFallbackBddSpec {
     @Test
     fun `decision strip keeps fetch error label visible`() {
         val source = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/DecisionStrip.kt").readText()
-        assertTrue(source.contains("val marketLabel = if (marketConnected) \"LIVE\" else marketStatus"))
+        assertTrue(source.contains("val marketLabel = if (marketConnected) \"LIVE\" else marketStatusLabel(marketStatus)"))
         assertTrue(source.contains("Market: \$marketLabel"))
     }
 }

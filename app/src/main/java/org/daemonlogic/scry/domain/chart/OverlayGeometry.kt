@@ -216,7 +216,7 @@ object OverlayGeometry {
         inCone: Boolean?,
     ): String =
         if (!settled) {
-            "Pending Settlement"
+            "Awaiting result"
         } else if (inCone == true) {
             "Settled (hit)"
         } else {

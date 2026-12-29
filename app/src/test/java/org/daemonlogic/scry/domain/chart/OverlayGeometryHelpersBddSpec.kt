@@ -8,8 +8,8 @@ import org.junit.Test
 class OverlayGeometryHelpersBddSpec {
     @Test
     fun `settlementLabel returns pending for unsettled`() {
-        assertEquals("Pending Settlement", OverlayGeometry.settlementLabel(false, null))
-        assertEquals("Pending Settlement", OverlayGeometry.settlementLabel(false, true))
+        assertEquals("Awaiting result", OverlayGeometry.settlementLabel(false, null))
+        assertEquals("Awaiting result", OverlayGeometry.settlementLabel(false, true))
     }
 
     @Test

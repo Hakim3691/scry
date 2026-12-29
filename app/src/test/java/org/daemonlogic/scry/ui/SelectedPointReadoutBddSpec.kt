@@ -22,7 +22,7 @@ class SelectedPointReadoutBddSpec {
     fun `readout shows pending settlement and hit miss states`() {
         val readout =
             repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt").readText()
-        assertTrue(readout.contains("Pending Settlement"))
+        assertTrue(readout.contains("Awaiting result"))
         assertTrue(readout.contains("Settled (hit)"))
         assertTrue(readout.contains("Settled (miss)"))
     }

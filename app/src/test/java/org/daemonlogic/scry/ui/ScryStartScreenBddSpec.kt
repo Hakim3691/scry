@@ -103,8 +103,8 @@ class ScryStartScreenBddSpec {
             "Predicted",
             "Realized",
             "Predicted / Realized",
-            "Deviation / Cone",
-            "Yes Ask / Net Edge",
+            "Deviation / Range",
+            "Recorded Ask / Net Edge",
             "Brier / Log Loss",
         ).forEach { literal ->
             assertTrue("Price ledger must keep `$literal`", ledger.contains(literal))

@@ -36,6 +36,10 @@ class MarketOddsWiringExtraBddSpec {
         assertTrue(screen.contains("recordObservedMarketQuote"))
         assertTrue(screen.contains("predictionMarketRoundEndMs == stripRow.targetTimestamp"))
         assertTrue(viewModel.contains("fun recordObservedMarketQuote"))
+        assertTrue(
+            "Each prediction row must attempt the observed quote write only once",
+            viewModel.contains("if (!observedQuoteRowIds.add(predictionId)) return"),
+        )
     }
 
     @Test
