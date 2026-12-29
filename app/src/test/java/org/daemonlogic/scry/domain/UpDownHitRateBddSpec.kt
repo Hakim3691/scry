@@ -55,6 +55,22 @@ class UpDownHitRateBddSpec {
     }
 
     @Test
+    fun `given venue round when realized stays above binance base then an up call is a hit`() {
+        val row = row(true, 0.8, 102.0, 100.0, 105.0)
+        val result = UpDownHitRate.calculate(listOf(row))
+        assertEquals(1, result.total)
+        assertEquals(1, result.hits)
+    }
+
+    @Test
+    fun `given venue round when realized stays above binance base then a down call is a miss`() {
+        val row = row(true, 0.2, 102.0, 100.0, 105.0)
+        val result = UpDownHitRate.calculate(listOf(row))
+        assertEquals(1, result.total)
+        assertEquals(0, result.hits)
+    }
+
+    @Test
     fun `given no settled rounds when calculated then empty state`() {
         val result = UpDownHitRate.calculate(emptyList())
         assertEquals(0, result.total)

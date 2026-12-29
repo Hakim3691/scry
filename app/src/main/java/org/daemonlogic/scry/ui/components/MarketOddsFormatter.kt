@@ -4,11 +4,9 @@ import java.util.Locale
 
 /** Shared formatter for market odds so both surfaces use identical 2-decimal output. */
 object MarketOddsFormatter {
-    fun format(value: Double?): String =
-        value?.let { String.format(Locale.US, "%.2f", it) } ?: "--"
+    fun format(value: Double?): String = value?.let { String.format(Locale.US, "%.2f", it) } ?: "--"
 
-    fun formatPercent(value: Double?): String =
-        value?.let { String.format(Locale.US, "%.2f%%", it) } ?: "--"
+    fun formatPercent(value: Double?): String = value?.let { String.format(Locale.US, "%.2f%%", it) } ?: "--"
 }
 
 /** Functional alias for callers that prefer a free function. */

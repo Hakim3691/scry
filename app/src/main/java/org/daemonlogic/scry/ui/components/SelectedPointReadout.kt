@@ -234,40 +234,35 @@ fun resolveMarketUpDownOdds(
     settlementSnapshot: SettlementSnapshot?,
     marketImpliedUpProb: Double?,
     marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> =
-    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
 
 fun resolveMarketUpDown(
     isHistoricalLocked: Boolean,
     settlementSnapshot: SettlementSnapshot?,
     marketImpliedUpProb: Double?,
     marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> =
-    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
 
 fun resolveHistoricalMarketOdds(
     isHistoricalLocked: Boolean,
     settlementSnapshot: SettlementSnapshot?,
     marketImpliedUpProb: Double?,
     marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> =
-    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
 
 fun frozenMarketOdds(
     isHistoricalLocked: Boolean,
     settlementSnapshot: SettlementSnapshot?,
     marketImpliedUpProb: Double?,
     marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> =
-    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
 
 fun marketOddsForReadout(
     isHistoricalLocked: Boolean,
     settlementSnapshot: SettlementSnapshot?,
     marketImpliedUpProb: Double?,
     marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> =
-    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
 
 object MarketOddsResolver {
     fun resolve(
@@ -275,8 +270,7 @@ object MarketOddsResolver {
         settlementSnapshot: SettlementSnapshot?,
         marketImpliedUpProb: Double?,
         marketImpliedDownProb: Double?,
-    ): Pair<Double?, Double?> =
-        resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+    ): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
 }
 
 private data class ReadoutCell(

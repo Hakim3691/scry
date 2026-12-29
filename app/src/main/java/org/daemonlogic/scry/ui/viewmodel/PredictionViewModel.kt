@@ -273,10 +273,11 @@ class PredictionViewModel(
         // Filter to the active symbol + horizon so counters never mix assets.
         val activeSymbol = _uiState.value.selectedSymbol
         val horizonFilter = _uiState.value.horizonFilter
-        val scoped = predictions.filter { row ->
-            (activeSymbol.isBlank() || row.symbol.equals(activeSymbol, ignoreCase = true)) &&
-                (horizonFilter == "ALL" || row.horizonId == horizonFilter)
-        }
+        val scoped =
+            predictions.filter { row ->
+                (activeSymbol.isBlank() || row.symbol.equals(activeSymbol, ignoreCase = true)) &&
+                    (horizonFilter == "ALL" || row.horizonId == horizonFilter)
+            }
         val settled = scoped.count { it.settled }
         val pending = scoped.count { !it.settled }
         val upDownResult = UpDownHitRate.calculate(scoped)

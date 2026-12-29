@@ -2587,9 +2587,9 @@ class AlphaPulseRepository(
         }
     }
 
+    /** Clears only the price prediction ledger. Decision history and pattern ledger stay. */
     suspend fun clearLedger() {
         database.predictionDao().clearAll()
-        database.decisionRecordDao().clearAll()
     }
 
     // ------------------------------------------------------- §73 pattern ledger

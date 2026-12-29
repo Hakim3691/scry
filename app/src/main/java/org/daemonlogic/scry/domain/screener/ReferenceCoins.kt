@@ -70,10 +70,14 @@ object ReferenceCoins {
     fun find(symbol: String): ScreenedCoin? = ALL.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }
 
     /** Base asset label: `VVVUSDT` -> `VVV`. */
-    fun baseSymbol(symbol: String): String = org.daemonlogic.scry.domain.baseAssetSymbol(symbol)
+    fun baseSymbol(symbol: String): String =
+        org.daemonlogic.scry.domain
+            .baseAssetSymbol(symbol)
 
     /** Shared base-asset helper stripping USDT, USDC, BUSD and FDUSD. */
-    fun baseAssetSymbol(symbol: String): String = org.daemonlogic.scry.domain.baseAssetSymbol(symbol)
+    fun baseAssetSymbol(symbol: String): String =
+        org.daemonlogic.scry.domain
+            .baseAssetSymbol(symbol)
 
     /** Rows matching the dropdown's type-to-filter query. */
     fun filter(query: String): List<ScreenedCoin> {

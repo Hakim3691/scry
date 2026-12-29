@@ -19,7 +19,6 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +29,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.daemonlogic.scry.data.db.DecisionRecordEntity
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.local.SessionClock
@@ -1288,6 +1288,14 @@ class AlphaPulseViewModel(
             }
             _uiState.update {
                 it.withClearedPredictions().copy(snackbarMessage = "Prediction ledger cleared")
+            }
+            // Restore the live loop cancelled before the delete. A blank selection only
+            // needs the background cycle; a selected coin also gets a fresh evaluation.
+            val symbol = _uiState.value.selectedSymbol
+            if (symbol.isNotBlank()) {
+                startSelectedCoinEvaluation(symbol)
+            } else {
+                startAssetCycle(immediate = false)
             }
         }
     }

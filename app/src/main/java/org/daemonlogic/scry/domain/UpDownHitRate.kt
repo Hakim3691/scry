@@ -6,8 +6,10 @@ import org.daemonlogic.scry.data.db.PredictionEntity
  * Up/Down (directional) hit-rate tracking for the Up/Down decision panel.
  *
  * Predicted direction comes from the model's Up probability (`pUp >= 0.5` -> UP).
- * Actual direction uses the settled venue price when available, falling back to
- * the realized Binance Spot close against the price-to-beat threshold.
+ * Actual direction compares the realized Binance Spot close with the Binance
+ * round-open `basePrice`. That matches the basis-bridged target used for `pUp`.
+ * `venuePriceToBeat` only marks venue-resolved rows versus Binance-fallback rows
+ * for diagnostics.
  */
 object UpDownHitRate {
     fun settledDenominator(predictions: List<PredictionEntity>): Int = predictions.count { it.settled && (it.realizedPrice ?: 0.0) > 0.0 }
@@ -46,8 +48,9 @@ object UpDownHitRate {
             }
             val predictedUp = row.pUp >= 0.5
             val isFallback = row.venuePriceToBeat == null
-            val threshold = row.venuePriceToBeat ?: row.basePrice
-            val actualUp = realized >= threshold
+            // Grade against the same Binance round-open anchor used for pUp. The raw
+            // venue price to beat can sit in another venue's coordinates when basis != 0.
+            val actualUp = realized >= row.basePrice
             // Shared settled-row denominator: valid venue + fallback settled rows.
             total++
             if (predictedUp == actualUp) hits++

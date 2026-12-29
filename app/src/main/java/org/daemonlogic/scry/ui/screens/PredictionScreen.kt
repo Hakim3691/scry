@@ -23,9 +23,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,14 +43,13 @@ import org.daemonlogic.scry.data.network.BinanceSpotWebSocketClient
 import org.daemonlogic.scry.data.network.BscChainlinkClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
 import org.daemonlogic.scry.domain.AlignedPrediction
-import org.daemonlogic.scry.domain.SettlementSnapshot
-import org.daemonlogic.scry.domain.baseAssetSymbol
-import org.daemonlogic.scry.domain.toSettlementSnapshot
 import org.daemonlogic.scry.domain.AlignedSpotState
+import org.daemonlogic.scry.domain.SettlementSnapshot
 import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.domain.alignPredictionToSpot
 import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
 import org.daemonlogic.scry.domain.screener.ReferenceCoins
+import org.daemonlogic.scry.domain.toSettlementSnapshot
 import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.components.DecisionStrip
 import org.daemonlogic.scry.ui.components.HeaderStrip
@@ -557,8 +556,12 @@ fun PredictionScreen(
                 marketImpliedUpProb =
                     if (isHistoricalLocked) null else predictionUiState.marketImpliedUpProb ?: selectedRow?.marketYesAskPrice,
                 marketImpliedDownProb =
-                    if (isHistoricalLocked) null else predictionUiState.marketImpliedDownProb
-                        ?: selectedRow?.marketYesAskPrice?.let { 1.0 - it },
+                    if (isHistoricalLocked) {
+                        null
+                    } else {
+                        predictionUiState.marketImpliedDownProb
+                            ?: selectedRow?.marketYesAskPrice?.let { 1.0 - it }
+                    },
                 isBasisStale = selectedAligned?.isBasisStale == true,
                 isHistoricalLocked = isHistoricalLocked,
                 settlementSnapshot = settlementSnapshot,
@@ -570,7 +573,12 @@ fun PredictionScreen(
             PredictionLedgerSection(
                 horizonFilter = horizonFilter,
                 onFilterChange = { vm?.setHorizonFilter(it) },
-                onClearClick = { vm?.clearLedger(); predictionViewModel?.clearPredictions(); settlementSnapshot = null; selectedPredictionId = null },
+                onClearClick = {
+                    vm?.clearLedger()
+                    predictionViewModel?.clearPredictions()
+                    settlementSnapshot = null
+                    selectedPredictionId = null
+                },
                 onExportClick = { vm?.exportAndShareAuditCsv() },
                 rows = rows,
                 basisOf = { row ->
