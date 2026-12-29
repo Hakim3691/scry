@@ -487,6 +487,7 @@ class AlphaPulseRepository(
 
     /** Symbols whose older settled rows already had their telemetry backfilled. */
     private val telemetryBackfilledSymbols = mutableSetOf<String>()
+    private var lastAuditSpot: Double = 0.0
 
     /**
      * §29 router behind the verdict the dashboard shows.
@@ -2190,6 +2191,9 @@ class AlphaPulseRepository(
         if (!currentSpot.isFinite() || currentSpot <= 0.0) return
         val now = System.currentTimeMillis()
         val pendingList = database.predictionDao().getPredictionsBySymbol(symbol).filter { !it.settled && now >= it.targetTimestamp }
+        // Stale-spot guard: avoid repeated no-op audits when nothing matures and the spot is unchanged.
+        if (pendingList.isEmpty() && currentSpot == lastAuditSpot) return
+        lastAuditSpot = currentSpot
         android.util.Log.d(TAG, "auditAndSelfTrain: settling ${pendingList.size} rows at spot=$currentSpot")
 
         for (item in pendingList) {

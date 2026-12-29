@@ -10,7 +10,7 @@ import org.daemonlogic.scry.data.db.PredictionEntity
  * the realized Binance Spot close against the price-to-beat threshold.
  */
 object UpDownHitRate {
-    fun settledDenominator(predictions: List<PredictionEntity>): Int = predictions.count { it.settled }
+    fun settledDenominator(predictions: List<PredictionEntity>): Int = predictions.count { it.settled && (it.realizedPrice ?: 0.0) > 0.0 }
 
     fun sharedSettledDenominator(predictions: List<PredictionEntity>): Int = settledDenominator(predictions)
 
@@ -74,7 +74,7 @@ object UpDownHitRate {
 }
 
 /** Shared settled-row denominator used by both hit-rate metrics. */
-fun sharedSettledDenominator(predictions: List<PredictionEntity>): Int = predictions.count { it.settled }
+fun sharedSettledDenominator(predictions: List<PredictionEntity>): Int = predictions.count { it.settled && (it.realizedPrice ?: 0.0) > 0.0 }
 
 fun settledDenominator(predictions: List<PredictionEntity>): Int = sharedSettledDenominator(predictions)
 
