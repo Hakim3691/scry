@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,10 +14,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Help
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,12 +47,14 @@ import org.daemonlogic.scry.ui.components.CoinDropdown
 import org.daemonlogic.scry.ui.model.ScryQuickPick
 import org.daemonlogic.scry.ui.model.ScryUiState
 import org.daemonlogic.scry.ui.theme.BrandAccent
+import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandCard
 import org.daemonlogic.scry.ui.theme.BrandDark
 import org.daemonlogic.scry.ui.theme.BrandSurface
 import org.daemonlogic.scry.ui.theme.SpaceGrotesk
 import org.daemonlogic.scry.ui.theme.SpaceMono
+import org.daemonlogic.scry.ui.theme.SurfaceContainerLow
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
@@ -86,6 +98,8 @@ fun ScryStartScreen(
 
     val updatedAtMs = uiState?.universeUpdatedAtMs ?: 0L
 
+    var helpExpanded by remember { mutableStateOf(false) }
+
     Column(
         modifier =
             Modifier
@@ -96,26 +110,90 @@ fun ScryStartScreen(
                 .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (scryUiState.isStartScreenSingleSelector) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // 1. App Title Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(32.dp)
+                            .background(BrandSurface, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ShowChart,
+                        contentDescription = null,
+                        tint = BrandAccent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
                 Text(
-                    text = "Asset",
-                    color = TextTertiary,
-                    fontFamily = FontFamily.Monospace,
-                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                    text = "Scry",
+                    color = TextPrimary,
+                    fontFamily = SpaceGrotesk,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 22.sp,
                 )
-                CoinDropdown(
-                    coins = uiState?.allActiveCoins.orEmpty().ifEmpty { uiState?.screenedCoins.orEmpty() },
-                    selectedSymbol = uiState?.selectedSymbol.orEmpty(),
-                    selectedSpotPrice = uiState?.spotPrice ?: 0.0,
-                    onCoinSelected = { symbol ->
-                        vm?.selectCoin(symbol)
-                        onCoinSelected()
-                    },
+            }
+            IconButton(onClick = { helpExpanded = !helpExpanded }) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Help,
+                    contentDescription = "How Scry works",
+                    tint = TextPrimary,
                 )
             }
         }
 
+        // Collapsible quick guide
+        if (helpExpanded) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = BrandCard),
+                border = androidx.compose.foundation.BorderStroke(1.dp, BrandBorder),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "How Scry works",
+                        color = TextPrimary,
+                        fontFamily = SpaceGrotesk,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                    )
+                    Text(
+                        text = "1. Pick any asset above to load its live market round. 2. Compare Scry's forecast against live prediction market odds. 3. Inspect settled calls to verify accuracy.",
+                        color = TextSecondary,
+                        fontFamily = org.daemonlogic.scry.ui.theme.Geist,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+
+        // 2. Coin Selection Search Combo
+        if (scryUiState.isStartScreenSingleSelector) {
+            CoinDropdown(
+                coins = uiState?.allActiveCoins.orEmpty().ifEmpty { uiState?.screenedCoins.orEmpty() },
+                selectedSymbol = uiState?.selectedSymbol.orEmpty(),
+                selectedSpotPrice = uiState?.spotPrice ?: 0.0,
+                onCoinSelected = { symbol ->
+                    vm?.selectCoin(symbol)
+                    onCoinSelected()
+                },
+            )
+        }
+
+        // 3. Ready-State Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -127,17 +205,26 @@ fun ScryStartScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Scry",
-                    color = BrandAccent,
+                    text = "Choose an asset to load live forecasts",
+                    color = TextPrimary,
                     fontFamily = SpaceGrotesk,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 28.sp,
                 )
                 Text(
-                    text = "Spot chart + Chronos-3 vs. Predict.fun odds",
+                    text = "Select a coin above or tap a market below to load the live price chart, Scry's edge over market odds, and settled track record underneath.",
                     color = TextSecondary,
-                    fontFamily = FontFamily.Default,
+                    fontFamily = org.daemonlogic.scry.ui.theme.Geist,
                     fontSize = 14.sp,
+                )
+
+                // Quick pick
+                Text(
+                    text = "Quick pick",
+                    color = TextTertiary,
+                    fontFamily = org.daemonlogic.scry.ui.theme.Geist,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -153,7 +240,8 @@ fun ScryStartScreen(
                                     .clickable {
                                         vm?.selectCoin(coin.symbol)
                                         onCoinSelected()
-                                    }.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -174,6 +262,69 @@ fun ScryStartScreen(
                         }
                     }
                 }
+
+                // Preview list
+                HorizontalDivider(color = BrandBorder)
+                Column {
+                    listOf(
+                        "Live spot price & prediction overlay" to "1m – 1h",
+                        "Scry Call vs. live market odds" to "Net Edge",
+                        "Verified track record & row diagnostics" to "Tap row",
+                    ).forEachIndexed { index, (left, right) ->
+                        if (index > 0) {
+                            HorizontalDivider(color = BrandBorder)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = left,
+                                color = TextSecondary,
+                                fontFamily = org.daemonlogic.scry.ui.theme.Geist,
+                                fontSize = 12.sp,
+                            )
+                            Text(
+                                text = right,
+                                color = if (right == "Net Edge") BrandAccent else TextPrimary,
+                                fontFamily = org.daemonlogic.scry.ui.theme.Geist,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Bottom Disclaimer Banner
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = SurfaceContainerLow),
+            border = androidx.compose.foundation.BorderStroke(1.dp, BrandBorder),
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = BrandAmber,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "For educational use only. Not financial advice. Crypto trading carries a high risk of loss.",
+                    color = BrandAmber,
+                    fontFamily = org.daemonlogic.scry.ui.theme.Geist,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                )
             }
         }
     }

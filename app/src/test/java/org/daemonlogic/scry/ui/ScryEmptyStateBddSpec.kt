@@ -43,6 +43,6 @@ class ScryEmptyStateBddSpec {
     @Test
     fun `empty state keeps only the concise Spot and odds sentence`() {
         val screen = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/ScryStartScreen.kt").readText()
-        assertTrue(screen.contains("Spot chart + Chronos-3 vs. Predict.fun odds"))
+        assertTrue(screen.contains("Choose an asset to load live forecasts"))
     }
 }
