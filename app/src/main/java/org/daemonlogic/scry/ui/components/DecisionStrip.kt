@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.domain.decision.DecisionStripCalculator
+import org.daemonlogic.scry.domain.resolveObservedMarketOdds
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
@@ -41,6 +42,20 @@ import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
 import java.util.Locale
+
+/**
+ * Live/pending fallback precedence for the decision strip:
+ * valid live snapshot -> last recorded non-synthetic row quote -> unbound nulls.
+ */
+internal fun resolveDecisionStripMarketOdds(
+    marketImpliedUpProb: Double?,
+    marketImpliedDownProb: Double?,
+    marketYesAskPrice: Double?,
+): Pair<Double?, Double?> {
+    val (liveUp, liveDown) = resolveObservedMarketOdds(marketImpliedUpProb, marketImpliedDownProb)
+    if (liveUp != null || liveDown != null) return liveUp to liveDown
+    return resolveObservedMarketOdds(marketYesAskPrice, null)
+}
 
 /** Read-only Up / Down decision card: Scry probability against Predict.fun market odds. */
 @Composable
@@ -93,11 +108,13 @@ fun DecisionStrip(
             isSettled = isSettled,
         )
 
-    // Market odds are ask-based and nullable: unbound markets render --, never a synthetic default.
-    val effectiveMarketUpProb =
-        marketImpliedUpProb ?: marketYesAskPrice?.takeIf { it in 0.0..1.0 }
-    val effectiveMarketDownProb =
-        marketImpliedDownProb ?: effectiveMarketUpProb?.let { 1.0 - it }
+    // Live/pending precedence: live quote -> last recorded real row quote -> unbound --.
+    val (effectiveMarketUpProb, effectiveMarketDownProb) =
+        resolveDecisionStripMarketOdds(
+            marketImpliedUpProb = marketImpliedUpProb,
+            marketImpliedDownProb = marketImpliedDownProb,
+            marketYesAskPrice = marketYesAskPrice,
+        )
 
     val favoredUp = result.bestSide == "UP" || (result.bestSide == "NONE" && pUp >= pDown)
     val gateText = gateReason.ifBlank { result.guardrailReason }

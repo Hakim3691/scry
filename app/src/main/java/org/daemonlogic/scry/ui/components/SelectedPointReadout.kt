@@ -31,6 +31,7 @@ import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.SettlementSnapshot
 import org.daemonlogic.scry.domain.alignment.AlignedPrediction
 import org.daemonlogic.scry.domain.chart.OverlayGeometry
+import org.daemonlogic.scry.domain.resolveObservedMarketOdds
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
@@ -61,6 +62,8 @@ fun SelectedPointReadout(
     isBasisStale: Boolean = false,
     isHistoricalLocked: Boolean = false,
     settlementSnapshot: SettlementSnapshot? = null,
+    marketStatus: String? = null,
+    marketConnected: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (prediction == null) return
@@ -79,6 +82,25 @@ fun SelectedPointReadout(
             marketImpliedUpProb = marketImpliedUpProb,
             marketImpliedDownProb = marketImpliedDownProb,
         )
+    val marketDegraded = !isHistoricalLocked && !marketConnected && !marketStatus.isNullOrBlank()
+    val marketHint =
+        when {
+            isHistoricalLocked ->
+                "Predict.fun market-implied odds frozen from the selected settled round. No live or synthetic fallback is used."
+            marketConnected -> "Predict.fun market-implied odds: live quote."
+            marketDegraded && effectiveMarketUpProb != null ->
+                "Predict.fun market-implied odds: last-known quote (Market: $marketStatus, not live)."
+            marketDegraded ->
+                "Predict.fun market-implied odds unavailable (Market: $marketStatus)."
+            effectiveMarketUpProb != null -> "Predict.fun market-implied odds: last recorded quote for this round."
+            else -> "No Predict.fun quote available for this round."
+        }
+    val marketValueColor =
+        when {
+            effectiveMarketUpProb == null -> TextTertiary
+            marketDegraded -> BrandAmber
+            else -> BrandAccent
+        }
     val basisValue = aligned?.oracleBasisOffsetUsd
     val staleness = if (effectiveStale) "stale" else "fresh"
     val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -131,8 +153,8 @@ fun SelectedPointReadout(
                                 String.format(Locale.US, "%.2f%% / --", upProb * 100.0)
                             }
                         } ?: "-- / --",
-                    color = if (effectiveMarketUpProb != null) BrandAccent else TextTertiary,
-                    hint = "Predict.fun market-implied odds: live quote, or frozen from the selected settled round in historical lock.",
+                    color = marketValueColor,
+                    hint = marketHint,
                 ),
             )
             add(
@@ -206,7 +228,9 @@ fun SelectedPointReadout(
  * Pure resolution of the Market Up / Down odds shown by [SelectedPointReadout].
  *
  * When [isHistoricalLocked] is true, only the frozen snapshot values are used.
- * Live market probabilities are ignored until the lock is released.
+ * Live market probabilities are ignored until the lock is released. Historical odds
+ * fall to `null / null` when the snapshot has no observed quote; no synthetic 0.52 / 0.48
+ * baseline is ever injected.
  */
 fun resolveMarketOdds(
     isHistoricalLocked: Boolean,
@@ -215,63 +239,19 @@ fun resolveMarketOdds(
     marketImpliedDownProb: Double?,
 ): Pair<Double?, Double?> =
     if (isHistoricalLocked) {
-        val up =
-            settlementSnapshot?.marketImpliedUpProb
-                ?: settlementSnapshot?.marketYesAskPrice
-                ?: settlementSnapshot?.marketUpOdds
-        val down =
-            settlementSnapshot?.marketImpliedDownProb
-                ?: settlementSnapshot?.marketYesAskPrice?.let { 1.0 - it }
-                ?: settlementSnapshot?.marketDownOdds
-        up to down
+        val snapshot = settlementSnapshot
+        val snapshotUp =
+            snapshot?.marketImpliedUpProb
+                ?: snapshot?.marketYesAskPrice
+                ?: snapshot?.marketUpOdds
+        val snapshotDown =
+            snapshot?.marketImpliedDownProb
+                ?: snapshot?.marketDownOdds
+                ?: snapshot?.marketYesAskPrice?.let { 1.0 - it }
+        resolveObservedMarketOdds(snapshotUp, snapshotDown)
     } else {
-        marketImpliedUpProb to marketImpliedDownProb
+        resolveObservedMarketOdds(marketImpliedUpProb, marketImpliedDownProb)
     }
-
-// Aliases kept for callers/tests that use alternate names.
-fun resolveMarketUpDownOdds(
-    isHistoricalLocked: Boolean,
-    settlementSnapshot: SettlementSnapshot?,
-    marketImpliedUpProb: Double?,
-    marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
-
-fun resolveMarketUpDown(
-    isHistoricalLocked: Boolean,
-    settlementSnapshot: SettlementSnapshot?,
-    marketImpliedUpProb: Double?,
-    marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
-
-fun resolveHistoricalMarketOdds(
-    isHistoricalLocked: Boolean,
-    settlementSnapshot: SettlementSnapshot?,
-    marketImpliedUpProb: Double?,
-    marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
-
-fun frozenMarketOdds(
-    isHistoricalLocked: Boolean,
-    settlementSnapshot: SettlementSnapshot?,
-    marketImpliedUpProb: Double?,
-    marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
-
-fun marketOddsForReadout(
-    isHistoricalLocked: Boolean,
-    settlementSnapshot: SettlementSnapshot?,
-    marketImpliedUpProb: Double?,
-    marketImpliedDownProb: Double?,
-): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
-
-object MarketOddsResolver {
-    fun resolve(
-        isHistoricalLocked: Boolean,
-        settlementSnapshot: SettlementSnapshot?,
-        marketImpliedUpProb: Double?,
-        marketImpliedDownProb: Double?,
-    ): Pair<Double?, Double?> = resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
-}
 
 private data class ReadoutCell(
     val label: String,
@@ -326,7 +306,7 @@ fun SelectedPointReadoutCard(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier = modifier)
 
 @Composable
 fun selectedPointReadout(
@@ -337,7 +317,7 @@ fun selectedPointReadout(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier = modifier)
 
 @Composable
 fun CrosshairReadout(
@@ -348,7 +328,7 @@ fun CrosshairReadout(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier = modifier)
 
 @Composable
 fun crosshairReadout(
@@ -359,7 +339,7 @@ fun crosshairReadout(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier = modifier)
 
 @Composable
 fun CrosshairReadoutCard(
@@ -370,4 +350,4 @@ fun CrosshairReadoutCard(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier = modifier)

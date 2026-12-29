@@ -12,6 +12,7 @@ import org.daemonlogic.scry.data.network.PredictFunClient
 import org.daemonlogic.scry.data.network.SeriesLookupResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,6 +110,32 @@ class PredictionViewModelBddSpec {
         val client = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
         assertTrue(client.contains("venueStartPrice"))
     }
+
+    @Test
+    fun `fetch error leaves market odds unbound and keeps fetch error status`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            Dispatchers.setMain(dispatcher)
+            val server = MockWebServer()
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"boom"}"""))
+            val client = PredictFunClient(apiKey = "test-key", restBase = base)
+            val vm = PredictionViewModel(client)
+            vm.bindPredictionRound("BNB", "5m", 1700000300000L, 0.5)
+            val deadline = System.currentTimeMillis() + 5000L
+            while (vm.uiState.value.predictionMarketStatus == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50L)
+                advanceUntilIdle()
+            }
+            val state = vm.uiState.value
+            assertEquals("FETCH_ERROR", state.predictionMarketStatus)
+            assertNull("FETCH_ERROR must not inject synthetic Up odds", state.marketImpliedUpProb)
+            assertNull("FETCH_ERROR must not inject synthetic Down odds", state.marketImpliedDownProb)
+            assertFalse(state.predictionMarketConnected)
+            server.shutdown()
+            Dispatchers.resetMain()
+        }
 
     @Test
     fun `failing round does not reuse stale series result`() =

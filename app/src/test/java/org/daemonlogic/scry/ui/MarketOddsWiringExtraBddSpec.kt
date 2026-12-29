@@ -1,5 +1,6 @@
 package org.daemonlogic.scry.ui
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -19,11 +20,22 @@ class MarketOddsWiringExtraBddSpec {
     }
 
     @Test
-    fun `decision strip falls back to yes ask and uses down ask`() {
+    fun `decision strip falls back to observed yes ask without synthetic default`() {
         val source = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/DecisionStrip.kt").readText()
+        assertTrue(source.contains("resolveDecisionStripMarketOdds"))
         assertTrue(source.contains("effectiveMarketUpProb"))
         assertTrue(source.contains("effectiveMarketDownProb"))
-        assertTrue(source.contains("marketImpliedUpProb ?: marketYesAskPrice"))
+        assertFalse(source.contains("0.52"))
+        assertFalse(source.contains("0.48"))
+    }
+
+    @Test
+    fun `prediction screen records observed live quote only for the bound round`() {
+        val screen = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt").readText()
+        val viewModel = repoFile("app/src/main/java/org/daemonlogic/scry/ui/viewmodel/AlphaPulseViewModel.kt").readText()
+        assertTrue(screen.contains("recordObservedMarketQuote"))
+        assertTrue(screen.contains("predictionMarketRoundEndMs == stripRow.targetTimestamp"))
+        assertTrue(viewModel.contains("fun recordObservedMarketQuote"))
     }
 
     @Test

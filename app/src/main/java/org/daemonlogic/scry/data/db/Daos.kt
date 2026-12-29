@@ -39,6 +39,17 @@ interface PredictionDao {
     @Update
     suspend fun update(prediction: PredictionEntity)
 
+    /** Records the first observed quote for a pending row; later quotes do not overwrite it. */
+    @Query(
+        "UPDATE predictions SET marketYesAskPrice = :up, marketDownAskPrice = :down " +
+            "WHERE id = :id AND settled = 0 AND marketYesAskPrice IS NULL AND marketDownAskPrice IS NULL",
+    )
+    suspend fun recordObservedMarketQuote(
+        id: String,
+        up: Double,
+        down: Double?,
+    ): Int
+
     @Query("DELETE FROM predictions WHERE symbol = :symbol")
     suspend fun clearBySymbol(symbol: String)
 

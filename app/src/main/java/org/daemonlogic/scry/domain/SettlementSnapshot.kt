@@ -30,9 +30,16 @@ data class SettlementSnapshot(
     val settledAt: Long = 0L,
 )
 
-/** Build a snapshot from a settled prediction row. */
-fun PredictionEntity.toSettlementSnapshot(): SettlementSnapshot =
-    SettlementSnapshot(
+/**
+ * Build a snapshot from a settled prediction row.
+ *
+ * Market odds come only from an actual observed quote stored on the row. If the round
+ * has no observed quote, every market odds field stays null; a synthetic baseline is
+ * never substituted.
+ */
+fun PredictionEntity.toSettlementSnapshot(): SettlementSnapshot {
+    val (observedUp, observedDown) = resolveObservedMarketOdds(marketYesAskPrice, marketDownAskPrice)
+    return SettlementSnapshot(
         openPrice = basePrice,
         oraclePrice = basePrice,
         openOraclePrice = basePrice,
@@ -42,11 +49,11 @@ fun PredictionEntity.toSettlementSnapshot(): SettlementSnapshot =
         predictedPrice = predictedPrice,
         pUp = pUp,
         pDown = pDown,
-        marketUpOdds = marketYesAskPrice,
-        marketDownOdds = marketYesAskPrice?.let { 1.0 - it },
-        marketImpliedUpProb = marketYesAskPrice,
-        marketImpliedDownProb = marketYesAskPrice?.let { 1.0 - it },
-        marketYesAskPrice = marketYesAskPrice,
+        marketUpOdds = observedUp,
+        marketDownOdds = observedDown,
+        marketImpliedUpProb = observedUp,
+        marketImpliedDownProb = observedDown,
+        marketYesAskPrice = observedUp,
         basisOffset = oracleBasisOffsetUsd,
         oracleBasisOffsetUsd = oracleBasisOffsetUsd,
         venuePriceToBeat = venuePriceToBeat,
@@ -58,3 +65,4 @@ fun PredictionEntity.toSettlementSnapshot(): SettlementSnapshot =
         settlementTimestamp = targetTimestamp,
         settledAt = targetTimestamp,
     )
+}

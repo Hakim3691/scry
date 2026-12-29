@@ -257,7 +257,10 @@ fun PredictionScreen(
     val alignedSpot = alignedSpotState.spotPrice
 
     LaunchedEffect(uiState?.selectedSymbol, uiState?.predictions, uiState?.horizonFilter) {
-        predictionViewModel?.selectCoin(uiState?.selectedSymbol.orEmpty())
+        val symbol = uiState?.selectedSymbol.orEmpty()
+        if (predictionViewModel?.uiState?.value?.selectedSymbol != symbol) {
+            predictionViewModel?.selectCoin(symbol)
+        }
         predictionViewModel?.setPredictions(uiState?.predictions.orEmpty())
         predictionViewModel?.setHorizonFilter(uiState?.horizonFilter ?: "ALL")
     }
@@ -386,6 +389,27 @@ fun PredictionScreen(
         DisposableEffect(predictionViewModel) {
             onDispose { predictionViewModel?.clearPredictionMarket() }
         }
+        val observedLiveRoundMatches =
+            stripRow != null &&
+                predictionUiState.predictionMarketConnected &&
+                predictionUiState.predictionMarketSymbol?.equals(stripRow.symbol, ignoreCase = true) == true &&
+                predictionUiState.predictionMarketRoundEndMs == stripRow.targetTimestamp
+        LaunchedEffect(
+            vm,
+            stripRow?.id,
+            observedLiveRoundMatches,
+            predictionUiState.marketImpliedUpProb,
+            predictionUiState.marketImpliedDownProb,
+        ) {
+            val row = stripRow ?: return@LaunchedEffect
+            if (observedLiveRoundMatches) {
+                vm?.recordObservedMarketQuote(
+                    predictionId = row.id,
+                    marketUpOdds = predictionUiState.marketImpliedUpProb,
+                    marketDownOdds = predictionUiState.marketImpliedDownProb,
+                )
+            }
+        }
 
         val glanceHorizon =
             stripRow?.horizonId ?: horizonFilter.takeIf { it != "ALL" } ?: "--"
@@ -509,6 +533,11 @@ fun PredictionScreen(
 
         if (stripRow != null) {
             val stripAligned = alignedFor(stripRow)
+            val stripLiveRoundMatches =
+                predictionUiState.predictionMarketSymbol?.equals(stripRow.symbol, ignoreCase = true) == true &&
+                    predictionUiState.predictionMarketRoundEndMs == stripRow.targetTimestamp
+            val stripLiveUp = if (stripLiveRoundMatches) predictionUiState.marketImpliedUpProb else null
+            val stripLiveDown = if (stripLiveRoundMatches) predictionUiState.marketImpliedDownProb else null
             DecisionStrip(
                 symbol = selectedSymbol,
                 horizon = stripRow.horizonId,
@@ -518,11 +547,8 @@ fun PredictionScreen(
                 oracleBasisOffsetUsd = alignedSpotState.oracleBasisOffsetUsd,
                 isBasisStale = alignedSpotState.isBasisStale,
                 oracleSourceLabel = stripAligned?.oracleSource?.name ?: "NONE",
-                marketImpliedUpProb =
-                    predictionUiState.marketImpliedUpProb ?: stripRow.marketYesAskPrice,
-                marketImpliedDownProb =
-                    predictionUiState.marketImpliedDownProb
-                        ?: stripRow.marketYesAskPrice?.let { 1.0 - it },
+                marketImpliedUpProb = stripLiveUp,
+                marketImpliedDownProb = stripLiveDown,
                 pUp = stripRow.pUp,
                 pDown = stripRow.pDown,
                 gateReason = stripRow.gateReason,
@@ -532,8 +558,8 @@ fun PredictionScreen(
                 clockOffsetMs = clockOffsetMs,
                 hasNextRound = nextStripRow != null,
                 onSwitchToNextRound = if (nextStripRow != null) ({ stripIndex++ }) else null,
-                marketStatus = predictionUiState.predictionMarketStatus,
-                marketConnected = predictionUiState.predictionMarketConnected,
+                marketStatus = if (stripLiveRoundMatches) predictionUiState.predictionMarketStatus else null,
+                marketConnected = stripLiveRoundMatches && predictionUiState.predictionMarketConnected,
                 upDownHitCount = upDownHit.hits,
                 upDownTotal = upDownHit.total,
                 upDownHitRate = upDownHit.rate,
@@ -549,22 +575,31 @@ fun PredictionScreen(
         val selectedAligned = selectedRow?.let { alignedFor(it) }
 
         if (scryUiState.crosshairCardCount == 1) {
+            val selectedLiveRoundMatches =
+                selectedRow != null &&
+                    predictionUiState.predictionMarketSymbol?.equals(selectedRow.symbol, ignoreCase = true) == true &&
+                    predictionUiState.predictionMarketRoundEndMs == selectedRow.targetTimestamp
+            val selectedLiveUp = if (selectedLiveRoundMatches) predictionUiState.marketImpliedUpProb else null
+            val selectedLiveDown = if (selectedLiveRoundMatches) predictionUiState.marketImpliedDownProb else null
             SelectedPointReadout(
                 prediction = selectedRow,
                 aligned = selectedAligned,
                 spotPrice = alignedSpot,
                 marketImpliedUpProb =
-                    if (isHistoricalLocked) null else predictionUiState.marketImpliedUpProb ?: selectedRow?.marketYesAskPrice,
+                    if (isHistoricalLocked) null else selectedLiveUp ?: selectedRow?.marketYesAskPrice,
                 marketImpliedDownProb =
                     if (isHistoricalLocked) {
                         null
                     } else {
-                        predictionUiState.marketImpliedDownProb
+                        selectedLiveDown
+                            ?: selectedRow?.marketDownAskPrice
                             ?: selectedRow?.marketYesAskPrice?.let { 1.0 - it }
                     },
                 isBasisStale = selectedAligned?.isBasisStale == true,
                 isHistoricalLocked = isHistoricalLocked,
                 settlementSnapshot = settlementSnapshot,
+                marketStatus = if (selectedLiveRoundMatches) predictionUiState.predictionMarketStatus else null,
+                marketConnected = selectedLiveRoundMatches && predictionUiState.predictionMarketConnected,
                 oracleSourceLabel = selectedAligned?.oracleSource?.name ?: "NONE",
             )
         }

@@ -93,6 +93,7 @@ import org.daemonlogic.scry.domain.quant.QuantNarrativeAgent
 import org.daemonlogic.scry.domain.quant.TapeMetrics
 import org.daemonlogic.scry.domain.quant.TapePrint
 import org.daemonlogic.scry.domain.quant.TradeTapeAnalyzer
+import org.daemonlogic.scry.domain.resolveObservedMarketOdds
 import org.daemonlogic.scry.domain.screener.ActiveUniverse
 import org.daemonlogic.scry.domain.screener.DailyFilterSnapshot
 import org.daemonlogic.scry.domain.screener.ScreenedUniverseFilter
@@ -1745,7 +1746,7 @@ class AlphaPulseRepository(
                             settled = false,
                             pUp = telemetry.pUp,
                             pDown = telemetry.pDown,
-                            marketYesAskPrice = telemetry.marketYesAskPrice,
+                            // Market odds stay null until a real Predict.fun quote is observed.
                             netEdge = telemetry.netEdge,
                             oracleBasisOffsetUsd = telemetry.oracleBasisOffsetUsd,
                             venuePriceToBeat = venuePriceToBeat,
@@ -2251,7 +2252,9 @@ class AlphaPulseRepository(
                     lowerBound = item.lowerBound,
                     storedPUp = item.pUp,
                     realizedPrice = currentSpot,
-                    storedMarketAsk = item.marketYesAskPrice,
+                    // Telemetry netEdge keeps its modelled baseline; observed market odds
+                    // live in marketYesAskPrice/marketDownAskPrice and are not overwritten.
+                    storedMarketAsk = null,
                     storedGateReason = item.gateReason,
                     oracleBasisOffsetUsd = item.oracleBasisOffsetUsd,
                 )
@@ -2270,7 +2273,6 @@ class AlphaPulseRepository(
                     learningAction = learningAction,
                     pUp = settledTelemetry?.pUp ?: item.pUp,
                     pDown = settledTelemetry?.pDown ?: item.pDown,
-                    marketYesAskPrice = settledTelemetry?.marketYesAskPrice ?: item.marketYesAskPrice,
                     netEdge = settledTelemetry?.netEdge ?: item.netEdge,
                     brierContribution = settledTelemetry?.brierContribution ?: item.brierContribution,
                     logLossContribution = settledTelemetry?.logLossContribution ?: item.logLossContribution,
@@ -2398,7 +2400,7 @@ class AlphaPulseRepository(
                     upperBound = row.upperBound,
                     lowerBound = row.lowerBound,
                     storedPUp = row.pUp,
-                    storedMarketAsk = row.marketYesAskPrice,
+                    storedMarketAsk = null,
                     storedGateReason = row.gateReason,
                     oracleBasisOffsetUsd = row.oracleBasisOffsetUsd,
                 )
@@ -2410,7 +2412,6 @@ class AlphaPulseRepository(
                 row.copy(
                     pUp = restored.pUp,
                     pDown = restored.pDown,
-                    marketYesAskPrice = restored.marketYesAskPrice,
                     netEdge = restored.netEdge,
                     brierContribution =
                         row.brierContribution
@@ -2591,6 +2592,23 @@ class AlphaPulseRepository(
     suspend fun clearLedger() {
         database.predictionDao().clearAll()
     }
+
+    /**
+     * Records the first genuine Predict.fun quote observed for a pending row.
+     *
+     * Only finite values inside (0, 1) are accepted. Missing sides are derived from the
+     * other side. Existing recorded quotes and settled rows are never changed.
+     */
+    suspend fun recordObservedMarketQuote(
+        predictionId: String,
+        marketUpOdds: Double?,
+        marketDownOdds: Double?,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            val (up, down) = resolveObservedMarketOdds(marketUpOdds, marketDownOdds)
+            if (predictionId.isBlank() || up == null) return@withContext false
+            database.predictionDao().recordObservedMarketQuote(predictionId, up, down) > 0
+        }
 
     // ------------------------------------------------------- §73 pattern ledger
 

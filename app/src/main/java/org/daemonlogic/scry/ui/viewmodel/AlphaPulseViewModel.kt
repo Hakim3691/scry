@@ -264,6 +264,24 @@ internal fun AlphaPulseUiState.withSelection(
 internal fun AlphaPulseUiState.acceptsEvaluation(evaluatedSymbol: String): Boolean = evaluatedSymbol.isNotBlank() && selectedSymbol == evaluatedSymbol
 
 /**
+ * Restarts the live evaluation work after Reset clears the price prediction ledger.
+ *
+ * A selected coin gets a fresh evaluation, which also starts the cycle loop. A blank
+ * selection still restarts the cycle loop so later selections keep ticking.
+ */
+internal fun restartLiveCycleAfterLedgerReset(
+    selectedSymbol: String,
+    startSelectedEvaluation: (String) -> Unit,
+    startCycle: () -> Unit,
+) {
+    if (selectedSymbol.isNotBlank()) {
+        startSelectedEvaluation(selectedSymbol)
+    } else {
+        startCycle()
+    }
+}
+
+/**
  * Applies the two universe switches without touching either source list.
  *
  * `ALL ACTIVE` and `<= $10 Only` are independent: the full active list is the base for the
@@ -1291,11 +1309,33 @@ class AlphaPulseViewModel(
             }
             // Restore the live loop cancelled before the delete. A blank selection only
             // needs the background cycle; a selected coin also gets a fresh evaluation.
-            val symbol = _uiState.value.selectedSymbol
-            if (symbol.isNotBlank()) {
-                startSelectedCoinEvaluation(symbol)
-            } else {
-                startAssetCycle(immediate = false)
+            restartLiveCycleAfterLedgerReset(
+                selectedSymbol = _uiState.value.selectedSymbol,
+                startSelectedEvaluation = ::startSelectedCoinEvaluation,
+                startCycle = { startAssetCycle(immediate = false) },
+            )
+        }
+    }
+
+    /**
+     * Records the first genuine Predict.fun quote observed for the bound pending row.
+     *
+     * The repository write is one-shot and ignores rows that already have an observed
+     * quote, so live ticks cannot trigger repeated database writes.
+     */
+    fun recordObservedMarketQuote(
+        predictionId: String,
+        marketUpOdds: Double?,
+        marketDownOdds: Double?,
+    ) {
+        if (predictionId.isBlank() || (marketUpOdds == null && marketDownOdds == null)) return
+        viewModelScope.launch {
+            try {
+                repository.recordObservedMarketQuote(predictionId, marketUpOdds, marketDownOdds)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not record observed market quote: ${e.message}")
             }
         }
     }

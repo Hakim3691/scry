@@ -54,6 +54,8 @@ data class PredictionUiState(
     val marketImpliedUpProb: Double? = null,
     val marketImpliedDownProb: Double? = null,
     val predictionMarketId: String = "",
+    val predictionMarketSymbol: String? = null,
+    val predictionMarketRoundEndMs: Long? = null,
     val predictionMarketConnected: Boolean = false,
     val predictionMarketStatus: String? = null,
     /** True when the last Predict.fun quote is stale (no fresh snapshot). */
@@ -100,9 +102,27 @@ class PredictionViewModel(
     ) {
         val client = predictFunClient
         resolveMarketJob?.cancel()
+        val boundState = _uiState.value
+        val sameBoundRound =
+            boundState.predictionMarketSymbol?.equals(symbol, ignoreCase = true) == true &&
+                boundState.predictionMarketRoundEndMs == roundEndMs
+        if (!sameBoundRound) {
+            // A quote from another round or coin is not a valid last-known-good quote.
+            clearPredictionMarket()
+            _uiState.value =
+                _uiState.value.copy(
+                    predictionMarketSymbol = symbol,
+                    predictionMarketRoundEndMs = roundEndMs,
+                )
+        }
         if (!client.isConfigured) {
-            bindPredictionMarket(marketId = "", chronosSpotUpProb = chronosSpotUpProb)
-            _uiState.value = _uiState.value.copy(predictionMarketStatus = "MISSING_API_KEY")
+            clearPredictionMarket()
+            _uiState.value =
+                _uiState.value.copy(
+                    predictionMarketSymbol = symbol,
+                    predictionMarketRoundEndMs = roundEndMs,
+                    predictionMarketStatus = "MISSING_API_KEY",
+                )
             Log.w(TAG, "MISSING_API_KEY")
             return
         }
@@ -143,9 +163,12 @@ class PredictionViewModel(
                             else ->
                                 if (client.isConfigured) "Predict.fun round not found" else null
                         }
-                    if (status != null) {
-                        _uiState.value = _uiState.value.copy(predictionMarketStatus = status)
-                    }
+                    _uiState.value =
+                        _uiState.value.copy(
+                            predictionMarketSymbol = symbol,
+                            predictionMarketRoundEndMs = roundEndMs,
+                            predictionMarketStatus = status,
+                        )
                 } else {
                     bindPredictionMarket(round.marketId, chronosSpotUpProb)
                 }
@@ -170,11 +193,19 @@ class PredictionViewModel(
         val client = predictFunClient
         predictionMarketJob?.cancel()
         predictionMarketJob = null
+        val switchingMarket =
+            _uiState.value.predictionMarketId.isNotBlank() &&
+                _uiState.value.predictionMarketId != marketId
         _uiState.value =
             _uiState.value.copy(
                 predictionMarketId = marketId,
-                // Retain the last good quote across reconnects/rollovers to avoid flicker.
+                // Retain the last good quote across reconnects of the same market to avoid flicker.
+                marketImpliedUpProb = if (switchingMarket) null else _uiState.value.marketImpliedUpProb,
+                marketImpliedDownProb = if (switchingMarket) null else _uiState.value.marketImpliedDownProb,
                 predictionMarketConnected = false,
+                predictionMarketStatus = if (switchingMarket) null else _uiState.value.predictionMarketStatus,
+                marketStale = if (switchingMarket) false else _uiState.value.marketStale,
+                isMarketStale = if (switchingMarket) false else _uiState.value.isMarketStale,
             )
 
         if (!client.isConfigured) {
@@ -187,6 +218,7 @@ class PredictionViewModel(
             viewModelScope.launch {
                 _uiState.value = _uiState.value.copy(predictionMarketStatus = "Connecting to Predict.fun")
                 client.snapshot.collect { snapshot ->
+                    val snapshotForMarket = snapshot?.takeIf { it.marketId == marketId }
                     if (snapshot == null) {
                         // Retain the last good quote; do not blank the Market strip.
                         _uiState.value =
@@ -198,20 +230,28 @@ class PredictionViewModel(
                                 isMarketStale = true,
                             )
                         Log.d(TAG, "Predict.fun market quote stale")
+                    } else if (snapshotForMarket == null) {
+                        // A snapshot retained from another market is not a quote for this round.
+                        Log.d(TAG, "Ignoring retained quote for market ${snapshot.marketId} while bound to $marketId")
                     } else {
                         _uiState.value =
                             _uiState.value.copy(
                                 marketImpliedUpProb =
-                                    snapshot.upBestAsk ?: snapshot.marketImpliedUpProb,
+                                    snapshotForMarket.upBestAsk ?: snapshotForMarket.marketImpliedUpProb,
                                 marketImpliedDownProb =
-                                    snapshot.downBestAsk
-                                        ?: snapshot.marketImpliedDownProb
+                                    snapshotForMarket.downBestAsk
+                                        ?: snapshotForMarket.marketImpliedDownProb
                                         ?: (
-                                            snapshot.upBestAsk?.let { complementProbability(it, snapshot.decimalPrecision) }
-                                                ?: complementProbability(snapshot.marketImpliedUpProb, snapshot.decimalPrecision)
+                                            snapshotForMarket.upBestAsk?.let {
+                                                complementProbability(it, snapshotForMarket.decimalPrecision)
+                                            }
+                                                ?: complementProbability(
+                                                    snapshotForMarket.marketImpliedUpProb,
+                                                    snapshotForMarket.decimalPrecision,
+                                                )
                                         ),
                                 predictionMarketConnected = true,
-                                predictionMarketStatus = snapshot.status ?: "Live",
+                                predictionMarketStatus = snapshotForMarket.status ?: "Live",
                                 marketStale = false,
                                 isMarketStale = false,
                             )
@@ -230,6 +270,8 @@ class PredictionViewModel(
         _uiState.value =
             _uiState.value.copy(
                 predictionMarketId = "",
+                predictionMarketSymbol = null,
+                predictionMarketRoundEndMs = null,
                 marketImpliedUpProb = null,
                 marketImpliedDownProb = null,
                 predictionMarketConnected = false,
@@ -254,9 +296,12 @@ class PredictionViewModel(
                 decisionStripStates = emptyMap(),
                 // The market quote belongs to the old coin's round.
                 predictionMarketId = "",
+                predictionMarketSymbol = null,
+                predictionMarketRoundEndMs = null,
                 marketImpliedUpProb = null,
                 marketImpliedDownProb = null,
                 predictionMarketConnected = false,
+                predictionMarketStatus = null,
                 marketStale = false,
                 isMarketStale = false,
             )

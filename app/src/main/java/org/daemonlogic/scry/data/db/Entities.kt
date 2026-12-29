@@ -42,11 +42,12 @@ data class PredictionEntity(
     /** Prediction-market telemetry: probability the price finishes below the strike. */
     @ColumnInfo(defaultValue = "0.0") val pDown: Double = 0.0,
     /**
-     * Prediction-market telemetry: modelled YES ask baseline (risk-neutral 0.50 plus
-     * the modelled half-spread). No venue order book is wired, so this is a model
-     * value, not an observed venue quote.
+     * Observed Predict.fun YES ask for this round, or null when no live quote was
+     * recorded. This is never filled with the modelled 0.52 telemetry baseline.
      */
     val marketYesAskPrice: Double? = null,
+    /** Observed Predict.fun Down (NO) ask for this round, or null when not recorded. */
+    val marketDownAskPrice: Double? = null,
     /** Prediction-market telemetry: net edge after fees. */
     @ColumnInfo(defaultValue = "0.0") val netEdge: Double = 0.0,
     /** Prediction-market telemetry: oracle basis offset in USD. */

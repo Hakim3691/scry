@@ -40,7 +40,7 @@ import org.daemonlogic.scry.data.local.CandleEntity
         // C-101: the workspace tables the retired `proactive_ms_db` used to own.
         AssetEntity::class, CampaignEntity::class, AuditTrailEntity::class, CandleEntity::class,
     ],
-    version = 23,
+    version = 24,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -382,6 +382,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
         /**
+         * v1.1.17: prediction rows keep only observed Predict.fun quotes.
+         *
+         * v23 wrote the modelled 0.52 YES ask baseline into marketYesAskPrice, so those
+         * values are not real market observations. Clear them on upgrade and add a
+         * separate column for the observed Down ask.
+         */
+        internal val MIGRATION_23_24 =
+            object : Migration(23, 24) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    val hadObservedQuoteColumn = hasColumn(db, "predictions", "marketDownAskPrice")
+                    addColumnIfMissing(db, "predictions", "marketDownAskPrice", "REAL")
+                    if (!hadObservedQuoteColumn) {
+                        db.execSQL(
+                            "UPDATE `predictions` SET `marketYesAskPrice` = NULL " +
+                                "WHERE `marketYesAskPrice` IS NOT NULL",
+                        )
+                    }
+                }
+            }
+
+        /**
          * Adds a column only when it is missing, so a migration can be re-run safely.
          */
         private fun addColumnIfMissing(
@@ -457,6 +478,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_20_21,
                     MIGRATION_21_22,
                     MIGRATION_22_23,
+                    MIGRATION_23_24,
                 ).addCallback(CATALOGUE_SEED)
                 .build()
     }

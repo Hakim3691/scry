@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,10 +15,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Room migration coverage for every version step from 3 to 22.
+ * Room migration coverage for every version step from 3 to 24.
  *
  * Each migration object is checked for its declared version range, and one
- * end-to-end upgrade runs the whole chain (3 -> 21) so a broken step in the
+ * end-to-end upgrade runs the whole chain (3 -> 24) so a broken step in the
  * middle fails the build instead of a device.
  *
  * Spec Ref: §37 Room Database
@@ -161,7 +163,44 @@ class AppDatabaseMigrationBddSpec {
     }
 
     @Test
-    fun `migration chain is contiguous from 3 to 21`() {
+    fun `migration 23 to 24 maps versions`() {
+        assertEquals(23, AppDatabase.MIGRATION_23_24.startVersion)
+        assertEquals(24, AppDatabase.MIGRATION_23_24.endVersion)
+    }
+
+    @Test
+    fun `migration 23 to 24 clears legacy synthetic market ask and adds observed down ask`() {
+        val database =
+            Room
+                .inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+        val raw = database.openHelper.writableDatabase
+        raw.execSQL("DROP TABLE `predictions`")
+        raw.execSQL(
+            "CREATE TABLE `predictions` (`id` TEXT NOT NULL, `marketYesAskPrice` REAL, PRIMARY KEY(`id`))",
+        )
+        raw.execSQL("INSERT INTO `predictions` (`id`, `marketYesAskPrice`) VALUES ('legacy', 0.52)")
+
+        AppDatabase.MIGRATION_23_24.migrate(raw)
+
+        val legacyAsk =
+            raw.query("SELECT `marketYesAskPrice` FROM `predictions` WHERE `id` = 'legacy'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                if (cursor.isNull(0)) null else cursor.getDouble(0)
+            }
+        assertNull("Legacy synthetic 0.52 must not survive as an observed quote", legacyAsk)
+        val columns = mutableSetOf<String>()
+        raw.query("PRAGMA table_info(`predictions`)").use { cursor ->
+            val nameIndex = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) columns += cursor.getString(nameIndex)
+        }
+        assertTrue(columns.contains("marketDownAskPrice"))
+        database.close()
+    }
+
+    @Test
+    fun `migration chain is contiguous from 3 to 24`() {
         val migrations =
             listOf(
                 AppDatabase.MIGRATION_3_4,
@@ -184,9 +223,10 @@ class AppDatabaseMigrationBddSpec {
                 AppDatabase.MIGRATION_20_21,
                 AppDatabase.MIGRATION_21_22,
                 AppDatabase.MIGRATION_22_23,
+                AppDatabase.MIGRATION_23_24,
             )
         assertEquals(3, migrations.first().startVersion)
-        assertEquals(23, migrations.last().endVersion)
+        assertEquals(24, migrations.last().endVersion)
         for (i in 1 until migrations.size) {
             assertEquals(
                 "Migration chain must be contiguous",
@@ -206,7 +246,7 @@ class AppDatabaseMigrationBddSpec {
             val upgraded = openAtCurrentVersion()
             val raw = upgraded.openHelper.writableDatabase
 
-            assertEquals("Room must record the upgraded version", 23, queryInt(raw, "PRAGMA user_version"))
+            assertEquals("Room must record the upgraded version", 24, queryInt(raw, "PRAGMA user_version"))
             upgraded.close()
         }
 
@@ -338,6 +378,7 @@ class AppDatabaseMigrationBddSpec {
                 AppDatabase.MIGRATION_20_21,
                 AppDatabase.MIGRATION_21_22,
                 AppDatabase.MIGRATION_22_23,
+                AppDatabase.MIGRATION_23_24,
             ).build()
 
     private fun queryInt(
