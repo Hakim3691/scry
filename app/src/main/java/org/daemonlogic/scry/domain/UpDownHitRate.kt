@@ -55,22 +55,29 @@ object UpDownHitRate {
         return Result(directionalHits, totalSettledDirectionalRounds, rate)
     }
 
-    fun format(result: Result): String =
-        if (result.total <= 0) "Hit: -- (0/0)" else "Hit: ${String.format(java.util.Locale.US, "%.1f", result.rate)}% (${result.hits}/${result.total})"
+    fun format(result: Result): String = if (result.total <= 0) "Hit: -- (0/0)" else "Hit: ${String.format(java.util.Locale.US, "%.1f", result.rate)}% (${result.hits}/${result.total})"
 }
 
 /** Alias kept for callers that name the metric directionally. */
 object DirectionalHitRate {
     fun calculate(predictions: List<PredictionEntity>) = UpDownHitRate.calculate(predictions)
-    fun calculate(directionalHits: Int, totalSettledDirectionalRounds: Int) =
-        UpDownHitRate.calculate(directionalHits, totalSettledDirectionalRounds)
+
+    fun calculate(
+        directionalHits: Int,
+        totalSettledDirectionalRounds: Int,
+    ) = UpDownHitRate.calculate(directionalHits, totalSettledDirectionalRounds)
+
     fun format(result: UpDownHitRate.Result) = UpDownHitRate.format(result)
 }
 
 /** Alias kept for callers that name the calculator explicitly. */
 object UpDownHitRateCalculator {
     fun calculate(predictions: List<PredictionEntity>) = UpDownHitRate.calculate(predictions)
-    fun calculate(directionalHits: Int, totalSettledDirectionalRounds: Int) =
-        UpDownHitRate.calculate(directionalHits, totalSettledDirectionalRounds)
+
+    fun calculate(
+        directionalHits: Int,
+        totalSettledDirectionalRounds: Int,
+    ) = UpDownHitRate.calculate(directionalHits, totalSettledDirectionalRounds)
+
     fun format(result: UpDownHitRate.Result) = UpDownHitRate.format(result)
 }

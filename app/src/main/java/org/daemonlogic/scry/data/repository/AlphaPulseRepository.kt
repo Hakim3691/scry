@@ -22,12 +22,12 @@ import org.daemonlogic.scry.data.db.ScreenedCoinEntity
 import org.daemonlogic.scry.data.db.ScreenedUniverseStateEntity
 import org.daemonlogic.scry.data.db.toLedgerRow
 import org.daemonlogic.scry.data.db.toSignal
-import org.daemonlogic.scry.di.ServiceLocator
 import org.daemonlogic.scry.data.local.CandleEntity
 import org.daemonlogic.scry.data.model.*
 import org.daemonlogic.scry.data.network.BinanceWebSocketManager
 import org.daemonlogic.scry.data.network.CycleNetworkBudget
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
+import org.daemonlogic.scry.di.ServiceLocator
 import org.daemonlogic.scry.domain.BucketClockScheduler
 import org.daemonlogic.scry.domain.HorizonFeedRouter
 import org.daemonlogic.scry.domain.PredictionTelemetryCalculator
@@ -1717,8 +1717,7 @@ class AlphaPulseRepository(
                                     ?.mapNotNull { band ->
                                         val index = (h.minutes - 1).coerceIn(0, band.lastIndex)
                                         band.getOrNull(index)?.takeIf { it.isFinite() }
-                                    }
-                                    ?.toDoubleArray()
+                                    }?.toDoubleArray()
                                     ?.takeIf { it.size == 9 },
                             venuePriceToBeat = venuePriceToBeat,
                             venuePriceAtT = venuePriceToBeat,

@@ -41,8 +41,8 @@ import org.daemonlogic.scry.data.network.BinanceSpotWebSocketClient
 import org.daemonlogic.scry.data.network.BscChainlinkClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
 import org.daemonlogic.scry.domain.AlignedPrediction
-import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.domain.AlignedSpotState
+import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.domain.alignPredictionToSpot
 import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
 import org.daemonlogic.scry.domain.screener.ReferenceCoins

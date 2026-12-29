@@ -47,31 +47,37 @@ class RoundOpenBinanceAnchorBddSpec {
 
     @Test
     fun `mid round one minute closes do not change round open anchoring`() {
-        val first = PredictionTelemetryCalculator.telemetry(
-            spot = 100.0,
-            predictedPrice = 100.0,
-            expectedReturn = 0.0,
-            sigma = 0.01,
-            oracleReference = 99.0,
-            chronosQuantiles = DoubleArray(9) { 95.0 + it },
-            venuePriceToBeat = 105.0,
-            venuePriceAtT = 103.0,
-        )
+        val first =
+            PredictionTelemetryCalculator.telemetry(
+                spot = 100.0,
+                predictedPrice = 100.0,
+                expectedReturn = 0.0,
+                sigma = 0.01,
+                oracleReference = 99.0,
+                chronosQuantiles = DoubleArray(9) { 95.0 + it },
+                venuePriceToBeat = 105.0,
+                venuePriceAtT = 103.0,
+            )
         // Drift the live spot (mid-round 1m close) without changing the round-open anchor.
-        val second = PredictionTelemetryCalculator.telemetry(
-            spot = 101.5,
-            predictedPrice = 100.0,
-            expectedReturn = 0.0,
-            sigma = 0.01,
-            oracleReference = 99.0,
-            chronosQuantiles = DoubleArray(9) { 95.0 + it },
-            venuePriceToBeat = 105.0,
-            venuePriceAtT = 103.0,
-        )
+        val second =
+            PredictionTelemetryCalculator.telemetry(
+                spot = 101.5,
+                predictedPrice = 100.0,
+                expectedReturn = 0.0,
+                sigma = 0.01,
+                oracleReference = 99.0,
+                chronosQuantiles = DoubleArray(9) { 95.0 + it },
+                venuePriceToBeat = 105.0,
+                venuePriceAtT = 103.0,
+            )
         assertTrue("round-open anchor keeps pUp stable across mid-round spot drift", first.pUp == second.pUp)
     }
 
-    private fun assertEqualsDelta(expected: Double, actual: Double, delta: Double) {
+    private fun assertEqualsDelta(
+        expected: Double,
+        actual: Double,
+        delta: Double,
+    ) {
         org.junit.Assert.assertEquals(expected, actual, delta)
     }
 }

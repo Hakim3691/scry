@@ -262,50 +262,53 @@ class PredictionTelemetryBddSpec {
     @Test
     fun `given a venue price differing from binance spot when telemetry is built then basis is non-zero and pUp shifts`() {
         val q = DoubleArray(9) { i -> 95.0 + i * 1.0 }
-        val withBasis = PredictionTelemetryCalculator.telemetry(
-            spot = 100.0,
-            predictedPrice = 100.0,
-            expectedReturn = 0.0,
-            sigma = 0.01,
-            oracleReference = 99.0,
-            chronosQuantiles = q,
-            venuePriceToBeat = 105.0,
-            venuePriceAtT = 103.0,
-        )
-        val noBasis = PredictionTelemetryCalculator.telemetry(
-            spot = 100.0,
-            predictedPrice = 100.0,
-            expectedReturn = 0.0,
-            sigma = 0.01,
-            oracleReference = 99.0,
-            chronosQuantiles = q,
-            venuePriceToBeat = 105.0,
-        )
+        val withBasis =
+            PredictionTelemetryCalculator.telemetry(
+                spot = 100.0,
+                predictedPrice = 100.0,
+                expectedReturn = 0.0,
+                sigma = 0.01,
+                oracleReference = 99.0,
+                chronosQuantiles = q,
+                venuePriceToBeat = 105.0,
+                venuePriceAtT = 103.0,
+            )
+        val noBasis =
+            PredictionTelemetryCalculator.telemetry(
+                spot = 100.0,
+                predictedPrice = 100.0,
+                expectedReturn = 0.0,
+                sigma = 0.01,
+                oracleReference = 99.0,
+                chronosQuantiles = q,
+                venuePriceToBeat = 105.0,
+            )
         // basis = 103 - 99 = 4, adjusted target = 105 - 4 = 101 vs 105
         assertTrue("basis bridge must change pUp", withBasis.pUp != noBasis.pUp)
     }
 
     @Test
     fun `given missing chronos quantiles when telemetry is built then lognormal fallback is flagged`() {
-        val result = PredictionTelemetryCalculator.telemetry(
-            spot = 100.0,
-            predictedPrice = 100.0,
-            expectedReturn = 0.0,
-            sigma = 0.01,
-            oracleReference = 100.0,
-            chronosQuantiles = null,
-        )
+        val result =
+            PredictionTelemetryCalculator.telemetry(
+                spot = 100.0,
+                predictedPrice = 100.0,
+                expectedReturn = 0.0,
+                sigma = 0.01,
+                oracleReference = 100.0,
+                chronosQuantiles = null,
+            )
         assertTrue("fallback must be flagged", result.usedLognormalFallback)
 
-        val withQ = PredictionTelemetryCalculator.telemetry(
-            spot = 100.0,
-            predictedPrice = 100.0,
-            expectedReturn = 0.0,
-            sigma = 0.01,
-            oracleReference = 100.0,
-            chronosQuantiles = DoubleArray(9) { 99.0 + it },
-        )
+        val withQ =
+            PredictionTelemetryCalculator.telemetry(
+                spot = 100.0,
+                predictedPrice = 100.0,
+                expectedReturn = 0.0,
+                sigma = 0.01,
+                oracleReference = 100.0,
+                chronosQuantiles = DoubleArray(9) { 99.0 + it },
+            )
         assertTrue("no fallback when quantiles present", !withQ.usedLognormalFallback)
     }
 }
-

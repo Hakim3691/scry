@@ -302,8 +302,7 @@ object PredictionTelemetryCalculator {
     fun upDownHitRate(
         directionalHits: Int,
         totalSettledDirectionalRounds: Int,
-    ): Double =
-        if (totalSettledDirectionalRounds <= 0) 0.0 else (directionalHits.toDouble() / totalSettledDirectionalRounds) * 100.0
+    ): Double = if (totalSettledDirectionalRounds <= 0) 0.0 else (directionalHits.toDouble() / totalSettledDirectionalRounds) * 100.0
 
     /** Brier score contribution for one binary outcome. */
     fun brierContribution(

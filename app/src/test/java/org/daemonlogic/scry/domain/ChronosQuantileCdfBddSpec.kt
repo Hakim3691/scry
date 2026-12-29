@@ -50,10 +50,11 @@ class ChronosQuantileCdfBddSpec {
 
     @Test
     fun `up down hit rate calculation`() {
-        val rows = listOf(
-            PredictionEntity(id = "1", symbol = "BNB", horizonId = "5m", horizonLabel = "5", modelType = "m", minutes = 5, issuedTimestamp = 0, targetTimestamp = 0, basePrice = 100.0, predictedPrice = 100.0, upperBound = 101.0, lowerBound = 99.0, muK = 0.0, muP = 0.0, muAlpha = 0.0, settled = true, realizedPrice = 101.0, pUp = 0.6, venuePriceToBeat = 100.0),
-            PredictionEntity(id = "2", symbol = "BNB", horizonId = "5m", horizonLabel = "5", modelType = "m", minutes = 5, issuedTimestamp = 0, targetTimestamp = 0, basePrice = 100.0, predictedPrice = 100.0, upperBound = 101.0, lowerBound = 99.0, muK = 0.0, muP = 0.0, muAlpha = 0.0, settled = true, realizedPrice = 99.0, pUp = 0.4, venuePriceToBeat = 100.0),
-        )
+        val rows =
+            listOf(
+                PredictionEntity(id = "1", symbol = "BNB", horizonId = "5m", horizonLabel = "5", modelType = "m", minutes = 5, issuedTimestamp = 0, targetTimestamp = 0, basePrice = 100.0, predictedPrice = 100.0, upperBound = 101.0, lowerBound = 99.0, muK = 0.0, muP = 0.0, muAlpha = 0.0, settled = true, realizedPrice = 101.0, pUp = 0.6, venuePriceToBeat = 100.0),
+                PredictionEntity(id = "2", symbol = "BNB", horizonId = "5m", horizonLabel = "5", modelType = "m", minutes = 5, issuedTimestamp = 0, targetTimestamp = 0, basePrice = 100.0, predictedPrice = 100.0, upperBound = 101.0, lowerBound = 99.0, muK = 0.0, muP = 0.0, muAlpha = 0.0, settled = true, realizedPrice = 99.0, pUp = 0.4, venuePriceToBeat = 100.0),
+            )
         val result = UpDownHitRate.calculate(rows)
         assertEquals(2, result.hits)
         assertEquals(2, result.total)

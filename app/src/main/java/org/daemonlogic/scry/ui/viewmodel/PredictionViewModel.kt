@@ -10,10 +10,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.daemonlogic.scry.data.db.PredictionEntity
-import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.data.network.PredictFunClient
 import org.daemonlogic.scry.data.network.SeriesLookupResult
 import org.daemonlogic.scry.di.ServiceLocator
+import org.daemonlogic.scry.domain.UpDownHitRate
 import kotlin.math.pow
 
 /** User-entered Decision Strip inputs keyed by `symbol + horizon`. */
