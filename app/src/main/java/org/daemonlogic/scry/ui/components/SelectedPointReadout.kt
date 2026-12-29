@@ -108,16 +108,18 @@ fun SelectedPointReadout(
                 ReadoutCell(
                     label = "Market Up / Down",
                     value =
-                        marketImpliedUpProb?.let {
-                            val downPercent =
-                                marketImpliedDownProb?.let { it * 100.0 }
-                                    ?: (1.0 - it).coerceAtLeast(0.0) * 100.0
-                            String.format(
-                                Locale.US,
-                                "%.1f%% / %.1f%%",
-                                it * 100.0,
-                                downPercent,
-                            )
+                        marketImpliedUpProb?.let { upProb ->
+                            val downPercent = marketImpliedDownProb?.let { it * 100.0 }
+                            if (downPercent != null) {
+                                String.format(
+                                    Locale.US,
+                                    "%.2f%% / %.2f%%",
+                                    upProb * 100.0,
+                                    downPercent,
+                                )
+                            } else {
+                                String.format(Locale.US, "%.2f%% / --", upProb * 100.0)
+                            }
                         } ?: "--",
                     color = if (marketImpliedUpProb != null) BrandAccent else TextTertiary,
                     hint = "Predict.fun market-implied odds, read from the live quote.",
@@ -161,7 +163,7 @@ fun SelectedPointReadout(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Crosshair readout: ${prediction.symbol} ${prediction.horizonId}",
+                text = "Crosshair readout: ${org.daemonlogic.scry.domain.baseAssetSymbol(prediction.symbol)} ${prediction.horizonId}",
                 color = TextPrimary,
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = SpaceMono, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp),
             )

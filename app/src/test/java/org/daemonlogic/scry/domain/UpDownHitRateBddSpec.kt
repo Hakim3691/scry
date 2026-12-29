@@ -35,22 +35,22 @@ class UpDownHitRateBddSpec {
         )
 
     @Test
-    fun `given venue and binance-fallback rounds when calculated then fallback is excluded from main counter`() {
+    fun `given venue and binance-fallback rounds when calculated then fallback is included in shared denominator`() {
         val venueRound = row(true, 0.8, 110.0, 100.0, 105.0) // venue hit
         val fallbackRound = row(true, 0.2, 90.0, 100.0, null) // binance fallback, pDown hit
         val result = UpDownHitRate.calculate(listOf(venueRound, fallbackRound))
-        assertEquals(1, result.total)
-        assertEquals(1, result.hits)
+        assertEquals(2, result.total)
+        assertEquals(2, result.hits)
         assertEquals(1, result.fallbackTotal)
         assertEquals(1, result.fallbackHits)
     }
 
     @Test
-    fun `given only fallback rounds when calculated then main counter is empty`() {
+    fun `given only fallback rounds when calculated then shared denominator includes them`() {
         val fallbackRound = row(true, 0.2, 90.0, 100.0, null)
         val result = UpDownHitRate.calculate(listOf(fallbackRound))
-        assertEquals(0, result.total)
-        assertEquals("Hit: -- (0/0)", UpDownHitRate.format(result))
+        assertEquals(1, result.total)
+        assertEquals(1, result.hits)
         assertEquals(1, result.fallbackTotal)
     }
 

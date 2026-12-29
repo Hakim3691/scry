@@ -17,7 +17,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1269,8 +1271,19 @@ class AlphaPulseViewModel(
 
     fun clearLedger() {
         viewModelScope.launch {
-            runCatching { repository.clearLedger() }
-                .onFailure { Log.w(TAG, "Could not clear the ledger: ${it.message}") }
+            val startMs = System.currentTimeMillis()
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.clearLedger()
+                }
+            } catch (e: CancellationException) {
+                Log.w(TAG, "clearLedger cancelled after ${System.currentTimeMillis() - startMs}ms")
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not clear the ledger: ${e.message}")
+            } finally {
+                Log.d(TAG, "clearLedger finished in ${System.currentTimeMillis() - startMs}ms")
+            }
             _uiState.update {
                 it.withClearedPredictions().copy(snackbarMessage = "Prediction ledger cleared")
             }

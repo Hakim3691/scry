@@ -9,6 +9,8 @@ fun normalizeBaseAsset(raw: String): String {
     }
 }
 
+fun baseAssetSymbol(raw: String): String = org.daemonlogic.scry.domain.baseAssetSymbol(raw)
+
 object BaseAssetNormalizer {
     fun normalize(raw: String): String = normalizeBaseAsset(raw)
 }
@@ -98,6 +100,8 @@ class PredictSeriesResolver(
                 .normalizeBaseAsset(raw)
 
         fun baseSymbol(raw: String): String = normalizeBaseAsset(raw)
+
+        fun baseAssetSymbol(raw: String): String = org.daemonlogic.scry.domain.baseAssetSymbol(raw)
     }
 
     private fun variantRank(descriptor: SeriesDescriptor): Int =

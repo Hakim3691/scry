@@ -138,8 +138,7 @@ fun DecisionStrip(
                 up = false,
                 percent = pDown * 100.0,
                 marketPercent =
-                    effectiveMarketDownProb?.let { it * 100.0 }
-                        ?: effectiveMarketUpProb?.let { (1.0 - it).coerceAtLeast(0.0) * 100.0 },
+                    effectiveMarketDownProb?.let { it * 100.0 },
                 accent = BrandBearish,
                 highlighted = !favoredUp,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -269,7 +268,7 @@ private fun DirectionTile(
             softWrap = false,
         )
         Text(
-            text = "Market ${marketPercent?.let { String.format(Locale.US, "%.0f", it) + "%" } ?: "--"}",
+            text = "Market ${marketPercent?.let { MarketOddsFormatter.format(it) + "%" } ?: "--"}",
             color = marketColor,
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
             maxLines = 1,

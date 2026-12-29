@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +43,9 @@ import org.daemonlogic.scry.data.network.BinanceSpotWebSocketClient
 import org.daemonlogic.scry.data.network.BscChainlinkClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
 import org.daemonlogic.scry.domain.AlignedPrediction
+import org.daemonlogic.scry.domain.SettlementSnapshot
+import org.daemonlogic.scry.domain.baseAssetSymbol
+import org.daemonlogic.scry.domain.toSettlementSnapshot
 import org.daemonlogic.scry.domain.AlignedSpotState
 import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.domain.alignPredictionToSpot
@@ -110,6 +115,9 @@ fun PredictionScreen(
     var spotSeries by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
     var selectedPredictionId by remember { mutableStateOf<String?>(null) }
     var hoveredPredictionId by remember { mutableStateOf<String?>(null) }
+    var isHistoricalLocked by remember { mutableStateOf(false) }
+    var settlementSnapshot by remember { mutableStateOf<SettlementSnapshot?>(null) }
+    val historicalLockedState = rememberUpdatedState(isHistoricalLocked)
     var showCone by remember { mutableStateOf(true) }
     var showOracleBasis by remember { mutableStateOf(true) }
     var clockOffsetMs by remember { mutableStateOf(0L) }
@@ -121,6 +129,8 @@ fun PredictionScreen(
         spotSeries = emptyList()
         selectedPredictionId = null
         hoveredPredictionId = null
+        isHistoricalLocked = false
+        settlementSnapshot = null
         // Prime historical Binance Spot klines (raw, no oracle offset baked in).
         if (selectedSymbol.isNotBlank()) {
             try {
@@ -156,7 +166,7 @@ fun PredictionScreen(
             launch {
                 try {
                     spotWebSocketClient.priceFlow(selectedSymbol).collect { price ->
-                        if (price > 0.0) {
+                        if (!historicalLockedState.value && price > 0.0) {
                             spotPrice = price
                             spotPrices = spotPrices + (selectedSymbol to price)
                         }
@@ -186,14 +196,14 @@ fun PredictionScreen(
                 } catch (_: Exception) {
                     null
                 }
-            if (polledSpot != null && polledSpot > 0.0) {
+            if (!historicalLockedState.value && polledSpot != null && polledSpot > 0.0) {
                 spotPrice = polledSpot
                 spotPrices = spotPrices + (selectedSymbol to polledSpot)
                 backoffMs = 5_000L
             } else {
                 backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
             }
-            if (config.mapped && config.chainlinkBscFeedAddress != null) {
+            if (!historicalLockedState.value && config.mapped && config.chainlinkBscFeedAddress != null) {
                 val round =
                     try {
                         BscChainlinkClient.readLatestRound(config.chainlinkBscFeedAddress)
@@ -204,6 +214,8 @@ fun PredictionScreen(
                     }
                 oraclePriceUsd = round?.priceUsd
                 oracleUpdatedAtMs = round?.updatedAtMs
+            } else if (historicalLockedState.value) {
+                // Keep locked snapshot values; do not overwrite.
             } else {
                 oraclePriceUsd = null
                 oracleUpdatedAtMs = null
@@ -297,6 +309,27 @@ fun PredictionScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ChronosDownloadBanner(uiState = uiState, onRetry = { vm?.retryChronosDownload() })
+
+        if (isHistoricalLocked) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Historical mode locked",
+                    color = BrandAmber,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Button(onClick = {
+                    isHistoricalLocked = false
+                    settlementSnapshot = null
+                    selectedPredictionId = null
+                }) {
+                    Text("Return to Live")
+                }
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -461,7 +494,17 @@ fun PredictionScreen(
                 oracleBasisOffsetUsd = chartOracleBasis,
                 isBasisStale = chartIsBasisStale,
                 selectedPredictionId = selectedPredictionId,
-                onPredictionSelected = { selectedPredictionId = it },
+                onPredictionSelected = { id ->
+                    selectedPredictionId = id
+                    val row = rows.firstOrNull { it.id == id }
+                    if (row?.settled == true) {
+                        isHistoricalLocked = true
+                        settlementSnapshot = row.toSettlementSnapshot()
+                    } else {
+                        isHistoricalLocked = false
+                        settlementSnapshot = null
+                    }
+                },
                 hoveredPredictionId = hoveredPredictionId,
                 onPredictionHovered = { hoveredPredictionId = it },
             )
@@ -527,7 +570,7 @@ fun PredictionScreen(
             PredictionLedgerSection(
                 horizonFilter = horizonFilter,
                 onFilterChange = { vm?.setHorizonFilter(it) },
-                onClearClick = { vm?.clearLedger() },
+                onClearClick = { vm?.clearLedger(); isHistoricalLocked = false; settlementSnapshot = null; selectedPredictionId = null },
                 onExportClick = { vm?.exportAndShareAuditCsv() },
                 rows = rows,
                 basisOf = { row ->
@@ -545,7 +588,17 @@ fun PredictionScreen(
                 showSettled = predictionUiState.showSettled,
                 onToggleSettled = { value -> predictionViewModel?.setShowSettled(value) },
                 selectedPredictionId = selectedPredictionId,
-                onPredictionSelected = { selectedPredictionId = it },
+                onPredictionSelected = { id ->
+                    selectedPredictionId = id
+                    val row = rows.firstOrNull { it.id == id }
+                    if (row?.settled == true) {
+                        isHistoricalLocked = true
+                        settlementSnapshot = row.toSettlementSnapshot()
+                    } else {
+                        isHistoricalLocked = false
+                        settlementSnapshot = null
+                    }
+                },
                 hoveredPredictionId = hoveredPredictionId,
                 onPredictionHovered = { hoveredPredictionId = it },
             )

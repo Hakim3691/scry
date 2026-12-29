@@ -10,6 +10,12 @@ import org.daemonlogic.scry.data.db.PredictionEntity
  * the realized Binance Spot close against the price-to-beat threshold.
  */
 object UpDownHitRate {
+    fun settledDenominator(predictions: List<PredictionEntity>): Int = predictions.count { it.settled }
+
+    fun sharedSettledDenominator(predictions: List<PredictionEntity>): Int = settledDenominator(predictions)
+
+    fun settledRowCount(predictions: List<PredictionEntity>): Int = settledDenominator(predictions)
+
     data class Result(
         val hits: Int,
         val total: Int,
@@ -34,12 +40,13 @@ object UpDownHitRate {
             val isFallback = row.venuePriceToBeat == null
             val threshold = row.venuePriceToBeat ?: row.basePrice
             val actualUp = realized >= threshold
+            // Shared settled-row denominator: fallback rounds count toward the
+            // same denominator as venue rounds (directional metric).
+            total++
+            if (predictedUp == actualUp) hits++
             if (isFallback) {
                 fallbackTotal++
                 if (predictedUp == actualUp) fallbackHits++
-            } else {
-                total++
-                if (predictedUp == actualUp) hits++
             }
         }
         val rate = if (total <= 0) 0.0 else (hits.toDouble() / total) * 100.0
@@ -57,6 +64,13 @@ object UpDownHitRate {
 
     fun format(result: Result): String = if (result.total <= 0) "Hit: -- (0/0)" else "Hit: ${String.format(java.util.Locale.US, "%.1f", result.rate)}% (${result.hits}/${result.total})"
 }
+
+/** Shared settled-row denominator used by both hit-rate metrics. */
+fun sharedSettledDenominator(predictions: List<PredictionEntity>): Int = predictions.count { it.settled }
+
+fun settledDenominator(predictions: List<PredictionEntity>): Int = sharedSettledDenominator(predictions)
+
+fun settledRowCount(predictions: List<PredictionEntity>): Int = sharedSettledDenominator(predictions)
 
 /** Alias kept for callers that name the metric directionally. */
 object DirectionalHitRate {
