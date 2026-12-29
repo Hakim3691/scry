@@ -24,6 +24,9 @@ object UpDownHitRate {
         val fallbackHits: Int = 0,
         val fallbackTotal: Int = 0,
         val fallbackRate: Double = 0.0,
+        /** Settled rows skipped because realizedPrice was null or non-positive. */
+        val invalidTotal: Int = 0,
+        val unpricedTotal: Int = 0,
     )
 
     fun calculate(
@@ -33,15 +36,19 @@ object UpDownHitRate {
         var total = 0
         var fallbackHits = 0
         var fallbackTotal = 0
+        var invalidTotal = 0
         for (row in predictions) {
             if (!row.settled) continue
+            val realized = row.realizedPrice
+            if (realized == null || realized <= 0.0) {
+                invalidTotal++
+                continue
+            }
             val predictedUp = row.pUp >= 0.5
-            val realized = row.realizedPrice ?: 0.0
             val isFallback = row.venuePriceToBeat == null
             val threshold = row.venuePriceToBeat ?: row.basePrice
             val actualUp = realized >= threshold
-            // Shared settled-row denominator: fallback rounds count toward the
-            // same denominator as venue rounds (directional metric).
+            // Shared settled-row denominator: valid venue + fallback settled rows.
             total++
             if (predictedUp == actualUp) hits++
             if (isFallback) {
@@ -49,9 +56,10 @@ object UpDownHitRate {
                 if (predictedUp == actualUp) fallbackHits++
             }
         }
+        val invalidCount = invalidTotal
         val rate = if (total <= 0) 0.0 else (hits.toDouble() / total) * 100.0
         val fallbackRate = if (fallbackTotal <= 0) 0.0 else (fallbackHits.toDouble() / fallbackTotal) * 100.0
-        return Result(hits, total, rate, fallbackHits, fallbackTotal, fallbackRate)
+        return Result(hits, total, rate, fallbackHits, fallbackTotal, fallbackRate, invalidCount, invalidCount)
     }
 
     fun calculate(

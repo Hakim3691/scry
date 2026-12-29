@@ -2187,6 +2187,7 @@ class AlphaPulseRepository(
         currentSpot: Double,
         modelState: ModelState,
     ) {
+        if (!currentSpot.isFinite() || currentSpot <= 0.0) return
         val now = System.currentTimeMillis()
         val pendingList = database.predictionDao().getPredictionsBySymbol(symbol).filter { !it.settled && now >= it.targetTimestamp }
 

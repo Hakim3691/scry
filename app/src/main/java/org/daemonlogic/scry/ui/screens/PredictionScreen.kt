@@ -115,9 +115,9 @@ fun PredictionScreen(
     var spotSeries by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
     var selectedPredictionId by remember { mutableStateOf<String?>(null) }
     var hoveredPredictionId by remember { mutableStateOf<String?>(null) }
-    var isHistoricalLocked by remember { mutableStateOf(false) }
     var settlementSnapshot by remember { mutableStateOf<SettlementSnapshot?>(null) }
-    val historicalLockedState = rememberUpdatedState(isHistoricalLocked)
+    val isHistoricalLocked = settlementSnapshot != null
+    val historicalLockedState = rememberUpdatedState(settlementSnapshot)
     var showCone by remember { mutableStateOf(true) }
     var showOracleBasis by remember { mutableStateOf(true) }
     var clockOffsetMs by remember { mutableStateOf(0L) }
@@ -129,7 +129,6 @@ fun PredictionScreen(
         spotSeries = emptyList()
         selectedPredictionId = null
         hoveredPredictionId = null
-        isHistoricalLocked = false
         settlementSnapshot = null
         // Prime historical Binance Spot klines (raw, no oracle offset baked in).
         if (selectedSymbol.isNotBlank()) {
@@ -166,7 +165,7 @@ fun PredictionScreen(
             launch {
                 try {
                     spotWebSocketClient.priceFlow(selectedSymbol).collect { price ->
-                        if (!historicalLockedState.value && price > 0.0) {
+                        if (historicalLockedState.value == null && price > 0.0) {
                             spotPrice = price
                             spotPrices = spotPrices + (selectedSymbol to price)
                         }
@@ -196,14 +195,14 @@ fun PredictionScreen(
                 } catch (_: Exception) {
                     null
                 }
-            if (!historicalLockedState.value && polledSpot != null && polledSpot > 0.0) {
+            if (historicalLockedState.value == null && polledSpot != null && polledSpot > 0.0) {
                 spotPrice = polledSpot
                 spotPrices = spotPrices + (selectedSymbol to polledSpot)
                 backoffMs = 5_000L
             } else {
                 backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
             }
-            if (!historicalLockedState.value && config.mapped && config.chainlinkBscFeedAddress != null) {
+            if (historicalLockedState.value == null && config.mapped && config.chainlinkBscFeedAddress != null) {
                 val round =
                     try {
                         BscChainlinkClient.readLatestRound(config.chainlinkBscFeedAddress)
@@ -214,7 +213,7 @@ fun PredictionScreen(
                     }
                 oraclePriceUsd = round?.priceUsd
                 oracleUpdatedAtMs = round?.updatedAtMs
-            } else if (historicalLockedState.value) {
+            } else if (historicalLockedState.value != null) {
                 // Keep locked snapshot values; do not overwrite.
             } else {
                 oraclePriceUsd = null
@@ -287,9 +286,10 @@ fun PredictionScreen(
         }
 
     val symbolPredictions = rows
-    val settledCount = symbolPredictions.count { it.settled }
-    val hitCount = symbolPredictions.count { it.settled && it.inCone == true }
-    val upDownHit = UpDownHitRate.calculate(symbolPredictions)
+    val settledRows = symbolPredictions.filter { it.settled }
+    val settledCount = settledRows.size
+    val hitCount = settledRows.count { it.inCone == true }
+    val upDownHit = UpDownHitRate.calculate(settledRows)
     val hitRatePill =
         if (settledCount == 0) {
             "0/0 \u00b7 -- Hit"
@@ -322,7 +322,6 @@ fun PredictionScreen(
                     style = MaterialTheme.typography.labelMedium,
                 )
                 Button(onClick = {
-                    isHistoricalLocked = false
                     settlementSnapshot = null
                     selectedPredictionId = null
                 }) {
@@ -498,10 +497,8 @@ fun PredictionScreen(
                     selectedPredictionId = id
                     val row = rows.firstOrNull { it.id == id }
                     if (row?.settled == true) {
-                        isHistoricalLocked = true
                         settlementSnapshot = row.toSettlementSnapshot()
                     } else {
-                        isHistoricalLocked = false
                         settlementSnapshot = null
                     }
                 },
@@ -572,7 +569,7 @@ fun PredictionScreen(
             PredictionLedgerSection(
                 horizonFilter = horizonFilter,
                 onFilterChange = { vm?.setHorizonFilter(it) },
-                onClearClick = { vm?.clearLedger(); isHistoricalLocked = false; settlementSnapshot = null; selectedPredictionId = null },
+                onClearClick = { vm?.clearLedger(); predictionViewModel?.clearPredictions(); settlementSnapshot = null; selectedPredictionId = null },
                 onExportClick = { vm?.exportAndShareAuditCsv() },
                 rows = rows,
                 basisOf = { row ->
@@ -594,10 +591,8 @@ fun PredictionScreen(
                     selectedPredictionId = id
                     val row = rows.firstOrNull { it.id == id }
                     if (row?.settled == true) {
-                        isHistoricalLocked = true
                         settlementSnapshot = row.toSettlementSnapshot()
                     } else {
-                        isHistoricalLocked = false
                         settlementSnapshot = null
                     }
                 },

@@ -1271,6 +1271,8 @@ class AlphaPulseViewModel(
 
     fun clearLedger() {
         viewModelScope.launch {
+            evaluationJob?.cancel()
+            assetCycleJob?.cancel()
             val startMs = System.currentTimeMillis()
             try {
                 withContext(Dispatchers.IO) {
