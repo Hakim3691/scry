@@ -557,11 +557,13 @@ fun PredictionScreen(
                 aligned = selectedAligned,
                 spotPrice = alignedSpot,
                 marketImpliedUpProb =
-                    predictionUiState.marketImpliedUpProb ?: selectedRow?.marketYesAskPrice,
+                    if (isHistoricalLocked) null else predictionUiState.marketImpliedUpProb ?: selectedRow?.marketYesAskPrice,
                 marketImpliedDownProb =
-                    predictionUiState.marketImpliedDownProb
+                    if (isHistoricalLocked) null else predictionUiState.marketImpliedDownProb
                         ?: selectedRow?.marketYesAskPrice?.let { 1.0 - it },
                 isBasisStale = selectedAligned?.isBasisStale == true,
+                isHistoricalLocked = isHistoricalLocked,
+                settlementSnapshot = settlementSnapshot,
                 oracleSourceLabel = selectedAligned?.oracleSource?.name ?: "NONE",
             )
         }

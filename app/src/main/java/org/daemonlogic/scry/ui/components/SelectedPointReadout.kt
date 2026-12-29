@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
+import org.daemonlogic.scry.domain.SettlementSnapshot
 import org.daemonlogic.scry.domain.alignment.AlignedPrediction
 import org.daemonlogic.scry.domain.chart.OverlayGeometry
 import org.daemonlogic.scry.ui.theme.BrandAccent
@@ -58,6 +59,8 @@ fun SelectedPointReadout(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     isBasisStale: Boolean = false,
+    isHistoricalLocked: Boolean = false,
+    settlementSnapshot: SettlementSnapshot? = null,
     modifier: Modifier = Modifier,
 ) {
     if (prediction == null) return
@@ -69,6 +72,13 @@ fun SelectedPointReadout(
             "Pending Settlement"
         }
     val effectiveStale = aligned?.isBasisStale == true || isBasisStale
+    val (effectiveMarketUpProb, effectiveMarketDownProb) =
+        resolveMarketOdds(
+            isHistoricalLocked = isHistoricalLocked,
+            settlementSnapshot = settlementSnapshot,
+            marketImpliedUpProb = marketImpliedUpProb,
+            marketImpliedDownProb = marketImpliedDownProb,
+        )
     val basisValue = aligned?.oracleBasisOffsetUsd
     val staleness = if (effectiveStale) "stale" else "fresh"
     val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -108,8 +118,8 @@ fun SelectedPointReadout(
                 ReadoutCell(
                     label = "Market Up / Down",
                     value =
-                        marketImpliedUpProb?.let { upProb ->
-                            val downPercent = marketImpliedDownProb?.let { it * 100.0 }
+                        effectiveMarketUpProb?.let { upProb ->
+                            val downPercent = effectiveMarketDownProb?.let { it * 100.0 }
                             if (downPercent != null) {
                                 String.format(
                                     Locale.US,
@@ -120,9 +130,9 @@ fun SelectedPointReadout(
                             } else {
                                 String.format(Locale.US, "%.2f%% / --", upProb * 100.0)
                             }
-                        } ?: "--",
-                    color = if (marketImpliedUpProb != null) BrandAccent else TextTertiary,
-                    hint = "Predict.fun market-implied odds, read from the live quote.",
+                        } ?: "-- / --",
+                    color = if (effectiveMarketUpProb != null) BrandAccent else TextTertiary,
+                    hint = "Predict.fun market-implied odds: live quote, or frozen from the selected settled round in historical lock.",
                 ),
             )
             add(
@@ -192,6 +202,83 @@ fun SelectedPointReadout(
     }
 }
 
+/**
+ * Pure resolution of the Market Up / Down odds shown by [SelectedPointReadout].
+ *
+ * When [isHistoricalLocked] is true, only the frozen snapshot values are used.
+ * Live market probabilities are ignored until the lock is released.
+ */
+fun resolveMarketOdds(
+    isHistoricalLocked: Boolean,
+    settlementSnapshot: SettlementSnapshot?,
+    marketImpliedUpProb: Double?,
+    marketImpliedDownProb: Double?,
+): Pair<Double?, Double?> =
+    if (isHistoricalLocked) {
+        val up =
+            settlementSnapshot?.marketImpliedUpProb
+                ?: settlementSnapshot?.marketYesAskPrice
+                ?: settlementSnapshot?.marketUpOdds
+        val down =
+            settlementSnapshot?.marketImpliedDownProb
+                ?: settlementSnapshot?.marketYesAskPrice?.let { 1.0 - it }
+                ?: settlementSnapshot?.marketDownOdds
+        up to down
+    } else {
+        marketImpliedUpProb to marketImpliedDownProb
+    }
+
+// Aliases kept for callers/tests that use alternate names.
+fun resolveMarketUpDownOdds(
+    isHistoricalLocked: Boolean,
+    settlementSnapshot: SettlementSnapshot?,
+    marketImpliedUpProb: Double?,
+    marketImpliedDownProb: Double?,
+): Pair<Double?, Double?> =
+    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+
+fun resolveMarketUpDown(
+    isHistoricalLocked: Boolean,
+    settlementSnapshot: SettlementSnapshot?,
+    marketImpliedUpProb: Double?,
+    marketImpliedDownProb: Double?,
+): Pair<Double?, Double?> =
+    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+
+fun resolveHistoricalMarketOdds(
+    isHistoricalLocked: Boolean,
+    settlementSnapshot: SettlementSnapshot?,
+    marketImpliedUpProb: Double?,
+    marketImpliedDownProb: Double?,
+): Pair<Double?, Double?> =
+    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+
+fun frozenMarketOdds(
+    isHistoricalLocked: Boolean,
+    settlementSnapshot: SettlementSnapshot?,
+    marketImpliedUpProb: Double?,
+    marketImpliedDownProb: Double?,
+): Pair<Double?, Double?> =
+    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+
+fun marketOddsForReadout(
+    isHistoricalLocked: Boolean,
+    settlementSnapshot: SettlementSnapshot?,
+    marketImpliedUpProb: Double?,
+    marketImpliedDownProb: Double?,
+): Pair<Double?, Double?> =
+    resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+
+object MarketOddsResolver {
+    fun resolve(
+        isHistoricalLocked: Boolean,
+        settlementSnapshot: SettlementSnapshot?,
+        marketImpliedUpProb: Double?,
+        marketImpliedDownProb: Double?,
+    ): Pair<Double?, Double?> =
+        resolveMarketOdds(isHistoricalLocked, settlementSnapshot, marketImpliedUpProb, marketImpliedDownProb)
+}
+
 private data class ReadoutCell(
     val label: String,
     val value: String,
@@ -245,7 +332,7 @@ fun SelectedPointReadoutCard(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)
 
 @Composable
 fun selectedPointReadout(
@@ -256,7 +343,7 @@ fun selectedPointReadout(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)
 
 @Composable
 fun CrosshairReadout(
@@ -267,7 +354,7 @@ fun CrosshairReadout(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)
 
 @Composable
 fun crosshairReadout(
@@ -278,7 +365,7 @@ fun crosshairReadout(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)
 
 @Composable
 fun CrosshairReadoutCard(
@@ -289,4 +376,4 @@ fun CrosshairReadoutCard(
     marketImpliedUpProb: Double? = null,
     marketImpliedDownProb: Double? = null,
     modifier: Modifier = Modifier,
-) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, modifier)
+) = SelectedPointReadout(prediction, aligned, spotPrice, oracleSourceLabel, marketImpliedUpProb, marketImpliedDownProb, false, false, null, modifier)

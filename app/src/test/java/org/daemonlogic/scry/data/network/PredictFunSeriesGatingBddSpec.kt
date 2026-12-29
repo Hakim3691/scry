@@ -39,7 +39,7 @@ class PredictFunSeriesGatingBddSpec {
     fun `typed unavailable states surface in view model`() {
         val src = read("app/src/main/java/org/daemonlogic/scry/ui/viewmodel/PredictionViewModel.kt")
         assertTrue(src.contains("unsupported asset"))
-        assertTrue(src.contains("unsupported horizon"))
+        assertTrue(src.contains("Unsupported timeframe"))
     }
 
     @Test

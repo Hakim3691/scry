@@ -137,7 +137,7 @@ class PredictionViewModel(
                             is SeriesLookupResult.AuthError -> "AUTH_ERROR"
                             is SeriesLookupResult.FetchError -> "FETCH_ERROR"
                             is SeriesLookupResult.UnsupportedAsset -> "Predict.fun: unsupported asset"
-                            is SeriesLookupResult.UnsupportedHorizon -> "Predict.fun: unsupported horizon"
+                            is SeriesLookupResult.UnsupportedHorizon -> "Unsupported timeframe"
                             is SeriesLookupResult.NoActiveRound -> "Predict.fun: no active round"
                             is SeriesLookupResult.InvalidParams -> "INVALID_PARAMS"
                             else ->
