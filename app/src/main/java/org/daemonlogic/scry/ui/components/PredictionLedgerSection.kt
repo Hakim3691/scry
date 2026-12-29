@@ -121,8 +121,8 @@ fun PredictionLedgerSection(
     // appears when the user asks for it.
     val visibleList = filteredList.filter { effectiveShowSettled || !it.settled }
 
-    val filteredSettled = filteredList.filter { it.settled }
-    val filteredHit = filteredList.count { it.settled && it.inCone == true }
+    val filteredSettled = filteredList.filter { it.settled && (it.realizedPrice ?: 0.0) > 0.0 }
+    val filteredHit = filteredList.count { it.settled && (it.realizedPrice ?: 0.0) > 0.0 && it.inCone == true }
     val hitRateText =
         if (filteredSettled.isEmpty()) {
             "Hit: -- (0/0)"
@@ -134,7 +134,7 @@ fun PredictionLedgerSection(
         if (filteredSettled.isEmpty()) {
             TextTertiary
         } else if (
-            (filteredHit.toDouble() / filteredSettled.size) >= 0.6
+            filteredSettled.isNotEmpty() && (filteredHit.toDouble() / filteredSettled.size) >= 0.6
         ) {
             BrandBullish
         } else {

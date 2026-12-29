@@ -2190,6 +2190,7 @@ class AlphaPulseRepository(
         if (!currentSpot.isFinite() || currentSpot <= 0.0) return
         val now = System.currentTimeMillis()
         val pendingList = database.predictionDao().getPredictionsBySymbol(symbol).filter { !it.settled && now >= it.targetTimestamp }
+        android.util.Log.d(TAG, "auditAndSelfTrain: settling ${pendingList.size} rows at spot=$currentSpot")
 
         for (item in pendingList) {
             val errorDollar = currentSpot - item.predictedPrice

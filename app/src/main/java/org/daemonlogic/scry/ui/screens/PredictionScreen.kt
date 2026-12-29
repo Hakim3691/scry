@@ -287,9 +287,10 @@ fun PredictionScreen(
 
     val symbolPredictions = rows
     val settledRows = symbolPredictions.filter { it.settled }
-    val settledCount = settledRows.size
-    val hitCount = settledRows.count { it.inCone == true }
-    val upDownHit = UpDownHitRate.calculate(settledRows)
+    val validSettledRows = settledRows.filter { (it.realizedPrice ?: 0.0) > 0.0 }
+    val settledCount = validSettledRows.size
+    val hitCount = validSettledRows.count { it.inCone == true }
+    val upDownHit = UpDownHitRate.calculate(validSettledRows)
     val hitRatePill =
         if (settledCount == 0) {
             "0/0 \u00b7 -- Hit"

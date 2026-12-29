@@ -21,7 +21,7 @@ class HitRateDenominatorParityBddSpec {
     @Test
     fun `top pill and ledger use the same settled rows`() {
         val screen = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt").readText()
-        assertTrue(screen.contains("val settledRows = symbolPredictions.filter { it.settled }"))
-        assertTrue(screen.contains("val upDownHit = UpDownHitRate.calculate(settledRows)"))
+        assertTrue(screen.contains("val validSettledRows = settledRows.filter { (it.realizedPrice ?: 0.0) > 0.0 }"))
+        assertTrue(screen.contains("val upDownHit = UpDownHitRate.calculate(validSettledRows)"))
     }
 }

@@ -25,3 +25,10 @@ Audit of the ~10s hang reported when clearing the price prediction ledger.
 - `PredictionScreen` calls `predictionViewModel.clearPredictions()` on Reset so the readout empties immediately.
 - Historical lock exits immediately via `settlementSnapshot = null`.
 - LaunchedEffect re-emissions: prediction sync LaunchedEffect depends on selected symbol, predictions, and horizon filter; Reset clears predictions and exits lock to avoid stale re-emissions.
+
+## Duplicate realized-price settlement investigation
+- `auditAndSelfTrain` settles every pending row whose target time has passed in one evaluation cycle.
+- All rows settled in that cycle receive the same `currentSpot` as `realizedPrice`, so identical realized prices across nearby horizons are expected when the market is flat.
+- The guard `!it.settled` prevents re-settling the same row; no duplicate row inserts were found.
+- `backfillTelemetry` only writes when restored telemetry differs from the stored row.
+- Added a non-finite/non-positive `currentSpot` guard and a debug log with settled count and spot to diagnose stale writes.
