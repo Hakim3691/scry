@@ -42,11 +42,11 @@ class WiringBddSpec {
         val repository = repoFile("app/src/main/java/org/daemonlogic/scry/data/repository/AlphaPulseRepository.kt").readText()
         val forecaster = repoFile("app/src/main/java/org/daemonlogic/scry/domain/ml/onnx/TsfmForecaster.kt").readText()
         assertTrue(repository.contains("KlinesCache(database.candleDao())"))
-        assertTrue(repository.contains("OnnxChronosEngine()"))
+        assertTrue(repository.contains("OnnxTsfmForecaster()"))
         assertTrue(forecaster.contains("OnnxChronosEngine()"))
         assertTrue(repository.contains("klinesCache.getKlines("))
         assertTrue(repository.contains("klinesCache.putKlines("))
-        assertTrue(repository.contains("chronosEngine.forecast("))
+        assertTrue(repository.contains("tsfmForecaster.forecast("))
         assertTrue(forecaster.contains("chronosEngine.forecast("))
     }
 }

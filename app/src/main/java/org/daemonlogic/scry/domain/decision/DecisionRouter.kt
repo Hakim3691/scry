@@ -104,9 +104,12 @@ data class DecisionReport(
  *  * `lobConfidence` is how one-sided the L2 book is - 0.0 at a balanced 50/50
  *    book, 1.0 when every top-of-book dollar is on one side.
  *  * `modelDisagreement` is directional: the kinematic and TSFM legs either point
- *    the same way (0.0) or they do not (1.0). An unmounted TSFM leg contributes no
- *    direction to the drift, so it cannot disagree; the deterministic rules then
- *    find no convergence and stand aside.
+ *    the same way (0.0) or they do not (1.0). It is 0.0 only when both legs agree
+ *    on a direction, or when both legs are exactly flat (0.0) and so carry no
+ *    direction at all. An absent or unmounted TSFM leg (0.0) therefore disagrees
+ *    with a nonzero kinematic leg, and a flat kinematic leg disagrees with a
+ *    nonzero TSFM leg; the deterministic rules then find no convergence and stand
+ *    aside.
  *
  * @param kinematicPct kinematic ensemble leg (K+P+Alpha) at the reference horizon, in %
  * @param tsfmPct mounted W4 Chronos ensemble leg at the same horizon, in %
@@ -139,7 +142,10 @@ internal fun decisionInputsFor(
     val sameDirection =
         (kinematicPct > 0.0 && tsfmPct > 0.0) ||
             (kinematicPct < 0.0 && tsfmPct < 0.0)
-    val noDirection = kinematicPct == 0.0 || tsfmPct == 0.0
+    // A missing/null Chronos leg (0.0) must not be treated as agreement with the
+    // kinematic leg: only when BOTH legs are flat do we say they do not disagree.
+    // An absent Chronos leg therefore yields disagreement rather than a silent 0.0.
+    val noDirection = kinematicPct == 0.0 && tsfmPct == 0.0
 
     return DecisionInputs(
         triFactorForecast = kinematicPct,

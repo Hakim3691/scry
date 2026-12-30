@@ -63,7 +63,6 @@ import org.daemonlogic.scry.domain.ensemble.EnsembleCalibration
 import org.daemonlogic.scry.domain.ensemble.EnsembleWeighting
 import org.daemonlogic.scry.domain.ensemble.HorizonForecaster
 import org.daemonlogic.scry.domain.ml.TsfmInput
-import org.daemonlogic.scry.domain.ml.onnx.OnnxChronosEngine
 import org.daemonlogic.scry.domain.ml.onnx.OnnxTsfmForecaster
 import org.daemonlogic.scry.domain.ml.onnx.TsfmForecast
 import org.daemonlogic.scry.domain.ml.onnx.TsfmForecaster
@@ -285,9 +284,6 @@ class AlphaPulseRepository(
 
     /** Room-backed cache for per-horizon Binance klines (Scry PRD - Room klines cache). */
     private val klinesCache: KlinesCache = KlinesCache(database.candleDao())
-
-    /** Fail-closed on-device Chronos-3 engine (Scry PRD - OnnxChronosEngine). */
-    private val chronosEngine: OnnxChronosEngine = OnnxChronosEngine()
 
     val allPredictionsFlow: Flow<List<PredictionEntity>> = database.predictionDao().getAllPredictionsFlow()
 
@@ -1544,9 +1540,7 @@ class AlphaPulseRepository(
                             realizedVolatility = baseVol,
                             regime = mtfMetrics.regime,
                         )
-                    chronosEngine.forecast(closes, MAX_FORECAST_MINUTES)
-                    tsfmForecaster
-                        .forecast(EnsembleWeighting.CHRONOS_ID, chronosInput, closes, MAX_FORECAST_MINUTES)
+                    tsfmForecaster.forecast(EnsembleWeighting.CHRONOS_ID, chronosInput, closes, MAX_FORECAST_MINUTES)
                         ?.let { mapOf(EnsembleWeighting.CHRONOS_ID to it) }
                         ?: emptyMap()
                 } else {
@@ -1688,7 +1682,13 @@ class AlphaPulseRepository(
                     // Deterministic id keyed on the phase-locked candle boundary so a re-issued
                     // forecast within the same candle replaces (REPLACE) rather than duplicates.
                     val modelProvider =
-                        if (EnsembleWeighting.CHRONOS_ID in mountedExtras) EnsembleWeighting.CHRONOS_ID else ""
+                        if (EnsembleWeighting.CHRONOS_ID in mountedExtras &&
+                            EnsembleWeighting.CHRONOS_ID in tsfmForecasts
+                        ) {
+                            EnsembleWeighting.CHRONOS_ID
+                        } else {
+                            ""
+                        }
                     // Binance price at the round's open: the bar whose open time is at or just
                     // before the round start (targetTimestamp - horizon). This is the moment the
                     // Predict.fun venue start price was fixed, so the basis bridge compares
