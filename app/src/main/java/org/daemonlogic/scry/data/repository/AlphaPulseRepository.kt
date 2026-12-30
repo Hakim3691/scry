@@ -8,6 +8,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.ActiveCoinsEntity
@@ -169,6 +171,10 @@ private const val COIN_UNIVERSE_SCHEMA_VERSION = 1
 /** How long a cached active-coin universe stays fresh: one day. */
 private const val COIN_UNIVERSE_TTL_MS = 24L * 60L * 60L * 1000L
 
+/** Short TTL for the all-symbol ticker payload; long TTL for slowly changing trading statuses. */
+private const val ACTIVE_TICKER_TTL_MS = 60_000L
+private const val TRADING_STATUS_TTL_MS = 6L * 60L * 60L * 1000L
+
 /** How many pairs are screened or filtered in parallel. */
 private const val SCREENING_BATCH_SIZE = 15
 
@@ -285,6 +291,13 @@ class AlphaPulseRepository(
     /** Room-backed cache for per-horizon Binance klines (Scry PRD - Room klines cache). */
     private val klinesCache: KlinesCache = KlinesCache(database.candleDao())
 
+    // Single-flight TTL caches for the active-universe payloads. Exchange info alone is
+    // multi-megabyte, so a warm launch or coin switch must not fetch it again inside TTL.
+    private val tickerRowsMutex = Mutex()
+    private val tradingStatusMutex = Mutex()
+    private var cachedTickerRows: Pair<Long, List<ActiveUniverse.Ticker>>? = null
+    private var cachedTradingStatuses: Pair<Long, Map<String, String>>? = null
+
     val allPredictionsFlow: Flow<List<PredictionEntity>> = database.predictionDao().getAllPredictionsFlow()
 
     fun getPredictionsBySymbolFlow(symbol: String): Flow<List<PredictionEntity>> = database.predictionDao().getPredictionsBySymbolFlow(symbol)
@@ -400,48 +413,28 @@ class AlphaPulseRepository(
         interval: String,
         windowDays: Int,
     ): List<KlineData> {
-        val windowStart = System.currentTimeMillis() - windowDays * DAY_MS
-        val collected = sortedMapOf<Long, KlineData>()
-        var endTime: Long? = null
-
-        for (page in 0 until CALIBRATION_MAX_PAGES) {
-            val path =
-                buildString {
-                    append("/api/v3/klines?symbol=$symbol&interval=$interval")
-                    append("&limit=$CALIBRATION_PAGE_SIZE")
-                    endTime?.let { append("&endTime=$it") }
-                }
-            val rows =
-                try {
-                    client.getJsonArray(path)
-                } catch (_: Exception) {
-                    break
-                }
-            if (rows.length() == 0) break
-
-            var oldest = Long.MAX_VALUE
-            for (i in 0 until rows.length()) {
-                val k = rows.getJSONArray(i)
-                val openTime = k.getLong(0)
-                oldest = min(oldest, openTime)
-                collected[openTime] =
-                    KlineData(
-                        openTime = openTime,
-                        open = k.getDouble(1),
-                        high = k.getDouble(2),
-                        low = k.getDouble(3),
-                        close = k.getDouble(4),
-                        volume = k.getDouble(5),
-                        quoteVolume = k.getDouble(7),
-                        takerBuyQuoteVolume = k.getDouble(10),
-                    )
+        val windowStart = clock() - windowDays * DAY_MS
+        // Room-backed TTL + delta-only history: warm reloads reuse cached bars and
+        // backfill only missing pages instead of re-downloading the full window.
+        return client
+            .fetchKlineHistory(
+                symbol = symbol,
+                interval = interval,
+                windowStartMs = windowStart,
+                maxPages = CALIBRATION_MAX_PAGES,
+                pageSize = CALIBRATION_PAGE_SIZE,
+            ).map { k ->
+                KlineData(
+                    openTime = k.openTime,
+                    open = k.open,
+                    high = k.high,
+                    low = k.low,
+                    close = k.close,
+                    volume = k.volume,
+                    quoteVolume = k.quoteVolume,
+                    takerBuyQuoteVolume = k.takerBuyQuoteVolume,
+                )
             }
-
-            if (oldest <= windowStart || rows.length() < CALIBRATION_PAGE_SIZE) break
-            endTime = oldest - 1
-        }
-
-        return collected.values.filter { it.openTime >= windowStart }
     }
 
     /** Replace this asset's saved rows with the run's result, one row per horizon. */
@@ -622,8 +615,8 @@ class AlphaPulseRepository(
     suspend fun loadActiveUniverse(): List<ScreenedCoin> =
         withContext(Dispatchers.IO) {
             try {
-                val tickers = parseTickerRows(fetchTickerArray())
-                ActiveUniverse.fromTickers(tickers, fetchTradingStatuses())
+                val tickers = fetchTickerRowsCached()
+                ActiveUniverse.fromTickers(tickers, fetchTradingStatusesCached())
             } catch (e: Exception) {
                 Log.w(TAG, "Could not load the active universe: ${e.message}")
                 emptyList()
@@ -736,6 +729,21 @@ class AlphaPulseRepository(
         return JSONArray()
     }
 
+    /** Parses the all-symbol 24h ticker inside a short single-flight TTL cache. */
+    private suspend fun fetchTickerRowsCached(force: Boolean = false): List<ActiveUniverse.Ticker> =
+        tickerRowsMutex.withLock {
+            val now = clock()
+            cachedTickerRows?.let { (at, rows) ->
+                if (!force && now - at in 0 until ACTIVE_TICKER_TTL_MS) return@withLock rows
+            }
+            val parsed = parseTickerRows(fetchTickerArray())
+            if (parsed.isNotEmpty()) {
+                cachedTickerRows = now to parsed
+                return@withLock parsed
+            }
+            cachedTickerRows?.second ?: emptyList()
+        }
+
     private fun parseTickerRows(arr: JSONArray): List<ActiveUniverse.Ticker> {
         val rows = ArrayList<ActiveUniverse.Ticker>(arr.length())
         for (i in 0 until arr.length()) {
@@ -780,6 +788,21 @@ class AlphaPulseRepository(
             null
         }
 
+    /**
+     * Cached trading statuses: exchange info is multi-megabyte and changes rarely.
+     * A failed refresh keeps the last known statuses instead of dropping the universe.
+     */
+    private suspend fun fetchTradingStatusesCached(force: Boolean = false): Map<String, String>? =
+        tradingStatusMutex.withLock {
+            val now = clock()
+            cachedTradingStatuses?.let { (at, statuses) ->
+                if (!force && now - at in 0 until TRADING_STATUS_TTL_MS) return@withLock statuses
+            }
+            val fresh = fetchTradingStatuses()
+            if (fresh != null) cachedTradingStatuses = now to fresh
+            fresh ?: cachedTradingStatuses?.second
+        }
+
     /** One active USDT-perpetual pair read from the venue's 24h ticker. */
     private data class ActivePair(
         val symbol: String,
@@ -808,8 +831,8 @@ class AlphaPulseRepository(
         withContext(Dispatchers.IO) {
             onProgressUpdate("Step 1: Institutional 4-Filter Screen", "Retrieving global live ticker universe...", 0.05f)
 
-            val tickerRows = parseTickerRows(fetchTickerArray())
-            val tradingStatuses = fetchTradingStatuses()
+            val tickerRows = fetchTickerRowsCached(force = true)
+            val tradingStatuses = fetchTradingStatusesCached()
             val activePairs = ActiveUniverse.eligible(tickerRows, tradingStatuses).map { it.toActivePair() }
             val activeUniverse = ActiveUniverse.fromTickers(tickerRows, tradingStatuses)
 

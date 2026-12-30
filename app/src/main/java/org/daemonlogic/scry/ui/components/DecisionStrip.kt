@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.domain.decision.DecisionStripCalculator
 import org.daemonlogic.scry.domain.resolveObservedMarketOdds
+import org.daemonlogic.scry.domain.validMarketOddsOrNull
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
@@ -52,8 +53,11 @@ internal fun resolveDecisionStripMarketOdds(
     marketImpliedDownProb: Double?,
     marketYesAskPrice: Double?,
 ): Pair<Double?, Double?> {
-    val (liveUp, liveDown) = resolveObservedMarketOdds(marketImpliedUpProb, marketImpliedDownProb)
-    if (liveUp != null || liveDown != null) return liveUp to liveDown
+    // A live quote needs both sides. A single-sided live frame is not LIVE odds; keep
+    // the recorded row quote (shown as stale) or stay unbound.
+    val liveUp = marketImpliedUpProb.validMarketOddsOrNull()
+    val liveDown = marketImpliedDownProb.validMarketOddsOrNull()
+    if (liveUp != null && liveDown != null) return liveUp to liveDown
     return resolveObservedMarketOdds(marketYesAskPrice, null)
 }
 
@@ -109,8 +113,15 @@ fun DecisionStrip(
         )
 
     // Live/pending precedence: live quote -> last recorded real row quote -> unbound --.
-    val liveMarketOdds = resolveObservedMarketOdds(marketImpliedUpProb, marketImpliedDownProb)
-    val usingLiveOdds = liveMarketOdds.first != null || liveMarketOdds.second != null
+    val liveMarketOdds =
+        if (marketImpliedUpProb.validMarketOddsOrNull() != null &&
+            marketImpliedDownProb.validMarketOddsOrNull() != null
+        ) {
+            marketImpliedUpProb to marketImpliedDownProb
+        } else {
+            null to null
+        }
+    val usingLiveOdds = liveMarketOdds.first != null && liveMarketOdds.second != null
     val (effectiveMarketUpProb, effectiveMarketDownProb) =
         resolveDecisionStripMarketOdds(
             marketImpliedUpProb = marketImpliedUpProb,

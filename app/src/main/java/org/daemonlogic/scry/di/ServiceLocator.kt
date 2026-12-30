@@ -91,8 +91,10 @@ object ServiceLocator {
     }
 
     private fun buildProduction(appContext: Context): Graph {
-        val client = ResilientBinanceClient()
         val database = AppDatabase.getDatabase(appContext)
+        // Share one client and the Room candle cache so chart, calibration and the
+        // evaluation cycle reuse the same TTL/delta kline store.
+        val client = ResilientBinanceClient(candleDao = database.candleDao())
         val wsManager = BinanceWebSocketManager()
         val repository =
             AlphaPulseRepository(

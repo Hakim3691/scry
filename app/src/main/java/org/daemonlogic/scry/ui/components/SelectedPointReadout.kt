@@ -31,6 +31,7 @@ import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.SettlementSnapshot
 import org.daemonlogic.scry.domain.alignment.AlignedPrediction
 import org.daemonlogic.scry.domain.chart.OverlayGeometry
+import org.daemonlogic.scry.domain.resolveDisplayNetEdge
 import org.daemonlogic.scry.domain.resolveObservedMarketOdds
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
@@ -105,6 +106,12 @@ fun SelectedPointReadout(
             else -> BrandAccent
         }
     val basisValue = aligned?.oracleBasisOffsetUsd
+    val displayedNetEdge =
+        resolveDisplayNetEdge(
+            netEdge = prediction.netEdge,
+            upProb = effectiveMarketUpProb,
+            downProb = effectiveMarketDownProb,
+        )
     val staleness = if (effectiveStale) "stale" else "fresh"
     val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
@@ -163,8 +170,13 @@ fun SelectedPointReadout(
             add(
                 ReadoutCell(
                     label = "Net Edge",
-                    value = String.format(Locale.US, "%+.4f", prediction.netEdge),
-                    color = if (prediction.netEdge >= 0.0) BrandAccent else BrandBearish,
+                    value = displayedNetEdge?.let { String.format(Locale.US, "%+.4f", it) } ?: "--",
+                    color =
+                        when {
+                            displayedNetEdge == null -> TextTertiary
+                            displayedNetEdge >= 0.0 -> BrandAccent
+                            else -> BrandBearish
+                        },
                     hint = "Chronos-3 Up probability minus the market-implied Up probability.",
                 ),
             )

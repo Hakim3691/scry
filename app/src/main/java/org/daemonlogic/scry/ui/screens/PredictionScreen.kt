@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,7 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.network.BscChainlinkClient
-import org.daemonlogic.scry.data.network.ResilientBinanceClient
+import org.daemonlogic.scry.di.ServiceLocator
 import org.daemonlogic.scry.domain.AlignedPrediction
 import org.daemonlogic.scry.domain.AlignedSpotState
 import org.daemonlogic.scry.domain.SettlementSnapshot
@@ -54,6 +54,8 @@ import org.daemonlogic.scry.ui.components.PredictionLedgerSection
 import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.daemonlogic.scry.ui.components.SpotPredictionOverlayChart
 import org.daemonlogic.scry.ui.model.ScryUiState
+import org.daemonlogic.scry.ui.model.isHorizonVisibleInUi
+import org.daemonlogic.scry.ui.model.normalizeUiHorizonFilter
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
@@ -66,6 +68,7 @@ import org.daemonlogic.scry.ui.theme.TextTertiary
 import org.daemonlogic.scry.ui.viewmodel.AlphaPulseViewModel
 import org.daemonlogic.scry.ui.viewmodel.PredictionUiState
 import org.daemonlogic.scry.ui.viewmodel.PredictionViewModel
+import org.daemonlogic.scry.ui.viewmodel.freshBoundMarketOdds
 
 /**
  * Results tab for a selected coin: the AlphaPulse PRICE PREDICTION ledger card
@@ -93,15 +96,18 @@ fun PredictionScreen(
     val selectedSymbol = predictionUiState.selectedSymbol
     val baseSymbol = if (selectedSymbol.isBlank()) "\u2014" else ReferenceCoins.baseSymbol(selectedSymbol)
     val predictions = predictionUiState.predictions
-    val horizonFilter = predictionUiState.horizonFilter
+    val horizonFilter = normalizeUiHorizonFilter(predictionUiState.horizonFilter)
+    // UI-only horizon filtering: 1m and 30m stay stored and engine-evaluated, but are
+    // hidden from the ALL view and the chip strip. Counters and Cone use the same rows.
     val rows =
         remember(predictions, horizonFilter, selectedSymbol) {
             predictions
                 .filter { it.symbol.equals(selectedSymbol, ignoreCase = true) }
-                .filter { horizonFilter == "ALL" || it.horizonId == horizonFilter }
+                .filter { isHorizonVisibleInUi(it.horizonId, horizonFilter) }
         }
 
-    val binanceClient = remember { ResilientBinanceClient() }
+    val context = LocalContext.current
+    val binanceClient = remember(context) { ServiceLocator.graph(context).client }
     // Spot comes from the REST polling loop below; the duplicate ticker WebSocket is
     // removed so only the repository's stream owns a socket.
     var spotPrice by remember { mutableStateOf(uiState?.spotPrice ?: 0.0) }
@@ -110,6 +116,13 @@ fun PredictionScreen(
     var selectedPredictionId by remember { mutableStateOf<String?>(null) }
     var hoveredPredictionId by remember { mutableStateOf<String?>(null) }
     var settlementSnapshot by remember { mutableStateOf<SettlementSnapshot?>(null) }
+    var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            nowTickMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
     val isHistoricalLocked = settlementSnapshot != null
     val historicalLockedState = rememberUpdatedState(settlementSnapshot)
     var showCone by remember { mutableStateOf(true) }
@@ -290,26 +303,6 @@ fun PredictionScreen(
     ) {
         ChronosDownloadBanner(uiState = uiState, onRetry = { vm?.retryChronosDownload() })
 
-        if (isHistoricalLocked) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Historical mode locked",
-                    color = BrandAmber,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Button(onClick = {
-                    settlementSnapshot = null
-                    selectedPredictionId = null
-                }) {
-                    Text("Return to Live")
-                }
-            }
-        }
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -350,13 +343,39 @@ fun PredictionScreen(
         val nextStripRow = rows.getOrNull(stripIndex + 1)
         LaunchedEffect(stripRow?.id) { selectedPredictionId = null }
         val stripAligned = stripRow?.let { alignedFor(it) }
+        val stripRoundMatches =
+            stripRow != null &&
+                predictionUiState.predictionMarketSymbol?.equals(stripRow.symbol, ignoreCase = true) == true &&
+                predictionUiState.predictionMarketRoundEndMs == stripRow.targetTimestamp
+        val stripLiveOdds =
+            if (stripRow != null && stripRoundMatches) {
+                predictionUiState.freshBoundMarketOdds(
+                    symbol = stripRow.symbol,
+                    horizon = stripRow.horizonId,
+                    roundEndMs = stripRow.targetTimestamp,
+                    nowMs = nowTickMs,
+                )
+            } else {
+                null to null
+            }
+        val stripLiveUp = stripLiveOdds.first
+        val stripLiveDown = stripLiveOdds.second
 
         // Compare Predict.fun's market Up probability with Chronos-3's Spot Up probability
         // for the round shown in the Decision Strip. The market id is looked up in the
         // Predict.fun series rounds, so a changed series layout cannot break the quote.
-        LaunchedEffect(predictionViewModel, stripRow?.id, stripRow?.targetTimestamp, stripRow?.pUp) {
-            if (stripRow == null || selectedSymbol.isBlank()) {
-                predictionViewModel?.clearPredictionMarket()
+        LaunchedEffect(
+            predictionViewModel,
+            selectedSymbol,
+            stripRow?.id,
+            stripRow?.targetTimestamp,
+            stripRow?.pUp,
+            isHistoricalLocked,
+        ) {
+            if (isHistoricalLocked || stripRow == null || selectedSymbol.isBlank()) {
+                predictionViewModel?.clearPredictionMarket(
+                    if (isHistoricalLocked) "historical_locked" else "no_strip_row",
+                )
             } else {
                 predictionViewModel?.bindPredictionRound(
                     symbol = stripRow.symbol,
@@ -373,7 +392,10 @@ fun PredictionScreen(
             stripRow != null &&
                 predictionUiState.predictionMarketConnected &&
                 predictionUiState.predictionMarketSymbol?.equals(stripRow.symbol, ignoreCase = true) == true &&
-                predictionUiState.predictionMarketRoundEndMs == stripRow.targetTimestamp
+                predictionUiState.predictionMarketRoundEndMs == stripRow.targetTimestamp &&
+                predictionUiState.predictionMarketHorizon.equals(stripRow.horizonId, ignoreCase = true) &&
+                stripLiveUp != null &&
+                stripLiveDown != null
         LaunchedEffect(
             vm,
             stripRow?.id,
@@ -512,11 +534,6 @@ fun PredictionScreen(
         } // key(selectedSymbol)
 
         if (stripRow != null) {
-            val stripLiveRoundMatches =
-                predictionUiState.predictionMarketSymbol?.equals(stripRow.symbol, ignoreCase = true) == true &&
-                    predictionUiState.predictionMarketRoundEndMs == stripRow.targetTimestamp
-            val stripLiveUp = if (stripLiveRoundMatches) predictionUiState.marketImpliedUpProb else null
-            val stripLiveDown = if (stripLiveRoundMatches) predictionUiState.marketImpliedDownProb else null
             DecisionStrip(
                 symbol = selectedSymbol,
                 horizon = stripRow.horizonId,
@@ -537,12 +554,51 @@ fun PredictionScreen(
                 clockOffsetMs = clockOffsetMs,
                 hasNextRound = nextStripRow != null,
                 onSwitchToNextRound = if (nextStripRow != null) ({ stripIndex++ }) else null,
-                marketStatus = if (stripLiveRoundMatches) predictionUiState.predictionMarketStatus else null,
-                marketConnected = stripLiveRoundMatches && predictionUiState.predictionMarketConnected,
+                marketStatus = if (stripRoundMatches) predictionUiState.predictionMarketStatus else null,
+                marketConnected = stripLiveUp != null && stripLiveDown != null,
                 upDownHitCount = upDownHit.hits,
                 upDownTotal = upDownHit.total,
                 upDownHitRate = upDownHit.rate,
             )
+        }
+
+        // Compact historical lock bar: strictly between the Up/Down decision strip
+        // and the crosshair readout, never in the top header.
+        if (isHistoricalLocked) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(SurfaceContainerHigh)
+                        .border(1.dp, BrandAmber.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Historical mode locked",
+                    color = BrandAmber,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(BrandAccent)
+                            .clickable {
+                                settlementSnapshot = null
+                                selectedPredictionId = null
+                            }.padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "Return to Live",
+                        color = BrandDark,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
 
         // One presentation projection owns the card counts, so the readout and the
@@ -554,12 +610,23 @@ fun PredictionScreen(
         val selectedAligned = selectedRow?.let { alignedFor(it) }
 
         if (scryUiState.crosshairCardCount == 1) {
-            val selectedLiveRoundMatches =
+            val selectedRoundMatches =
                 selectedRow != null &&
                     predictionUiState.predictionMarketSymbol?.equals(selectedRow.symbol, ignoreCase = true) == true &&
                     predictionUiState.predictionMarketRoundEndMs == selectedRow.targetTimestamp
-            val selectedLiveUp = if (selectedLiveRoundMatches) predictionUiState.marketImpliedUpProb else null
-            val selectedLiveDown = if (selectedLiveRoundMatches) predictionUiState.marketImpliedDownProb else null
+            val selectedLiveOdds =
+                if (selectedRow != null && selectedRoundMatches) {
+                    predictionUiState.freshBoundMarketOdds(
+                        symbol = selectedRow.symbol,
+                        horizon = selectedRow.horizonId,
+                        roundEndMs = selectedRow.targetTimestamp,
+                        nowMs = nowTickMs,
+                    )
+                } else {
+                    null to null
+                }
+            val selectedLiveUp = selectedLiveOdds.first
+            val selectedLiveDown = selectedLiveOdds.second
             SelectedPointReadout(
                 prediction = selectedRow,
                 aligned = selectedAligned,
@@ -577,8 +644,8 @@ fun PredictionScreen(
                 isBasisStale = selectedAligned?.isBasisStale == true,
                 isHistoricalLocked = isHistoricalLocked,
                 settlementSnapshot = settlementSnapshot,
-                marketStatus = if (selectedLiveRoundMatches) predictionUiState.predictionMarketStatus else null,
-                marketConnected = selectedLiveRoundMatches && predictionUiState.predictionMarketConnected,
+                marketStatus = if (selectedRoundMatches) predictionUiState.predictionMarketStatus else null,
+                marketConnected = selectedLiveUp != null && selectedLiveDown != null,
                 oracleSourceLabel = selectedAligned?.oracleSource?.name ?: "NONE",
             )
         }

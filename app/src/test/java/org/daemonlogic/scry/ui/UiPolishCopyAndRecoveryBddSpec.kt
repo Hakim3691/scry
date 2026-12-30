@@ -190,7 +190,8 @@ class UiPolishCopyAndRecoveryBddSpec {
         composeRule.onNodeWithText(expectedTarget).assertExists()
         composeRule.onNodeWithText("Recorded Ask / Net Edge").assertExists()
         composeRule.onNodeWithText("Awaiting result", substring = true).assertExists()
-        composeRule.onNodeWithText("-- / +0.1234").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("-- / --").fetchSemanticsNodes().isNotEmpty())
+        composeRule.onAllNodesWithText("-- / +0.1234").assertCountEquals(0)
         composeRule.onAllNodesWithText("0.5200").assertCountEquals(0)
         composeRule.onAllNodesWithText("Breach").assertCountEquals(0)
         composeRule.onAllNodesWithText("Pending Settlement").assertCountEquals(0)
@@ -230,6 +231,21 @@ class UiPolishCopyAndRecoveryBddSpec {
         assertTrue(screen.contains("oracleBasisOffsetUsd = stripAligned?.oracleBasisOffsetUsd"))
         assertFalse(screen.contains("priceToBeat = alignedSpotState.priceToBeatSpotUsd"))
         assertTrue(screen.contains("LaunchedEffect(rows.isEmpty()) { if (rows.isEmpty()) stripIndex = 0 }"))
+    }
+
+    @Test
+    fun `historical lock bar sits between decision strip and crosshair readout`() {
+        val screen = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt").readText()
+        val header = screen.substring(0, screen.indexOf("CoinDropdown("))
+        assertFalse("Lock banner must not sit in the top header", header.contains("Historical mode locked"))
+        assertEquals("Lock banner must render once", 1, screen.split("Historical mode locked").size - 1)
+        val lockIndex = screen.indexOf("text = \"Historical mode locked\"")
+        val decisionIndex = screen.indexOf("DecisionStrip(")
+        val readoutIndex = screen.indexOf("SelectedPointReadout(")
+        assertTrue("Lock bar must follow the Up/Down decision strip", lockIndex > decisionIndex)
+        assertTrue("Lock bar must precede the crosshair readout", lockIndex < readoutIndex)
+        assertTrue(screen.contains("settlementSnapshot = null"))
+        assertTrue(screen.contains("selectedPredictionId = null"))
     }
 
     @Test

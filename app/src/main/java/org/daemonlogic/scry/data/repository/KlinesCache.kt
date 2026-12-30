@@ -40,5 +40,5 @@ open class KlinesCache(
         fetchedAtMs: Long?,
         nowMs: Long,
         ttlMs: Long,
-    ): Boolean = fetchedAtMs != null && (nowMs - fetchedAtMs) < ttlMs
+    ): Boolean = fetchedAtMs != null && nowMs - fetchedAtMs in 0 until ttlMs
 }

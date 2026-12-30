@@ -28,6 +28,15 @@ class PredictFunSeriesCacheTtlBddSpec {
     }
 
     @Test
+    fun `future zero and boundary timestamps are not fresh`() {
+        org.junit.Assert.assertFalse(
+            PredictFunClient.isSeriesCacheFresh(1_000L, 1_000L + PredictFunClient.SERIES_CACHE_MS),
+        )
+        org.junit.Assert.assertFalse(PredictFunClient.isSeriesCacheFresh(1_000L, 999L))
+        org.junit.Assert.assertFalse(PredictFunClient.isSeriesCacheFresh(0L, 1_000L))
+    }
+
+    @Test
     fun `empty http 200 does not poison ten minute cache`() =
         runTest {
             val server = MockWebServer()

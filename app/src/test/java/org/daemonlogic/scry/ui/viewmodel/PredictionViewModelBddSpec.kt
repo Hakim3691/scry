@@ -172,9 +172,9 @@ class PredictionViewModelBddSpec {
     fun `coin switch clears the old filter rows and counters`() {
         val vm = PredictionViewModel()
         vm.selectCoin("BTCUSDT")
-        vm.setHorizonFilter("1m")
-        vm.setPredictions(listOf(prediction("btc-1m", "BTCUSDT", "1m")))
-        assertEquals("1m", vm.uiState.value.horizonFilter)
+        vm.setHorizonFilter("1h")
+        vm.setPredictions(listOf(prediction("btc-1h", "BTCUSDT", "1h")))
+        assertEquals("1h", vm.uiState.value.horizonFilter)
         assertEquals(1, vm.uiState.value.pendingCount)
 
         vm.selectCoin("BNBUSDT")
@@ -189,6 +189,34 @@ class PredictionViewModelBddSpec {
         vm.setPredictions(listOf(prediction("bnb-5m", "BNBUSDT", "5m")))
         assertEquals(1, vm.uiState.value.pendingCount)
         assertEquals(0, vm.uiState.value.settledCount)
+    }
+
+    @Test
+    fun `hidden 1m and 30m filters fall back to ALL and stay out of visible counts`() {
+        val vm = PredictionViewModel()
+        vm.selectCoin("BTCUSDT")
+        vm.setHorizonFilter("1m")
+        assertEquals("ALL", vm.uiState.value.horizonFilter)
+        vm.setHorizonFilter("30m")
+        assertEquals("ALL", vm.uiState.value.horizonFilter)
+        vm.setPredictions(
+            listOf(
+                prediction("btc-1m", "BTCUSDT", "1m"),
+                prediction("btc-30m", "BTCUSDT", "30m"),
+                prediction("btc-5m", "BTCUSDT", "5m"),
+                prediction("btc-5m-settled", "BTCUSDT", "5m").copy(
+                    settled = true,
+                    inCone = true,
+                    realizedPrice = 101.0,
+                ),
+            ),
+        )
+
+        val state = vm.uiState.value
+        assertEquals("All stored rows remain available in state", 4, state.predictions.size)
+        assertEquals("1m and 30m rows stay out of pending counts", 1, state.pendingCount)
+        assertEquals("1m and 30m rows stay out of settled counts", 1, state.settledCount)
+        assertEquals(1, state.upDownTotal)
     }
 
     @Test

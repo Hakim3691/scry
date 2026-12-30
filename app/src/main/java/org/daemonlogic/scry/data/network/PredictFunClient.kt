@@ -111,7 +111,7 @@ class PredictFunClient(
             fetchedAtMs: Long,
             nowMs: Long,
             ttlMs: Long = SERIES_CACHE_MS,
-        ): Boolean = nowMs - fetchedAtMs <= ttlMs
+        ): Boolean = fetchedAtMs > 0L && nowMs - fetchedAtMs in 0 until ttlMs
 
         private const val THROTTLE_MS = 250L
 
@@ -249,8 +249,9 @@ class PredictFunClient(
         val normalizedSymbol = normalizeBaseAsset(symbol)
         val horizonSeconds = horizonSecondsOf(horizon)
         val negativeKey = "$normalizedSymbol|$horizonSeconds"
+        val nowMs = System.currentTimeMillis()
         negativeCache[negativeKey]?.let { (cached, expiresAtMs) ->
-            if (System.currentTimeMillis() <= expiresAtMs) {
+            if (nowMs <= expiresAtMs && expiresAtMs - nowMs <= NEGATIVE_CACHE_MS) {
                 if (BuildConfig.DEBUG) Log.d(TAG, "NEGATIVE_CACHE_HIT: key=$negativeKey")
                 lastRoundLookupResult = cached
                 return cached
@@ -387,7 +388,7 @@ class PredictFunClient(
         seriesCatalogMutex.withLock {
             val now = System.currentTimeMillis()
             val dao = seriesCatalogDao
-            if (dao != null && (seriesCache.isEmpty() || now - seriesCacheAtMs > SERIES_CACHE_MS)) {
+            if (dao != null && (seriesCache.isEmpty() || !isSeriesCacheFresh(seriesCacheAtMs, now))) {
                 val cached = runCatching { dao.getAll() }.getOrNull().orEmpty()
                 val validCached =
                     cached.mapNotNull { row ->
@@ -397,7 +398,7 @@ class PredictFunClient(
                     val fetchedAtMsList =
                         validCached.mapNotNull { entry -> cached.firstOrNull { it.slug == entry.slug }?.fetchedAtMs }
                     val fetchedAt = fetchedAtMsList.maxOrNull() ?: cached.maxOfOrNull { it.fetchedAtMs } ?: 0L
-                    if (now - fetchedAt <= SERIES_CACHE_MS) {
+                    if (isSeriesCacheFresh(fetchedAt, now)) {
                         seriesCache = validCached
                         seriesCacheAtMs = fetchedAt
                         seriesCacheStale = false
@@ -409,10 +410,10 @@ class PredictFunClient(
                 if (BuildConfig.DEBUG) Log.d(TAG, "SERIES_EMPTY_RETRY_WAIT")
                 return@withLock
             }
-            if (seriesCache.isNotEmpty() && now - seriesCacheAtMs <= SERIES_CACHE_MS) {
+            if (seriesCache.isNotEmpty() && isSeriesCacheFresh(seriesCacheAtMs, now)) {
                 return@withLock
             }
-            if (seriesCache.isEmpty() && seriesCacheAtMs > 0L && now - seriesCacheAtMs <= EMPTY_SERIES_RETRY_MS) {
+            if (seriesCache.isEmpty() && isSeriesCacheFresh(seriesCacheAtMs, now, EMPTY_SERIES_RETRY_MS)) {
                 return@withLock
             }
             Log.d(TAG, "SERIES_NETWORK_FETCH: /v1/series")
@@ -701,29 +702,59 @@ class PredictFunClient(
         if (ts < lastSeenTimestampMs) return
         lastSeenTimestampMs = ts
 
-        val quotes = outcomeQuotes(data)
-        val upProb = quotes.upMid ?: upProbOf(data) ?: return
+        val snapshot = snapshotFromPayload(data, marketId, chronosSpotUpProb, ts) ?: return
 
         val now = System.currentTimeMillis()
         if (now - lastEmitMs < THROTTLE_MS) return
         lastEmitMs = now
 
-        _snapshot.value =
-            PredictionMarketSnapshot(
-                marketId = data.optString("marketId", marketId),
-                marketImpliedUpProb = upProb.coerceIn(0.0, 1.0),
-                chronosSpotUpProb = chronosSpotUpProb,
-                updateTimestampMs = ts,
-                endsAtMs = data.optLong("endsAt", 0L).takeIf { it > 0L },
-                status = data.optString("status").takeIf { it.isNotBlank() },
-                decimalPrecision = data.optInt("decimalPrecision", -1).takeIf { it >= 0 },
-                feeRateBps = data.optInt("feeRateBps", -1).takeIf { it >= 0 },
-                upBestBid = quotes.upBid,
-                upBestAsk = quotes.upAsk,
-                downBestBid = quotes.downBid,
-                downBestAsk = quotes.downAsk,
-                marketImpliedDownProb = quotes.downMid,
-            )
+        _snapshot.value = snapshot
+    }
+
+    /**
+     * Parses one quote payload into a snapshot without touching socket state.
+     *
+     * Side identity is preserved: `Up`/`Yes` maps only to the Up quotes and
+     * `Down`/`No` only to the Down quotes, even when the outcomes array arrives in
+     * reverse order or with an extreme 93.50 / 6.50 book.
+     */
+    internal fun snapshotFromPayload(
+        data: JSONObject,
+        fallbackMarketId: String = "",
+        chronosSpotUpProb: Double = 0.5,
+        defaultTimestampMs: Long = System.currentTimeMillis(),
+    ): PredictionMarketSnapshot? {
+        val ts =
+            data
+                .optLong("updateTimestampMs", 0L)
+                .takeIf { it > 0L }
+                ?: data.optLong("timestamp", 0L).takeIf { it > 0L }
+                ?: data.optLong("ts", 0L).takeIf { it > 0L }
+                ?: defaultTimestampMs
+        val quotes = outcomeQuotes(data)
+        // Prefer a real outcome-derived value. A single-sided quote still emits so the
+        // view model can reject it fail-closed and log the partial state.
+        val upProb =
+            quotes.upMid
+                ?: quotes.upAsk
+                ?: quotes.upBid
+                ?: upProbOf(data)
+                ?: return null
+        return PredictionMarketSnapshot(
+            marketId = data.optString("marketId", fallbackMarketId),
+            marketImpliedUpProb = upProb.coerceIn(0.0, 1.0),
+            chronosSpotUpProb = chronosSpotUpProb,
+            updateTimestampMs = ts,
+            endsAtMs = data.optLong("endsAt", 0L).takeIf { it > 0L },
+            status = data.optString("status").takeIf { it.isNotBlank() },
+            decimalPrecision = data.optInt("decimalPrecision", -1).takeIf { it >= 0 },
+            feeRateBps = data.optInt("feeRateBps", -1).takeIf { it >= 0 },
+            upBestBid = quotes.upBid,
+            upBestAsk = quotes.upAsk,
+            downBestBid = quotes.downBid,
+            downBestAsk = quotes.downAsk,
+            marketImpliedDownProb = quotes.downMid,
+        )
     }
 
     /**
@@ -752,35 +783,65 @@ class PredictFunClient(
         val downMid: Double? get() = if (downBid != null && downAsk != null) (downBid + downAsk) / 2.0 else null
     }
 
+    private enum class OutcomeSide { UP, DOWN, UNKNOWN }
+
+    /** Side of one outcome; an explicit name beats the numeric indexSet so sides never flip. */
+    private fun outcomeSide(
+        name: String,
+        indexSet: Int,
+    ): OutcomeSide {
+        val normalized = name.trim().lowercase(java.util.Locale.US)
+        return when {
+            normalized == "up" || normalized == "yes" || normalized == "higher" || normalized == "above" -> OutcomeSide.UP
+            normalized == "down" || normalized == "no" || normalized == "lower" || normalized == "below" -> OutcomeSide.DOWN
+            normalized.contains("down") -> OutcomeSide.DOWN
+            normalized.contains("up") -> OutcomeSide.UP
+            indexSet == 1 -> OutcomeSide.UP
+            indexSet == 2 -> OutcomeSide.DOWN
+            else -> OutcomeSide.UNKNOWN
+        }
+    }
+
     /** Parse `outcomes[]` (bestBid/bestAsk per outcome) by name or indexSet. */
     private fun outcomeQuotes(data: JSONObject): OutcomeQuotes {
-        val outcomes = data.optJSONArray("outcomes") ?: return OutcomeQuotes()
+        val outcomes = data.optJSONArray("outcomes")
         var upBid: Double? = null
         var upAsk: Double? = null
         var downBid: Double? = null
         var downAsk: Double? = null
-        for (i in 0 until outcomes.length()) {
-            val outcome = outcomes.optJSONObject(i) ?: continue
-            val name = outcome.optString("name").lowercase(java.util.Locale.US)
-            val indexSet = outcome.optInt("indexSet", -1)
-            val isUp = name == "up" || name.contains("up") || indexSet == 1
-            val isDown = name == "down" || name.contains("down") || indexSet == 2
-            val bid = priceOf(outcome, "bestBid", "bestBidPrice", "bid", "bidPrice")
-            val ask = priceOf(outcome, "bestAsk", "bestAskPrice", "ask", "askPrice")
-            if (isUp) {
-                if (upBid == null) upBid = bid
-                if (upAsk == null) upAsk = ask
-            } else if (isDown) {
-                if (downBid == null) downBid = bid
-                if (downAsk == null) downAsk = ask
+        var matchedAnyOutcome = false
+        if (outcomes != null) {
+            for (i in 0 until outcomes.length()) {
+                val outcome = outcomes.optJSONObject(i) ?: continue
+                val name = outcome.optString("name")
+                val indexSet = outcome.optInt("indexSet", -1)
+                val bid = priceOf(outcome, "bestBid", "bestBidPrice", "bid", "bidPrice")
+                val ask = priceOf(outcome, "bestAsk", "bestAskPrice", "ask", "askPrice")
+                when (outcomeSide(name, indexSet)) {
+                    OutcomeSide.UP -> {
+                        matchedAnyOutcome = true
+                        if (upBid == null) upBid = bid
+                        if (upAsk == null) upAsk = ask
+                    }
+                    OutcomeSide.DOWN -> {
+                        matchedAnyOutcome = true
+                        if (downBid == null) downBid = bid
+                        if (downAsk == null) downAsk = ask
+                    }
+                    OutcomeSide.UNKNOWN -> { }
+                }
             }
         }
-        // Fall back to top-level bestBid/bestAsk when no outcomes array matched.
-        if (upBid == null && upAsk == null && downBid == null && downAsk == null) {
-            val topBid = priceOf(data, "bestBid", "bestBidPrice", "bid", "bidPrice")
-            val topAsk = priceOf(data, "bestAsk", "bestAskPrice", "ask", "askPrice")
-            upBid = topBid
-            upAsk = topAsk
+        // Only fall back to top-level fields when no explicit outcome side matched.
+        if (!matchedAnyOutcome) {
+            val topUpBid = priceOf(data, "upBestBid", "upBid", "yesBestBid", "yesBid")
+            val topUpAsk = priceOf(data, "upBestAsk", "upAsk", "yesBestAsk", "yesAsk")
+            val topDownBid = priceOf(data, "downBestBid", "downBid", "noBestBid", "noBid")
+            val topDownAsk = priceOf(data, "downBestAsk", "downAsk", "noBestAsk", "noAsk")
+            upBid = topUpBid ?: priceOf(data, "bestBid", "bestBidPrice", "bid", "bidPrice")
+            upAsk = topUpAsk ?: priceOf(data, "bestAsk", "bestAskPrice", "ask", "askPrice")
+            downBid = topDownBid
+            downAsk = topDownAsk
         }
         return OutcomeQuotes(upBid = upBid, upAsk = upAsk, downBid = downBid, downAsk = downAsk)
     }

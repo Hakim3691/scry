@@ -11,6 +11,7 @@ internal fun marketStatusLabel(status: String?): String {
         raw.equals("MISSING_API_KEY", ignoreCase = true) -> "Not configured"
         raw.equals("INVALID_PARAMS", ignoreCase = true) -> "Unavailable"
         raw.equals("Stale", ignoreCase = true) -> "Quote delayed"
+        raw.equals("PARTIAL_QUOTE", ignoreCase = true) -> "Quote unavailable"
         raw.startsWith("Connecting", ignoreCase = true) -> "Connecting"
         raw.contains("unsupported horizon", ignoreCase = true) ||
             raw.contains("unsupported timeframe", ignoreCase = true) -> "Not on this timeframe"
@@ -32,6 +33,7 @@ internal fun marketStatusDetail(status: String?): String {
         raw.equals("MISSING_API_KEY", ignoreCase = true) -> "Add a Predict.fun API key to load live odds."
         raw.equals("INVALID_PARAMS", ignoreCase = true) -> "This market round could not be loaded."
         raw.equals("Stale", ignoreCase = true) -> "The live quote stopped updating."
+        raw.equals("PARTIAL_QUOTE", ignoreCase = true) -> "Both sides of the market quote are required."
         raw.startsWith("Connecting", ignoreCase = true) -> "Connecting to the market."
         raw.contains("unsupported horizon", ignoreCase = true) ||
             raw.contains("unsupported timeframe", ignoreCase = true) -> "This market does not offer this timeframe."

@@ -19,3 +19,19 @@ fun resolveObservedMarketOdds(
     val resolvedDown = validDown ?: resolvedUp?.let { 1.0 - it }
     return resolvedUp to resolvedDown
 }
+
+/**
+ * Net edge is displayable only when a complete Up/Down quote pair is bound.
+ *
+ * An unbound, partial, or expired quote means no market edge exists, so the UI shows
+ * `--` instead of a positive value from the modelled baseline. This never invents an
+ * odds value.
+ */
+fun resolveDisplayNetEdge(
+    netEdge: Double?,
+    upProb: Double?,
+    downProb: Double?,
+): Double? {
+    if (upProb.validMarketOddsOrNull() == null || downProb.validMarketOddsOrNull() == null) return null
+    return netEdge?.takeIf { it.isFinite() }
+}

@@ -45,7 +45,10 @@ import kotlinx.coroutines.isActive
 import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.alignment.AlignedPrediction
+import org.daemonlogic.scry.domain.resolveDisplayNetEdge
+import org.daemonlogic.scry.domain.resolveObservedMarketOdds
 import org.daemonlogic.scry.domain.validMarketOddsOrNull
+import org.daemonlogic.scry.ui.model.UI_HORIZON_CHIPS
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
@@ -188,7 +191,8 @@ fun PredictionLedgerSection(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf("ALL", "1m", "5m", "15m", "30m", "1h").forEach { h ->
+            // UI-only filtering: 1m and 30m stay stored and engine-evaluated.
+            UI_HORIZON_CHIPS.forEach { h ->
                 val isSelected = horizonFilter == h
                 val shape = RoundedCornerShape(8.dp)
                 Box(
@@ -415,8 +419,11 @@ private fun ExpandedRowCard(
             item.inCone == true -> BrandAccent
             else -> BrandBearish
         }
-    val yesAsk = item.marketYesAskPrice.validMarketOddsOrNull()?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-    val netEdge = String.format(Locale.US, "%+.4f", item.netEdge)
+    val yesAsk = item.marketYesAskPrice.validMarketOddsOrNull()
+    val (boundUp, boundDown) = resolveObservedMarketOdds(item.marketYesAskPrice, item.marketDownAskPrice)
+    val displayedNetEdge = resolveDisplayNetEdge(item.netEdge, boundUp, boundDown)
+    val yesAskText = yesAsk?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+    val netEdge = displayedNetEdge?.let { String.format(Locale.US, "%+.4f", it) } ?: "--"
     val brier = item.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
     val logLoss = item.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
 
@@ -447,7 +454,7 @@ private fun ExpandedRowCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ExpandedCell(
                 label = "Recorded Ask / Net Edge",
-                value = "$yesAsk / $netEdge",
+                value = "$yesAskText / $netEdge",
                 color = BrandAccent,
                 modifier = Modifier.weight(1f),
             )
