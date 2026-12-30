@@ -230,6 +230,8 @@ object PredictionTelemetryCalculator {
         lowerBound: Double,
         storedPUp: Double,
         realizedPrice: Double,
+        realizedVenuePrice: Double = realizedPrice,
+        venuePriceToBeat: Double = basePrice,
         storedMarketAsk: Double? = null,
         storedGateReason: String = "",
         oracleBasisOffsetUsd: Double = 0.0,
@@ -246,7 +248,7 @@ object PredictionTelemetryCalculator {
                 storedGateReason = storedGateReason,
                 oracleBasisOffsetUsd = oracleBasisOffsetUsd,
             )
-        val outcome = if (realizedPrice > basePrice) 1.0 else 0.0
+        val outcome = if (actualDirection(realizedVenuePrice, venuePriceToBeat) == "UP") 1.0 else 0.0
         return SettledTelemetry(
             pUp = restored.pUp,
             pDown = restored.pDown,

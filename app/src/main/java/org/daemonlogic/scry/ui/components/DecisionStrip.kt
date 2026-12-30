@@ -120,8 +120,9 @@ fun DecisionStrip(
     val marketDegraded = !marketConnected && !marketStatus.isNullOrBlank()
     val quoteIsStale = effectiveMarketUpProb != null && (!usingLiveOdds || marketDegraded)
 
-    val favoredUp = result.bestSide == "UP" || (result.bestSide == "NONE" && pUp >= pDown)
     val gateText = friendlyGateReason(gateReason.ifBlank { result.guardrailReason })
+    val gateReady = gateText == "Ready"
+    val favoredUp = gateReady && (result.bestSide == "UP" || (result.bestSide == "NONE" && pUp >= pDown))
     val marketLabel = if (marketConnected) "LIVE" else marketStatusLabel(marketStatus)
     val marketColor =
         when {
@@ -151,7 +152,7 @@ fun DecisionStrip(
                 marketPercent = effectiveMarketUpProb?.let { it * 100.0 },
                 marketStale = quoteIsStale,
                 accent = BrandBullish,
-                highlighted = favoredUp,
+                highlighted = gateReady && favoredUp,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             DirectionTile(
@@ -162,7 +163,7 @@ fun DecisionStrip(
                     effectiveMarketDownProb?.let { it * 100.0 },
                 marketStale = quoteIsStale,
                 accent = BrandBearish,
-                highlighted = !favoredUp,
+                highlighted = gateReady && !favoredUp,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         }

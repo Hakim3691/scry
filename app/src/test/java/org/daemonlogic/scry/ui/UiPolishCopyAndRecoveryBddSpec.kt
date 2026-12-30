@@ -225,7 +225,7 @@ class UiPolishCopyAndRecoveryBddSpec {
     fun `prediction screen binds strip header and decision strip to the same selected row`() {
         val screen = repoFile("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt").readText()
         assertTrue(screen.contains("val stripAligned = stripRow?.let { alignedFor(it) }"))
-        assertTrue(screen.contains("priceToBeat = stripAligned?.priceToBeatSpotUsd ?: stripRow?.basePrice"))
+        assertTrue(screen.contains("priceToBeat = stripRow?.venuePriceToBeat ?: stripAligned?.priceToBeatSpotUsd ?: stripRow?.basePrice"))
         assertTrue(screen.contains("spotDeltaToTargetUsd = stripAligned?.spotDeltaToTargetUsd"))
         assertTrue(screen.contains("oracleBasisOffsetUsd = stripAligned?.oracleBasisOffsetUsd"))
         assertFalse(screen.contains("priceToBeat = alignedSpotState.priceToBeatSpotUsd"))

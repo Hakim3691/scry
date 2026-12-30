@@ -2185,6 +2185,18 @@ class AlphaPulseRepository(
                 .take(CATALOGUE_CANDIDATE_LIMIT)
         }.getOrDefault(emptyList())
 
+    /**
+     * Sign/provisional-spot sanity note (Scry audit):
+     * - tsfmForecaster is fail-closed: a null/invalid forecast is excluded from the ensemble
+     *   instead of inventing a synthetic signal, so muP/weights simply score on fewer legs.
+     * - muRealized = ln(currentSpot / basePrice) / minutes is positive when price rose;
+     *   errorMu = muRealized - muPredicted drives driftBias += learningRate * errorMu toward
+     *   the realized move, and the meta-label success test compares the move sign to the signal sign.
+     * - PROVISIONAL_SPOT: realizedPrice = venueFinalPrice (Predict.fun round) when readable,
+     *   else currentSpot (Binance spot); grading direction uses actualDirection(realized, venuePriceToBeat).
+     *   lastAuditSpot reuses the last valid spot when the ticker read is bad, so settlement is not stalled.
+     *   Cone hit (inCone) and errorDollar are still measured against the Binance spot.
+     */
     private suspend fun auditAndSelfTrain(
         symbol: String,
         currentSpot: Double,
@@ -2210,6 +2222,13 @@ class AlphaPulseRepository(
         android.util.Log.d(TAG, "auditAndSelfTrain: settling ${pendingList.size} rows at spot=$currentSpot")
 
         for (item in pendingList) {
+            // Grade the venue outcome from Predict.fun's final price when it is available;
+            // fall back to the Binance spot only when the venue round is unreadable.
+            val venueFinalPrice =
+                runCatching {
+                    ServiceLocator.predictFun.resolveRoundMatch(item.symbol, item.horizonId, item.targetTimestamp)?.venueFinalPrice
+                }.getOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+            val realizedPrice = venueFinalPrice ?: currentSpot
             val errorDollar = currentSpot - item.predictedPrice
             val errorPct = (errorDollar / currentSpot) * 100.0
             val inCone = currentSpot >= item.lowerBound && currentSpot <= item.upperBound
@@ -2263,7 +2282,9 @@ class AlphaPulseRepository(
                     upperBound = item.upperBound,
                     lowerBound = item.lowerBound,
                     storedPUp = item.pUp,
-                    realizedPrice = currentSpot,
+                    realizedPrice = realizedPrice,
+                    realizedVenuePrice = realizedPrice,
+                    venuePriceToBeat = item.venuePriceToBeat ?: item.basePrice,
                     // Telemetry netEdge keeps its modelled baseline; observed market odds
                     // live in marketYesAskPrice/marketDownAskPrice and are not overwritten.
                     storedMarketAsk = null,
@@ -2278,7 +2299,7 @@ class AlphaPulseRepository(
             val updated =
                 item.copy(
                     settled = true,
-                    realizedPrice = currentSpot,
+                    realizedPrice = realizedPrice,
                     errorDollar = errorDollar,
                     errorPct = errorPct,
                     inCone = inCone,

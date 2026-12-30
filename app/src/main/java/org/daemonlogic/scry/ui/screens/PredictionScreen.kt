@@ -348,6 +348,7 @@ fun PredictionScreen(
         LaunchedEffect(rows.isEmpty()) { if (rows.isEmpty()) stripIndex = 0 }
         val stripRow = rows.getOrNull(stripIndex) ?: rows.firstOrNull()
         val nextStripRow = rows.getOrNull(stripIndex + 1)
+        LaunchedEffect(stripRow?.id) { selectedPredictionId = null }
         val stripAligned = stripRow?.let { alignedFor(it) }
 
         // Compare Predict.fun's market Up probability with Chronos-3's Spot Up probability
@@ -393,7 +394,7 @@ fun PredictionScreen(
         val glanceHorizon =
             stripRow?.horizonId ?: horizonFilter.takeIf { it != "ALL" } ?: "--"
         HeaderStrip(
-            priceToBeat = stripAligned?.priceToBeatSpotUsd ?: stripRow?.basePrice,
+            priceToBeat = stripRow?.venuePriceToBeat ?: stripAligned?.priceToBeatSpotUsd ?: stripRow?.basePrice,
             roundStartMs = stripRow?.let { it.targetTimestamp - it.minutes * 60_000L } ?: 0L,
             roundEndMs = stripRow?.targetTimestamp ?: 0L,
             spotPrice = alignedSpot,
@@ -519,7 +520,7 @@ fun PredictionScreen(
             DecisionStrip(
                 symbol = selectedSymbol,
                 horizon = stripRow.horizonId,
-                priceToBeat = stripAligned?.priceToBeatSpotUsd ?: stripRow.basePrice,
+                priceToBeat = stripRow.venuePriceToBeat ?: stripAligned?.priceToBeatSpotUsd ?: stripRow.basePrice,
                 marketYesAskPrice = stripRow.marketYesAskPrice,
                 spotDeltaToTargetUsd = stripAligned?.spotDeltaToTargetUsd,
                 oracleBasisOffsetUsd = stripAligned?.oracleBasisOffsetUsd,

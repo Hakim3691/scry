@@ -32,12 +32,16 @@ data class RoundMatch(
     val marketId: String,
     val slug: String,
     val startPrice: Double? = null,
+    val endPrice: Double? = null,
     val endsAtMs: Long,
     val symbol: String? = null,
     val intervalSeconds: Int? = null,
 ) {
     /** Alias for [startPrice], which is Predict.fun's venue start price. */
     val venueStartPrice: Double? get() = startPrice
+
+    /** Alias for [endPrice], which is Predict.fun's venue final price. */
+    val venueFinalPrice: Double? get() = endPrice
 }
 
 /** HTTP failure carrying status, body, and optional API/rate-limit metadata. */
@@ -548,6 +552,7 @@ class PredictFunClient(
                 marketId = candidate.id,
                 slug = candidate.seriesSlug.orEmpty(),
                 startPrice = candidate.startPrice,
+                endPrice = candidate.endPrice,
                 endsAtMs = candidate.endsAtMs ?: roundEndMsNorm,
                 symbol = wanted,
                 intervalSeconds = null,
@@ -898,6 +903,7 @@ class PredictFunClient(
         val priceFeedSymbol: String? = null,
         val variantData: JSONObject? = null,
         val startPrice: Double? = null,
+        val endPrice: Double? = null,
     )
 
     /** Maps a cached series entry to the strict resolver's descriptor. */
@@ -1024,9 +1030,35 @@ class PredictFunClient(
                     ?: round.optString("priceFeedSymbol").takeIf { it.isNotBlank() },
             variantData = vd,
             startPrice = vd?.optDouble("startPrice", Double.NaN)?.takeIf { !it.isNaN() },
+            endPrice = endPriceOf(market, round, vd),
         )
         // Open rounds have null startPrice/endPrice: keep Binance Spot as the live inference/chart
         // feed and mark oracleBasisOffsetUsd stale/unavailable instead of an unanchored offset.
+    }
+
+    private fun endPriceOf(
+        market: JSONObject,
+        round: JSONObject,
+        vd: JSONObject?,
+    ): Double? {
+        val keys =
+            listOf(
+                "endPrice",
+                "finalPrice",
+                "closePrice",
+                "end_price",
+                "final_price",
+                "close_price",
+                "outcomePrice",
+                "settlementPrice",
+                "resolvedPrice",
+                "end",
+            )
+        return listOf(vd, market, round).firstNotNullOfOrNull { obj ->
+            keys.firstNotNullOfOrNull { key ->
+                obj?.optDouble(key, Double.NaN)?.takeIf { it.isFinite() && it > 0.0 }
+            }
+        }
     }
 
     private fun dataArray(payload: String): JSONArray? {

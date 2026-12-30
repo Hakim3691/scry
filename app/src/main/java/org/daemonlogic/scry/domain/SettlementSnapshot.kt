@@ -43,7 +43,7 @@ fun PredictionEntity.toSettlementSnapshot(): SettlementSnapshot {
         openPrice = basePrice,
         oraclePrice = basePrice,
         openOraclePrice = basePrice,
-        priceToBeat = basePrice,
+        priceToBeat = venuePriceToBeat ?: basePrice,
         basePrice = basePrice,
         realizedPrice = realizedPrice,
         predictedPrice = predictedPrice,

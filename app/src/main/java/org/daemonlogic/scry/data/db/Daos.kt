@@ -41,7 +41,8 @@ interface PredictionDao {
 
     /** Records the first observed quote for a pending row; later quotes do not overwrite it. */
     @Query(
-        "UPDATE predictions SET marketYesAskPrice = :up, marketDownAskPrice = :down " +
+        "UPDATE predictions SET marketYesAskPrice = :up, marketDownAskPrice = :down, " +
+            "netEdge = abs(pUp - :up) - 0.01 " +
             "WHERE id = :id AND settled = 0 AND marketYesAskPrice IS NULL AND marketDownAskPrice IS NULL",
     )
     suspend fun recordObservedMarketQuote(

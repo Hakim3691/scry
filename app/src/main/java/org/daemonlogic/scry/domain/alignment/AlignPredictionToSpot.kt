@@ -146,7 +146,7 @@ fun alignPredictionToSpot(
     // Target is anchored on the price to beat (previous-horizon close), not the model
     // forecast. When a basis is present the previous close is oracle-anchored; the
     // spot-equivalent target keeps the basis as a separate spread.
-    val priceToBeatSpot = prediction.basePrice
+    val priceToBeatSpot = prediction.venuePriceToBeat ?: prediction.basePrice
     val targetSpotEquivalent = priceToBeatSpot
     val spotDelta = currentSpot - targetSpotEquivalent
 
