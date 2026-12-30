@@ -58,6 +58,7 @@ open class ResilientBinanceClient(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     companion object {
+        private const val TAG = "ResilientBinanceClient"
         private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
         private const val MAX_DELTA_PAGES = 8
         private const val CLOCK_SYNC_TTL_MS = 5L * 60L * 1000L
@@ -108,12 +109,61 @@ open class ResilientBinanceClient(
             "https://api3.binance.com",
         )
 
+    private fun queryParams(path: String): Map<String, String> =
+        path
+            .substringAfter("?", "")
+            .split("&")
+            .mapNotNull { part ->
+                val key = part.substringBefore("=", "").trim()
+                if (key.isBlank()) null else key to part.substringAfter("=", "")
+            }.toMap()
+
+    private fun inferredCacheKey(
+        endpoint: String,
+        params: Map<String, String>,
+    ): String =
+        when {
+            endpoint.startsWith("/api/v3/klines") -> "${params["symbol"].orEmpty()}|${params["interval"].orEmpty()}|klines"
+            endpoint.startsWith("/api/v3/depth") -> "${params["symbol"].orEmpty()}|depth"
+            endpoint.startsWith("/api/v3/ticker/price") -> "${params["symbol"].orEmpty()}|ticker_price"
+            endpoint.startsWith("/api/v3/ticker/24hr") -> "${params["symbol"] ?: "ALL"}|ticker_24hr"
+            endpoint.startsWith("/api/v3/exchangeInfo") -> "ALL|exchangeInfo"
+            endpoint.startsWith("/api/v3/time") -> "server|time"
+            else -> "direct"
+        }
+
+    private fun logDataApi(
+        action: String,
+        path: String,
+        cacheKey: String,
+        ttlRemainingMs: Long,
+        reason: String,
+        bytes: Long = 0L,
+        status: String = "-",
+        host: String = "-",
+    ) {
+        val endpoint = path.substringBefore("?").ifBlank { path }
+        val query = path.substringAfter("?", "")
+        val params = queryParams(path)
+        Log.d(
+            TAG,
+            "DATA_API action=$action endpoint=$endpoint query=$query " +
+                "limit=${params["limit"] ?: "-"} startTime=${params["startTime"] ?: "-"} " +
+                "endTime=${params["endTime"] ?: "-"} cacheKey=$cacheKey " +
+                "ttlRemainingMs=$ttlRemainingMs reason=$reason bytes=$bytes status=$status host=$host",
+        )
+    }
+
     suspend fun getJsonString(path: String): String =
         withContext(Dispatchers.IO) {
             var lastException: Exception? = null
+            val endpoint = path.substringBefore("?").ifBlank { path }
+            val params = queryParams(path)
+            val cacheKey = inferredCacheKey(endpoint, params)
 
             for (baseUrl in spotEndpoints) {
                 val url = baseUrl + path
+                val host = baseUrl.removePrefix("https://")
                 try {
                     val request =
                         Request
@@ -127,19 +177,55 @@ open class ResilientBinanceClient(
                         if (response.isSuccessful) {
                             val body = response.body?.string()?.trim()
                             if (!body.isNullOrBlank() && !body.startsWith("<")) {
+                                logDataApi(
+                                    action = "request",
+                                    path = path,
+                                    cacheKey = cacheKey,
+                                    ttlRemainingMs = -1L,
+                                    reason = "network_request",
+                                    bytes = body.toByteArray(Charsets.UTF_8).size.toLong(),
+                                    status = response.code.toString(),
+                                    host = host,
+                                )
                                 return@withContext body
                             } else {
                                 val preview = body?.take(30) ?: "empty"
+                                logDataApi(
+                                    action = "request_failed",
+                                    path = path,
+                                    cacheKey = cacheKey,
+                                    ttlRemainingMs = -1L,
+                                    reason = "non_json_response",
+                                    status = response.code.toString(),
+                                    host = host,
+                                )
                                 lastException = IOException("Non-JSON HTML response ($preview) from $url")
                             }
                         } else {
+                            logDataApi(
+                                action = "request_failed",
+                                path = path,
+                                cacheKey = cacheKey,
+                                ttlRemainingMs = -1L,
+                                reason = "http_error",
+                                status = response.code.toString(),
+                                host = host,
+                            )
                             val msg = "HTTP ${response.code} from spot mirror $url"
-                            Log.d("ResilientBinanceClient", msg)
+                            Log.d(TAG, msg)
                             lastException = IOException(msg)
                         }
                     }
                 } catch (e: Exception) {
-                    Log.d("ResilientBinanceClient", "Spot mirror failed on $url: ${e.message}")
+                    logDataApi(
+                        action = "request_failed",
+                        path = path,
+                        cacheKey = cacheKey,
+                        ttlRemainingMs = -1L,
+                        reason = e.javaClass.simpleName,
+                        host = host,
+                    )
+                    Log.d(TAG, "Spot mirror failed on $url: ${e.message}")
                     lastException = e
                 }
             }
@@ -352,6 +438,8 @@ open class ResilientBinanceClient(
         latestOpenMs: Long,
         now: Long,
         merged: MutableMap<Long, StoredKline>,
+        cacheKey: String,
+        ttlRemainingMs: Long,
         maxPages: Int = MAX_DELTA_PAGES,
     ): List<Kline> {
         val stepMs = intervalMs(interval)
@@ -365,6 +453,7 @@ open class ResilientBinanceClient(
             val path =
                 "/api/v3/klines?symbol=$symbol&interval=$interval" +
                     "&startTime=$start&limit=$limit"
+            logDataApi("cache_miss", path, cacheKey, ttlRemainingMs, "forward_delta")
             val parsed = parseKlineArray(getJsonArray(path))
             if (parsed.isEmpty()) break
             parsed.forEach {
@@ -388,6 +477,9 @@ open class ResilientBinanceClient(
         pageSize: Int,
         now: Long,
         merged: MutableMap<Long, StoredKline>,
+        cacheKey: String,
+        ttlRemainingMs: Long,
+        auditReason: String,
     ): List<Kline> {
         val fetched = mutableListOf<Kline>()
         var endTime = oldestOpenMs?.let { it - 1L }
@@ -397,6 +489,7 @@ open class ResilientBinanceClient(
             pages++
             val base = "/api/v3/klines?symbol=$symbol&interval=$interval&limit=$pageSize"
             val path = if (endTime != null) "$base&endTime=$endTime" else base
+            logDataApi("cache_miss", path, cacheKey, ttlRemainingMs, auditReason)
             val parsed = parseKlineArray(getJsonArray(path))
             if (parsed.isEmpty()) break
             parsed.forEach {
@@ -433,16 +526,31 @@ open class ResilientBinanceClient(
             val cached = readCachedKlines(symbol, interval)
             if (cached.isNotEmpty()) {
                 val latest = cached.last()
+                val ttlRemainingMs = (ttlMs - (now - latest.fetchedAtMs)).coerceAtLeast(0L)
                 if (isKlineCacheFresh(now, latest, stepMs, ttlMs)) {
+                    logDataApi(
+                        "cache_hit",
+                        "/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit",
+                        key,
+                        ttlRemainingMs,
+                        "fresh_newest_bar",
+                    )
                     return@withLock cached.takeLast(limit).map { it.kline }
                 }
+                logDataApi(
+                    "cache_miss",
+                    "/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit",
+                    key,
+                    ttlRemainingMs,
+                    "stale_newest_bar",
+                )
                 val merged =
                     linkedMapOf<Long, StoredKline>().apply {
                         cached.forEach { put(it.kline.openTime, it) }
                     }
                 val fetched =
                     try {
-                        fetchForwardDeltaInto(symbol, interval, latest.kline.openTime, now, merged)
+                        fetchForwardDeltaInto(symbol, interval, latest.kline.openTime, now, merged, key, ttlRemainingMs)
                     } catch (_: Exception) {
                         emptyList()
                     }
@@ -453,6 +561,7 @@ open class ResilientBinanceClient(
                     .map { it.kline }
             }
             val path = "/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit"
+            logDataApi("cache_miss", path, key, -1L, "empty_cache_full_fetch")
             val parsed = parseKlineArray(getJsonArray(path))
             if (parsed.isNotEmpty()) writeCachedKlines(symbol, interval, parsed, now)
             parsed
@@ -482,7 +591,20 @@ open class ResilientBinanceClient(
             val newest = cached.lastOrNull()
             val fresh = newest != null && isKlineCacheFresh(now, newest, stepMs, ttlMs)
             val coversWindow = cached.isNotEmpty() && cached.first().kline.openTime <= windowStartMs
+            val historyBudgetBars = maxPages * pageSize
+            val ttlRemainingMs = newest?.let { (ttlMs - (now - it.fetchedAtMs)).coerceAtLeast(0L) } ?: -1L
+            val historyPath = "/api/v3/klines?symbol=$symbol&interval=$interval&limit=$pageSize"
             if (fresh && coversWindow) {
+                logDataApi("cache_hit", historyPath, key, ttlRemainingMs, "fresh_covers_window")
+                return@withLock cached
+                    .filter { it.kline.openTime in windowStartMs..now }
+                    .map { it.kline }
+            }
+            if (fresh && cached.size >= historyBudgetBars) {
+                // The requested window is farther back than maxPages can ever reach.
+                // Cached rows already fill that page budget, so do not start another
+                // multi-megabyte older-page walk on every warm reload.
+                logDataApi("cache_hit", historyPath, key, ttlRemainingMs, "fresh_history_page_budget_used")
                 return@withLock cached
                     .filter { it.kline.openTime in windowStartMs..now }
                     .map { it.kline }
@@ -494,23 +616,57 @@ open class ResilientBinanceClient(
             val fetched = mutableListOf<Kline>()
             try {
                 if (cached.isEmpty()) {
-                    fetched += fetchBackwardPagesInto(symbol, interval, windowStartMs, null, maxPages, pageSize, now, merged)
+                    fetched +=
+                        fetchBackwardPagesInto(
+                            symbol,
+                            interval,
+                            windowStartMs,
+                            null,
+                            maxPages,
+                            pageSize,
+                            now,
+                            merged,
+                            key,
+                            ttlRemainingMs,
+                            "empty_history_fetch",
+                        )
                 } else {
                     if (!coversWindow) {
-                        fetched +=
-                            fetchBackwardPagesInto(
-                                symbol,
-                                interval,
-                                windowStartMs,
-                                cached.first().kline.openTime,
-                                maxPages,
-                                pageSize,
-                                now,
-                                merged,
-                            )
+                        if (cached.size >= historyBudgetBars) {
+                            logDataApi("cache_skip", historyPath, key, ttlRemainingMs, "history_page_budget_used")
+                        } else {
+                            val remainingBars = historyBudgetBars - cached.size
+                            val remainingPages =
+                                ((remainingBars + pageSize - 1) / pageSize).coerceAtMost(maxPages)
+                            if (remainingPages > 0) {
+                                fetched +=
+                                    fetchBackwardPagesInto(
+                                        symbol,
+                                        interval,
+                                        windowStartMs,
+                                        cached.first().kline.openTime,
+                                        remainingPages,
+                                        pageSize,
+                                        now,
+                                        merged,
+                                        key,
+                                        ttlRemainingMs,
+                                        "backfill_missing_older_pages",
+                                    )
+                            }
+                        }
                     }
                     if (!fresh) {
-                        fetched += fetchForwardDeltaInto(symbol, interval, cached.last().kline.openTime, now, merged)
+                        fetched +=
+                            fetchForwardDeltaInto(
+                                symbol,
+                                interval,
+                                cached.last().kline.openTime,
+                                now,
+                                merged,
+                                key,
+                                ttlRemainingMs,
+                            )
                     }
                 }
             } catch (_: Exception) {

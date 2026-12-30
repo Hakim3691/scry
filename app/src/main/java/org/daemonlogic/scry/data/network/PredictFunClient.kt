@@ -85,7 +85,7 @@ data class PredictionMarketSnapshot(
  * `predictTopOfBook/{marketId}` frames. Frames older than the newest seen timestamp
  * are discarded, and emissions are throttled so the UI cannot be flooded.
  */
-class PredictFunClient(
+open class PredictFunClient(
     private val apiKey: String = BuildConfig.PREDICT_FUN_API_KEY.trim(),
     private val seriesCatalogDao: org.daemonlogic.scry.data.db.SeriesCatalogDao? = null,
     private val restBase: String = REST_BASE,
@@ -143,7 +143,7 @@ class PredictFunClient(
             .build()
 
     private val _snapshot = MutableStateFlow<PredictionMarketSnapshot?>(null)
-    val snapshot: StateFlow<PredictionMarketSnapshot?> = _snapshot.asStateFlow()
+    open val snapshot: StateFlow<PredictionMarketSnapshot?> = _snapshot.asStateFlow()
 
     val isSeriesCacheStale: Boolean get() = seriesCacheStale
 
@@ -208,7 +208,7 @@ class PredictFunClient(
         roundEndMs: Long,
     ): RoundMatch? = resolveRoundMatch(symbol, horizon, roundEndMs)
 
-    suspend fun resolveRoundMatch(
+    open suspend fun resolveRoundMatch(
         symbol: String,
         horizon: String,
         roundEndMs: Long,
@@ -565,7 +565,7 @@ class PredictFunClient(
      * Subscribe to `predictTopOfBook/{marketId}` and compare it with [spotUpProb].
      * Does nothing when no API key is set.
      */
-    fun connect(
+    open fun connect(
         marketId: String,
         spotUpProb: Double,
     ) {
@@ -740,12 +740,19 @@ class PredictFunClient(
                 ?: quotes.upBid
                 ?: upProbOf(data)
                 ?: return null
+        val rawEndsAt =
+            data.optLong("endsAt", 0L).takeIf { it > 0L }
+                ?: data.optLong("endsAtMs", 0L).takeIf { it > 0L }
+        val endsAtMs =
+            rawEndsAt?.let { raw ->
+                if (raw in 1..99_999_999_999L) raw * 1000L else raw
+            }
         return PredictionMarketSnapshot(
             marketId = data.optString("marketId", fallbackMarketId),
             marketImpliedUpProb = upProb.coerceIn(0.0, 1.0),
             chronosSpotUpProb = chronosSpotUpProb,
             updateTimestampMs = ts,
-            endsAtMs = data.optLong("endsAt", 0L).takeIf { it > 0L },
+            endsAtMs = endsAtMs,
             status = data.optString("status").takeIf { it.isNotBlank() },
             decimalPrecision = data.optInt("decimalPrecision", -1).takeIf { it >= 0 },
             feeRateBps = data.optInt("feeRateBps", -1).takeIf { it >= 0 },
@@ -892,7 +899,7 @@ class PredictFunClient(
         return null
     }
 
-    fun disconnect() {
+    open fun disconnect() {
         userClosed = true
         reconnectJob?.cancel()
         reconnectJob = null

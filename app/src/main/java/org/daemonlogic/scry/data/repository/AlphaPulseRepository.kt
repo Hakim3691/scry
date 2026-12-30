@@ -33,6 +33,7 @@ import org.daemonlogic.scry.di.ServiceLocator
 import org.daemonlogic.scry.domain.BucketClockScheduler
 import org.daemonlogic.scry.domain.HorizonFeedRouter
 import org.daemonlogic.scry.domain.PredictionTelemetryCalculator
+import org.daemonlogic.scry.domain.SpotTickGuard
 import org.daemonlogic.scry.domain.adaptive.AdaptiveConfig
 import org.daemonlogic.scry.domain.adaptive.AdaptiveDecisionEngine
 import org.daemonlogic.scry.domain.adaptive.AdaptiveRuntime
@@ -290,6 +291,9 @@ class AlphaPulseRepository(
 
     /** Room-backed cache for per-horizon Binance klines (Scry PRD - Room klines cache). */
     private val klinesCache: KlinesCache = KlinesCache(database.candleDao())
+
+    /** Rejects single-tick Spot outliers while allowing confirmed fast moves. */
+    private val spotTickGuard = SpotTickGuard()
 
     // Single-flight TTL caches for the active-universe payloads. Exchange info alone is
     // multi-megabyte, so a warm launch or coin switch must not fetch it again inside TTL.
@@ -1327,6 +1331,7 @@ class AlphaPulseRepository(
                 prevDepthTotal = 0.0
                 prevDepthTimestamp = 0L
                 lambdaDecay = 0.035
+                spotTickGuard.reset()
                 initializedWeightsForSymbol = symbol
             }
 
@@ -1344,7 +1349,17 @@ class AlphaPulseRepository(
             var low24h = 0.0
             try {
                 val tickerObj = client.getJsonObject("/api/v3/ticker/24hr?symbol=$symbol")
-                currentSpot = tickerObj.getDouble("lastPrice")
+                val rawSpot = tickerObj.getDouble("lastPrice")
+                val acceptedSpot = spotTickGuard.accept(rawSpot, now, now)
+                if (acceptedSpot.accepted && acceptedSpot.price != null) {
+                    currentSpot = acceptedSpot.price
+                } else {
+                    Log.d(
+                        TAG,
+                        "SPOT_TICK_REJECT source=ticker24hr symbol=$symbol price=$rawSpot " +
+                            "reason=${acceptedSpot.reason}",
+                    )
+                }
                 spotChange = tickerObj.getDouble("priceChangePercent")
                 high24h = tickerObj.getDouble("highPrice")
                 low24h = tickerObj.getDouble("lowPrice")

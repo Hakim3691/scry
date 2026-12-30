@@ -68,7 +68,9 @@ fun SelectedPointReadout(
     modifier: Modifier = Modifier,
 ) {
     if (prediction == null) return
-    val distance = OverlayGeometry.distanceToTarget(spotPrice, prediction.basePrice)
+    val priceToBeat = resolveReadoutPriceToBeat(prediction, settlementSnapshot, isHistoricalLocked)
+    val targetTimestamp = resolveReadoutTimestamp(prediction, settlementSnapshot, isHistoricalLocked)
+    val distance = OverlayGeometry.distanceToTarget(spotPrice, priceToBeat ?: prediction.basePrice)
     val settlement =
         if (prediction.settled) {
             if (prediction.inCone == true) "Settled (hit)" else "Settled (miss)"
@@ -120,7 +122,7 @@ fun SelectedPointReadout(
             add(
                 ReadoutCell(
                     label = "Price to Beat",
-                    value = Formatters.formatPrice5Dec(prediction.basePrice),
+                    value = priceToBeat?.let { Formatters.formatPrice5Dec(it) } ?: "--",
                     color = BrandAmber,
                     hint = "Target price the live price must beat at the round close.",
                 ),
@@ -215,7 +217,7 @@ fun SelectedPointReadout(
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = SpaceMono, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp),
             )
             Text(
-                text = timeFmt.format(Date(prediction.targetTimestamp)),
+                text = timeFmt.format(Date(targetTimestamp)),
                 color = TextSecondary,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
             )
@@ -237,6 +239,48 @@ fun SelectedPointReadout(
             }
         }
     }
+}
+
+/**
+ * Resolves the row whose round anchors the crosshair readout.
+ *
+ * In live mode the readout follows the same row and round as the active header; only
+ * an explicit historical lock can move it to the selected settled row.
+ */
+fun resolveCrosshairPrediction(
+    rows: List<PredictionEntity>,
+    activeStripRow: PredictionEntity?,
+    selectedId: String?,
+    isHistoricalLocked: Boolean,
+): PredictionEntity? {
+    if (isHistoricalLocked && selectedId != null) {
+        rows.firstOrNull { it.id == selectedId }?.let { return it }
+    }
+    return activeStripRow ?: rows.firstOrNull()
+}
+
+/** Price to beat used by the header and crosshair readout from the same authority. */
+fun resolveReadoutPriceToBeat(
+    prediction: PredictionEntity,
+    settlementSnapshot: SettlementSnapshot?,
+    isHistoricalLocked: Boolean,
+): Double? {
+    val snapshotPrice = settlementSnapshot?.priceToBeat?.takeIf { it.isFinite() && it > 0.0 }
+    val venuePrice = prediction.venuePriceToBeat?.takeIf { it.isFinite() && it > 0.0 }
+    if (isHistoricalLocked) return snapshotPrice ?: venuePrice ?: prediction.basePrice
+    return venuePrice ?: prediction.basePrice
+}
+
+/** Timestamp used by the header and crosshair readout from the same authority. */
+fun resolveReadoutTimestamp(
+    prediction: PredictionEntity,
+    settlementSnapshot: SettlementSnapshot?,
+    isHistoricalLocked: Boolean,
+): Long {
+    if (isHistoricalLocked) {
+        return settlementSnapshot?.settlementTimestamp?.takeIf { it > 0L } ?: prediction.targetTimestamp
+    }
+    return prediction.targetTimestamp
 }
 
 /**

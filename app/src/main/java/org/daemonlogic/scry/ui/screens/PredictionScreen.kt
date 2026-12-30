@@ -1,5 +1,6 @@
 package org.daemonlogic.scry.ui.screens
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import org.daemonlogic.scry.di.ServiceLocator
 import org.daemonlogic.scry.domain.AlignedPrediction
 import org.daemonlogic.scry.domain.AlignedSpotState
 import org.daemonlogic.scry.domain.SettlementSnapshot
+import org.daemonlogic.scry.domain.SpotTickGuard
 import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.domain.alignPredictionToSpot
 import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
@@ -53,6 +55,7 @@ import org.daemonlogic.scry.ui.components.HeaderStrip
 import org.daemonlogic.scry.ui.components.PredictionLedgerSection
 import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.daemonlogic.scry.ui.components.SpotPredictionOverlayChart
+import org.daemonlogic.scry.ui.components.resolveCrosshairPrediction
 import org.daemonlogic.scry.ui.model.ScryUiState
 import org.daemonlogic.scry.ui.model.isHorizonVisibleInUi
 import org.daemonlogic.scry.ui.model.normalizeUiHorizonFilter
@@ -69,6 +72,8 @@ import org.daemonlogic.scry.ui.viewmodel.AlphaPulseViewModel
 import org.daemonlogic.scry.ui.viewmodel.PredictionUiState
 import org.daemonlogic.scry.ui.viewmodel.PredictionViewModel
 import org.daemonlogic.scry.ui.viewmodel.freshBoundMarketOdds
+
+private const val PREDICTION_TAG = "PredictionScreen"
 
 /**
  * Results tab for a selected coin: the AlphaPulse PRICE PREDICTION ledger card
@@ -113,6 +118,7 @@ fun PredictionScreen(
     var spotPrice by remember { mutableStateOf(uiState?.spotPrice ?: 0.0) }
     var spotPrices by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
     var spotSeries by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
+    val spotTickGuard = remember(selectedSymbol) { SpotTickGuard() }
     var selectedPredictionId by remember { mutableStateOf<String?>(null) }
     var hoveredPredictionId by remember { mutableStateOf<String?>(null) }
     var settlementSnapshot by remember { mutableStateOf<SettlementSnapshot?>(null) }
@@ -137,6 +143,11 @@ fun PredictionScreen(
         selectedPredictionId = null
         hoveredPredictionId = null
         settlementSnapshot = null
+        spotTickGuard.reset()
+        val seededSpot = uiState?.spotPrice ?: 0.0
+        if (seededSpot > 0.0) {
+            spotTickGuard.accept(seededSpot, System.currentTimeMillis(), System.currentTimeMillis())
+        }
         // Prime historical Binance Spot klines (raw, no oracle offset baked in).
         if (selectedSymbol.isNotBlank()) {
             try {
@@ -184,12 +195,25 @@ fun PredictionScreen(
                 } catch (_: Exception) {
                     null
                 }
-            if (historicalLockedState.value == null && polledSpot != null && polledSpot > 0.0) {
-                spotPrice = polledSpot
-                spotPrices = spotPrices + (selectedSymbol to polledSpot)
-                backoffMs = 5_000L
-            } else {
+            if (polledSpot == null) {
+                // Network failure: back off. A rejected outlier is a successful poll, so it
+                // must not freeze or delay the next normal refresh.
                 backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+            } else {
+                backoffMs = 5_000L
+                val pollNowMs = System.currentTimeMillis()
+                val pollDecision = spotTickGuard.accept(polledSpot, pollNowMs, pollNowMs)
+                if (historicalLockedState.value == null && pollDecision.accepted && pollDecision.price != null) {
+                    val acceptedSpot = pollDecision.price
+                    spotPrice = acceptedSpot
+                    spotPrices = spotPrices + (selectedSymbol to acceptedSpot)
+                } else if (historicalLockedState.value == null) {
+                    Log.d(
+                        PREDICTION_TAG,
+                        "SPOT_TICK_REJECT source=rest_ticker_price symbol=$selectedSymbol " +
+                            "price=$polledSpot reason=${pollDecision.reason}",
+                    )
+                }
             }
             if (historicalLockedState.value == null && config.mapped && config.chainlinkBscFeedAddress != null) {
                 val round =
@@ -444,8 +468,10 @@ fun PredictionScreen(
         val readoutId = hoveredPredictionId ?: selectedPredictionId
         val chartRow =
             (predictionUiState.predictions.filter { it.symbol.equals(selectedSymbol, ignoreCase = true) })
-                .firstOrNull { it.id == readoutId } ?: rows.firstOrNull()
-        val chartTargetPrice = chartRow?.basePrice ?: rows.firstOrNull()?.basePrice
+                .firstOrNull { it.id == readoutId } ?: stripRow ?: rows.firstOrNull()
+        val chartTargetPrice =
+            chartRow?.let { it.venuePriceToBeat ?: it.basePrice }
+                ?: rows.firstOrNull()?.let { it.venuePriceToBeat ?: it.basePrice }
         val chartAlignedTarget =
             chartRow?.let { r -> alignedFor(r)?.targetSpotEquivalentUsd }
                 ?: rows.firstOrNull()?.let { r -> alignedFor(r)?.targetSpotEquivalentUsd }
@@ -604,9 +630,7 @@ fun PredictionScreen(
         // One presentation projection owns the card counts, so the readout and the
         // PRICE PREDICTION card can each render at most once.
         val scryUiState = ScryUiState.ACTIVE_SCREEN
-        val selectedRow =
-            (predictionUiState.predictions.filter { it.symbol.equals(selectedSymbol, ignoreCase = true) })
-                .firstOrNull { it.id == readoutId }
+        val selectedRow = resolveCrosshairPrediction(rows, stripRow, selectedPredictionId, isHistoricalLocked)
         val selectedAligned = selectedRow?.let { alignedFor(it) }
 
         if (scryUiState.crosshairCardCount == 1) {

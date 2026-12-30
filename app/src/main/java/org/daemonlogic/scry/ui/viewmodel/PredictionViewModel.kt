@@ -349,6 +349,25 @@ class PredictionViewModel(
                         // A snapshot retained from another market is not a quote for this round.
                         logQuote("skip", state, source = "ws", reason = "other_market")
                         Log.d(TAG, "Ignoring retained quote for market ${snapshot.marketId} while bound to $marketId")
+                    } else if (
+                        snapshotForMarket.endsAtMs != null &&
+                        state.predictionMarketRoundEndMs != null &&
+                        kotlin.math.abs(snapshotForMarket.endsAtMs - state.predictionMarketRoundEndMs) >
+                        PredictFunClient.ROUND_MATCH_TOLERANCE_MS
+                    ) {
+                        // The market id matched, but the quote's round end did not. Fail closed
+                        // instead of showing a stale or skewed quote as live.
+                        logQuote("skip", state, status = "Stale", source = "ws", reason = "round_mismatch")
+                        _uiState.value =
+                            state.copy(
+                                marketImpliedUpProb = null,
+                                marketImpliedDownProb = null,
+                                predictionMarketFetchedAtEpochMs = null,
+                                predictionMarketConnected = false,
+                                predictionMarketStatus = "Stale",
+                                marketStale = true,
+                                isMarketStale = true,
+                            )
                     } else {
                         val up =
                             (snapshotForMarket.upBestAsk ?: snapshotForMarket.marketImpliedUpProb)

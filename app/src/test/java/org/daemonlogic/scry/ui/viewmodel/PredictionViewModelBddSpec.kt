@@ -1,7 +1,10 @@
 package org.daemonlogic.scry.ui.viewmodel
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -10,15 +13,21 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.network.PredictFunClient
+import org.daemonlogic.scry.data.network.PredictionMarketSnapshot
+import org.daemonlogic.scry.data.network.RoundMatch
 import org.daemonlogic.scry.data.network.SeriesLookupResult
+import org.daemonlogic.scry.domain.resolveDisplayNetEdge
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.io.File
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -166,6 +175,129 @@ class PredictionViewModelBddSpec {
             assertTrue(client.lastRoundLookupResultForTest() is SeriesLookupResult.AuthError)
             server.shutdown()
             Dispatchers.resetMain()
+        }
+
+    private class FakePredictFunClient(
+        private val snapshots: MutableStateFlow<PredictionMarketSnapshot?>,
+    ) : PredictFunClient(apiKey = "test-key") {
+        var connectedMarketId: String? = null
+
+        override val snapshot: StateFlow<PredictionMarketSnapshot?> = snapshots
+
+        override suspend fun resolveRoundMatch(
+            symbol: String,
+            horizon: String,
+            roundEndMs: Long,
+        ): RoundMatch =
+            RoundMatch(
+                marketId = "round-bnb-5m",
+                slug = "bnb-updown-5m",
+                endsAtMs = roundEndMs,
+                symbol = symbol,
+            )
+
+        override fun connect(
+            marketId: String,
+            spotUpProb: Double,
+        ) {
+            connectedMarketId = marketId
+        }
+
+        override fun disconnect() = Unit
+    }
+
+    @Test
+    fun `round end mismatch clears live odds net edge and marks quote stale`() =
+        runTest {
+            val dispatcher = UnconfinedTestDispatcher(testScheduler)
+            Dispatchers.setMain(dispatcher)
+            try {
+                val snapshots = MutableStateFlow<PredictionMarketSnapshot?>(null)
+                val client = FakePredictFunClient(snapshots)
+                val vm = PredictionViewModel(client)
+                val roundEndMs = 1_700_000_600_000L
+                val now = System.currentTimeMillis()
+                vm.setProbabilityTelemetry(pUp = 0.45, pDown = 0.55, netEdge = 0.12, gateReason = "TRADE")
+                vm.bindPredictionRound("BNB", "5m", roundEndMs, 0.45)
+                advanceUntilIdle()
+                assertEquals("round-bnb-5m", client.connectedMarketId)
+
+                val livePayload =
+                    JSONObject(
+                        """
+                        {
+                          "marketId": "round-bnb-5m",
+                          "status": "OPEN",
+                          "endsAt": 1700000600,
+                          "updateTimestampMs": $now,
+                          "outcomes": [
+                            {"name": "Up", "indexSet": 1, "bestBid": 0.934, "bestAsk": 0.935},
+                            {"name": "Down", "indexSet": 2, "bestBid": 0.064, "bestAsk": 0.065}
+                          ]
+                        }
+                        """.trimIndent(),
+                    )
+                val live = client.snapshotFromPayload(livePayload, "round-bnb-5m", 0.45, now)!!
+                assertEquals("Seconds endsAt normalizes to millis", roundEndMs, live.endsAtMs)
+                snapshots.value = live
+                advanceUntilIdle()
+                val liveState = vm.uiState.value
+                assertTrue(liveState.predictionMarketConnected)
+                assertEquals(0.935, liveState.marketImpliedUpProb!!, 1e-9)
+                assertEquals(0.065, liveState.marketImpliedDownProb!!, 1e-9)
+                assertNotNull(
+                    "A bound two-sided quote must produce a Net Edge",
+                    resolveDisplayNetEdge(liveState.pUp, liveState.marketImpliedUpProb, liveState.marketImpliedDownProb),
+                )
+
+                val mismatchPayload =
+                    JSONObject(
+                        """
+                        {
+                          "marketId": "round-bnb-5m",
+                          "status": "OPEN",
+                          "endsAt": 1700000300,
+                          "updateTimestampMs": $now,
+                          "outcomes": [
+                            {"name": "Up", "indexSet": 1, "bestBid": 0.934, "bestAsk": 0.935},
+                            {"name": "Down", "indexSet": 2, "bestBid": 0.064, "bestAsk": 0.065}
+                          ]
+                        }
+                        """.trimIndent(),
+                    )
+                val mismatch = client.snapshotFromPayload(mismatchPayload, "round-bnb-5m", 0.45, now)!!
+                assertEquals(
+                    "Seconds endsAt on a mismatched round still normalizes to millis",
+                    1_700_000_300_000L,
+                    mismatch.endsAtMs,
+                )
+                ShadowLog.clear()
+                snapshots.value = mismatch
+                advanceUntilIdle()
+
+                val stale = vm.uiState.value
+                assertEquals("Stale", stale.predictionMarketStatus)
+                assertTrue(stale.marketStale)
+                assertTrue(stale.isMarketStale)
+                assertFalse(stale.predictionMarketConnected)
+                assertNull("Mismatched round must clear live Up odds", stale.marketImpliedUpProb)
+                assertNull("Mismatched round must clear live Down odds", stale.marketImpliedDownProb)
+                assertNull(stale.predictionMarketFetchedAtEpochMs)
+                val odds = stale.freshBoundMarketOdds("BNB", "5m", roundEndMs, now + 1_000L)
+                assertNull("Market must show dash for Up", odds.first)
+                assertNull("Market must show dash for Down", odds.second)
+                assertNull(
+                    "Net Edge must clear when the round quote is unbound",
+                    resolveDisplayNetEdge(stale.pUp, stale.marketImpliedUpProb, stale.marketImpliedDownProb),
+                )
+                val logs = ShadowLog.getLogsForTag("PredictionViewModel")
+                assertTrue(
+                    "The stale transition must log reason=round_mismatch",
+                    logs.any { it.msg.contains("reason=round_mismatch") },
+                )
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
 
     @Test

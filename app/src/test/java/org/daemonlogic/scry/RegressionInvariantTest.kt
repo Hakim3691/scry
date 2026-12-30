@@ -5,14 +5,21 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.local.CandleDao
 import org.daemonlogic.scry.data.local.CandleEntity
+import org.daemonlogic.scry.data.network.BinanceWebSocketManager
 import org.daemonlogic.scry.data.network.PredictFunClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
 import org.daemonlogic.scry.domain.PredictionTelemetryCalculator
+import org.daemonlogic.scry.domain.SpotTickGuard
 import org.daemonlogic.scry.domain.resolveDisplayNetEdge
+import org.daemonlogic.scry.domain.toSettlementSnapshot
 import org.daemonlogic.scry.ui.components.friendlyGateReason
+import org.daemonlogic.scry.ui.components.resolveCrosshairPrediction
 import org.daemonlogic.scry.ui.components.resolveDecisionStripMarketOdds
+import org.daemonlogic.scry.ui.components.resolveReadoutPriceToBeat
+import org.daemonlogic.scry.ui.components.resolveReadoutTimestamp
 import org.daemonlogic.scry.ui.viewmodel.PREDICT_MARKET_QUOTE_TTL_MS
 import org.daemonlogic.scry.ui.viewmodel.PredictionUiState
 import org.daemonlogic.scry.ui.viewmodel.freshBoundMarketOdds
@@ -375,6 +382,260 @@ class RegressionInvariantTest {
             assertEquals("A successful retry must refresh the cache", 4, client.paths.size)
             assertEquals(after, third.map { it.openTime })
         }
+
+    @Test
+    fun `warm reload at full history page budget skips older page backfill`() =
+        runBlocking {
+            val step = 300_000L
+            var now = 1_700_000_100_000L
+            val dao = FakeCandleDao()
+            val pageSize = 5
+            val maxPages = 2
+            val maxWindowBars = maxPages * pageSize
+            val cached = (0 until maxWindowBars).map { i -> now - (maxWindowBars - 1 - i) * step }
+            dao.seed(
+                cached.map { open ->
+                    candle("BNB", "5m", open, fetchedAt = now - 1_000L, stepMs = step)
+                },
+            )
+            val client = FakeBinanceClient({ now }, dao)
+            val deepWindowStart = now - 100 * step
+
+            val first = client.fetchKlineHistory("BNB", "5m", deepWindowStart, maxPages = maxPages, pageSize = pageSize)
+
+            assertEquals(
+                "A full history page budget must suppress another multi-page older backfill",
+                0,
+                client.paths.size,
+            )
+            assertEquals(maxWindowBars, first.size)
+
+            now += 6 * 60_000L
+            val second = client.fetchKlineHistory("BNB", "5m", deepWindowStart, maxPages = maxPages, pageSize = pageSize)
+
+            assertEquals("A stale reload must fetch only the forward delta", 1, client.paths.size)
+            assertTrue(client.paths.single().contains("startTime="))
+            assertTrue("Older endTime pages must not be fetched again", client.paths.none { it.contains("endTime=") })
+            assertTrue(second.isNotEmpty())
+        }
+
+    @Test
+    fun `crosshair readout follows the active header round unless historical row is locked`() {
+        val roundEnd = 1_700_000_300_000L
+        val active =
+            PredictionEntity(
+                id = "active-5m",
+                symbol = "BNBUSDT",
+                horizonId = "5m",
+                horizonLabel = "5 Minutes",
+                modelType = "Test",
+                minutes = 5,
+                issuedTimestamp = 1_700_000_010_000L,
+                targetTimestamp = roundEnd,
+                basePrice = 457.70,
+                predictedPrice = 457.80,
+                upperBound = 458.0,
+                lowerBound = 457.5,
+                muK = 0.0,
+                muP = 0.0,
+                muAlpha = 0.0,
+                settled = false,
+                venuePriceToBeat = 457.95,
+            )
+        val historical =
+            PredictionEntity(
+                id = "old-5m",
+                symbol = "BNBUSDT",
+                horizonId = "5m",
+                horizonLabel = "5 Minutes",
+                modelType = "Test",
+                minutes = 5,
+                issuedTimestamp = 1_699_999_000_000L,
+                targetTimestamp = 1_699_999_300_000L,
+                basePrice = 450.0,
+                predictedPrice = 451.0,
+                upperBound = 452.0,
+                lowerBound = 449.0,
+                muK = 0.0,
+                muP = 0.0,
+                muAlpha = 0.0,
+                settled = true,
+                realizedPrice = 451.0,
+                venuePriceToBeat = 455.0,
+            )
+        val rows = listOf(active, historical)
+
+        val liveReadout = resolveCrosshairPrediction(rows, active, selectedId = "old-5m", isHistoricalLocked = false)
+
+        assertEquals("Live readout must stay bound to the active header row", active, liveReadout)
+        assertEquals(457.95, resolveReadoutPriceToBeat(active, null, isHistoricalLocked = false)!!, 1e-9)
+        assertEquals(roundEnd, resolveReadoutTimestamp(active, null, isHistoricalLocked = false))
+
+        val lockedReadout = resolveCrosshairPrediction(rows, active, selectedId = "old-5m", isHistoricalLocked = true)
+        val snapshot = historical.toSettlementSnapshot()
+
+        assertEquals("Only a locked historical selection moves the readout row", historical, lockedReadout)
+        assertEquals(455.0, resolveReadoutPriceToBeat(historical, snapshot, isHistoricalLocked = true)!!, 1e-9)
+        assertEquals(1_699_999_300_000L, resolveReadoutTimestamp(historical, snapshot, isHistoricalLocked = true))
+    }
+
+    @Test
+    fun `spot tick guard rejects single spike and out of order ticks but confirms momentum`() {
+        val guard = SpotTickGuard()
+        val t0 = 1_700_000_000_000L
+
+        assertTrue(guard.accept(457.25, t0, t0).accepted)
+        val spike = guard.accept(460.60, t0 + 1_000L, t0 + 1_000L)
+        assertFalse("A +$3.35 single-tick spike must be rejected", spike.accepted)
+        assertEquals("outlier_rejected", spike.reason)
+        assertEquals(457.25, spike.price!!, 1e-9)
+
+        val recovered = guard.accept(457.80, t0 + 5_000L, t0 + 5_000L)
+        assertTrue(recovered.accepted)
+        assertEquals(457.80, recovered.price!!, 1e-9)
+
+        val outOfOrder = guard.accept(457.90, t0 + 4_000L, t0 + 6_000L)
+        assertFalse(outOfOrder.accepted)
+        assertEquals("out_of_order", outOfOrder.reason)
+        assertEquals(457.80, outOfOrder.price!!, 1e-9)
+
+        val firstFast = guard.accept(461.00, t0 + 7_000L, t0 + 7_000L)
+        assertFalse("A fast move waits for confirmation", firstFast.accepted)
+        val confirmed = guard.accept(461.10, t0 + 8_000L, t0 + 8_000L)
+        assertTrue("A confirmed fast move must not stay frozen", confirmed.accepted)
+        assertEquals("momentum_confirmed", confirmed.reason)
+        assertEquals(461.10, confirmed.price!!, 1e-9)
+    }
+
+    @Test
+    fun `stream ingest rejects spike aggTrade payload and keeps the last accepted spot`() {
+        var now = 1_700_000_000_000L
+        val manager = BinanceWebSocketManager(clock = { now })
+        val agg1 =
+            JSONObject(
+                """{"stream":"bnbusdt@aggTrade","data":{"e":"aggTrade","s":"BNBUSDT","p":"457.25","q":"1.0","T":$now,"a":1,"m":false}}""",
+            )
+        manager.ingestStreamMessage(agg1.toString())
+
+        now += 1_000L
+        val spike =
+            JSONObject(
+                """{"stream":"bnbusdt@aggTrade","data":{"e":"aggTrade","s":"BNBUSDT","p":"460.60","q":"1.0","T":$now,"a":2,"m":false}}""",
+            )
+        manager.ingestStreamMessage(spike.toString())
+        val depth =
+            JSONObject(
+                """{"stream":"bnbusdt@depth20@100ms","data":{"s":"BNBUSDT","bids":[["457.24","1.0"]],"asks":[["457.26","1.0"]]}}""",
+            )
+        manager.ingestStreamMessage(depth.toString())
+
+        assertEquals(457.25, manager.telemetryFlow.value?.spotPrice!!, 1e-9)
+
+        now += 4_000L
+        val normal =
+            JSONObject(
+                """{"stream":"bnbusdt@aggTrade","data":{"e":"aggTrade","s":"BNBUSDT","p":"457.80","q":"1.0","T":$now,"a":3,"m":false}}""",
+            )
+        manager.ingestStreamMessage(normal.toString())
+        manager.ingestStreamMessage(depth.toString())
+
+        assertEquals(457.80, manager.telemetryFlow.value?.spotPrice!!, 1e-9)
+    }
+
+    @Test
+    fun `symbol switch resets spot guard and accepts new symbol first tick immediately`() {
+        var now = 1_700_000_000_000L
+        val manager = BinanceWebSocketManager(clock = { now })
+        manager.beginStreamForSymbol("BNBUSDT")
+        manager.ingestStreamMessage(
+            """{"stream":"bnbusdt@aggTrade","data":{"e":"aggTrade","s":"BNBUSDT","p":"457.25","q":"1.0","T":$now,"a":1,"m":false}}""",
+        )
+        now += 1_000L
+        manager.ingestStreamMessage(
+            """{"stream":"bnbusdt@aggTrade","data":{"e":"aggTrade","s":"BNBUSDT","p":"460.60","q":"1.0","T":$now,"a":2,"m":false}}""",
+        )
+        manager.ingestStreamMessage(
+            """{"stream":"bnbusdt@depth20@100ms","data":{"s":"BNBUSDT","bids":[["457.24","1.0"]],"asks":[["457.26","1.0"]]}}""",
+        )
+        assertEquals(457.25, manager.telemetryFlow.value?.spotPrice!!, 1e-9)
+
+        // Switching coins must reset the guard so the new price scale is not an outlier.
+        now += 1_000L
+        manager.beginStreamForSymbol("BTCUSDT")
+        manager.ingestStreamMessage(
+            """{"stream":"btcusdt@aggTrade","data":{"e":"aggTrade","s":"BTCUSDT","p":"90000.00","q":"0.01","T":$now,"a":3,"m":false}}""",
+        )
+        manager.ingestStreamMessage(
+            """{"stream":"btcusdt@depth20@100ms","data":{"s":"BTCUSDT","bids":[["89999.00","1.0"]],"asks":[["90001.00","1.0"]]}}""",
+        )
+        assertEquals(90000.00, manager.telemetryFlow.value?.spotPrice!!, 1e-9)
+        assertEquals("BTCUSDT", manager.telemetryFlow.value?.symbol)
+
+        // The reset guard must still reject a single outlier tick on the new symbol.
+        now += 1_000L
+        manager.ingestStreamMessage(
+            """{"stream":"btcusdt@aggTrade","data":{"e":"aggTrade","s":"BTCUSDT","p":"90600.00","q":"0.01","T":$now,"a":4,"m":false}}""",
+        )
+        // A late frame from the old symbol must not move the new symbol's spot.
+        manager.ingestStreamMessage(
+            """{"stream":"bnbusdt@aggTrade","data":{"e":"aggTrade","s":"BNBUSDT","p":"461.00","q":"1.0","T":$now,"a":5,"m":false}}""",
+        )
+        manager.ingestStreamMessage(
+            """{"stream":"btcusdt@depth20@100ms","data":{"s":"BTCUSDT","bids":[["89999.00","1.0"]],"asks":[["90001.00","1.0"]]}}""",
+        )
+        assertEquals(90000.00, manager.telemetryFlow.value?.spotPrice!!, 1e-9)
+    }
+
+    @Test
+    fun `partial ws quote frame stays fail closed and cannot enter live odds`() {
+        val client = PredictFunClient(apiKey = "test-key")
+        val now = 1_700_000_300_000L
+        val frame =
+            JSONObject(
+                """
+                {
+                  "marketId": "round-partial",
+                  "status": "OPEN",
+                  "endsAt": 1700000300,
+                  "updateTimestampMs": $now,
+                  "outcomes": [
+                    {"name": "Up", "indexSet": 1, "bestBid": 0.934, "bestAsk": 0.935}
+                  ]
+                }
+                """.trimIndent(),
+            )
+        val snapshot = client.snapshotFromPayload(frame, "round-partial", 0.45, now)
+
+        assertEquals(0.935, snapshot?.upBestAsk!!, 1e-9)
+        assertNull("A one-sided frame must not invent a Down quote", snapshot.downBestAsk)
+        assertEquals(now, snapshot.endsAtMs)
+
+        val state =
+            PredictionUiState(
+                selectedSymbol = "BNB",
+                predictionMarketId = "round-partial",
+                predictionMarketSymbol = "BNB",
+                predictionMarketRoundEndMs = now,
+                predictionMarketHorizon = "5m",
+                predictionMarketConnected = true,
+                predictionMarketFetchedAtEpochMs = now,
+                marketImpliedUpProb = 0.935,
+                marketImpliedDownProb = null,
+            )
+        val partial = state.freshBoundMarketOdds("BNB", "5m", now, now + 1_000L)
+        assertNull("Partial quote must not produce LIVE Up", partial.first)
+        assertNull("Partial quote must not produce LIVE Down", partial.second)
+
+        val oldExtreme =
+            state.copy(
+                predictionMarketRoundEndMs = now - 300_000L,
+                marketImpliedUpProb = 0.935,
+                marketImpliedDownProb = 0.065,
+            )
+        val previousRound = oldExtreme.freshBoundMarketOdds("BNB", "5m", now, now + 1_000L)
+        assertNull("An old round's 93.50/6.50 quote must not re-enter a new round", previousRound.first)
+        assertNull(previousRound.second)
+    }
 
     @Test
     fun `unbound expired and partial quotes never produce live odds or net edge`() {

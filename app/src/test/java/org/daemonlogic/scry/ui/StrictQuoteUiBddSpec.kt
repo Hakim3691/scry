@@ -103,6 +103,29 @@ class StrictQuoteUiBddSpec {
     }
 
     @Test
+    fun `crosshair readout uses active round venue price to beat and distance`() {
+        val row =
+            prediction(settled = false, netEdge = 0.0).copy(
+                basePrice = 457.70,
+                venuePriceToBeat = 457.95,
+            )
+        composeRule.setContent {
+            MaterialTheme {
+                SelectedPointReadout(
+                    prediction = row,
+                    aligned = null,
+                    spotPrice = 457.80,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("$457.95000").assertExists()
+        composeRule.onAllNodesWithText("$457.70000").assertCountEquals(0)
+        composeRule.onNodeWithText("-0.15000").assertExists()
+        composeRule.onAllNodesWithText("0.10000").assertCountEquals(0)
+    }
+
+    @Test
     fun `historical locked readout without observed quote hides net edge`() {
         val row = prediction(settled = true, netEdge = 0.2938)
         composeRule.setContent {
