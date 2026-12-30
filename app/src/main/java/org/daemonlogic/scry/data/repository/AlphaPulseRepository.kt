@@ -2189,7 +2189,18 @@ class AlphaPulseRepository(
         currentSpot: Double,
         modelState: ModelState,
     ) {
-        if (!currentSpot.isFinite() || currentSpot <= 0.0) return
+        // Resilient to a transient zero/missing spot: reuse the last valid audit spot
+        // before giving up, so a single bad ticker read does not stall settlement.
+        var spot = currentSpot
+        if (!spot.isFinite() || spot <= 0.0) {
+            if (lastAuditSpot > 0.0 && lastAuditSpot.isFinite()) {
+                spot = lastAuditSpot
+            } else {
+                return
+            }
+        }
+        // Shadow the parameter with the resolved (non-zero) spot for the rest of the function.
+        val currentSpot = spot
         val now = System.currentTimeMillis()
         val pendingList = database.predictionDao().getPredictionsBySymbol(symbol).filter { !it.settled && now >= it.targetTimestamp }
         // Stale-spot guard: avoid repeated no-op audits when nothing matures and the spot is unchanged.

@@ -73,7 +73,7 @@ object UpDownHitRate {
         return Result(directionalHits, totalSettledDirectionalRounds, rate)
     }
 
-    fun format(result: Result): String = if (result.total <= 0) "Hit: -- (0/0)" else "Hit: ${String.format(java.util.Locale.US, "%.1f", result.rate)}% (${result.hits}/${result.total})"
+    fun format(result: Result): String = if (result.total <= 0) "Dir: -- (0/0)" else "Dir: ${String.format(java.util.Locale.US, "%.1f", result.rate)}% (${result.hits}/${result.total})"
 }
 
 /** Shared settled-row denominator used by both hit-rate metrics. */

@@ -126,10 +126,10 @@ fun PredictionLedgerSection(
     val filteredHit = filteredList.count { it.settled && (it.realizedPrice ?: 0.0) > 0.0 && it.inCone == true }
     val hitRateText =
         if (filteredSettled.isEmpty()) {
-            "Hit: -- (0/0)"
+            "Cone: -- (0/0)"
         } else {
             val rate = (filteredHit.toDouble() / filteredSettled.size) * 100.0
-            "Hit: ${String.format(Locale.US, "%.1f", rate)}% ($filteredHit/${filteredSettled.size})"
+            "Cone: ${String.format(Locale.US, "%.1f", rate)}% ($filteredHit/${filteredSettled.size})"
         }
     val hitRateColor =
         if (filteredSettled.isEmpty()) {

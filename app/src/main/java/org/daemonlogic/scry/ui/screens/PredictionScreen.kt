@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.daemonlogic.scry.data.db.PredictionEntity
-import org.daemonlogic.scry.data.network.BinanceSpotWebSocketClient
 import org.daemonlogic.scry.data.network.BscChainlinkClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient
 import org.daemonlogic.scry.domain.AlignedPrediction
@@ -105,10 +104,8 @@ fun PredictionScreen(
         }
 
     val binanceClient = remember { ResilientBinanceClient() }
-    val spotWebSocketClient = remember { BinanceSpotWebSocketClient() }
-    DisposableEffect(spotWebSocketClient) {
-        onDispose { spotWebSocketClient.close() }
-    }
+    // Spot comes from the REST polling loop below; the duplicate ticker WebSocket is
+    // removed so only the repository's stream owns a socket.
     var spotPrice by remember { mutableStateOf(uiState?.spotPrice ?: 0.0) }
     var spotPrices by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
     var spotSeries by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
@@ -157,24 +154,6 @@ fun PredictionScreen(
             throw e
         } catch (_: Exception) {
             // Keep the previous offset on failure.
-        }
-        // Primary spot source: WebSocket ticks. Runs concurrently with the REST
-        // polling loop below so oracle reads and clock sync still happen.
-        if (selectedSymbol.isNotBlank()) {
-            launch {
-                try {
-                    spotWebSocketClient.priceFlow(selectedSymbol).collect { price ->
-                        if (historicalLockedState.value == null && price > 0.0) {
-                            spotPrice = price
-                            spotPrices = spotPrices + (selectedSymbol to price)
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // REST polling below keeps spot and oracle fresh.
-                }
-            }
         }
         var backoffMs = 5_000L
         while (isActive) {
@@ -295,9 +274,9 @@ fun PredictionScreen(
     val upDownHit = UpDownHitRate.calculate(validSettledRows)
     val hitRatePill =
         if (settledCount == 0) {
-            "0/0 \u00b7 -- Hit"
+            "0/0 \u00b7 -- Cone"
         } else {
-            "$hitCount/$settledCount \u00b7 ${String.format(java.util.Locale.US, "%.1f", hitCount.toDouble() / settledCount * 100.0)}% Hit"
+            "$hitCount/$settledCount \u00b7 ${String.format(java.util.Locale.US, "%.1f", hitCount.toDouble() / settledCount * 100.0)}% Cone"
         }
 
     Column(

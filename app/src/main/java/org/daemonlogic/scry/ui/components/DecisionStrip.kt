@@ -193,10 +193,10 @@ fun DecisionStrip(
 
         val upDownHitText =
             if (upDownTotal <= 0) {
-                "Hit: -- (0/0)"
+                "Dir: -- (0/0)"
             } else {
                 val rate = upDownHitRate ?: (upDownHitCount.toDouble() / upDownTotal * 100.0)
-                "Hit: ${String.format(Locale.US, "%.1f", rate)}% ($upDownHitCount/$upDownTotal)"
+                "Dir: ${String.format(Locale.US, "%.1f", rate)}% ($upDownHitCount/$upDownTotal)"
             }
         Row(
             modifier = Modifier.fillMaxWidth(),

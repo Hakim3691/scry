@@ -61,7 +61,7 @@ class ChronosQuantileCdfBddSpec {
         assertEquals(100.0, result.rate, 1e-12)
         val empty = UpDownHitRate.calculate(emptyList())
         assertEquals(0, empty.total)
-        assertEquals("Hit: -- (0/0)", UpDownHitRate.format(empty))
+        assertEquals("Dir: -- (0/0)", UpDownHitRate.format(empty))
     }
 
     @Test

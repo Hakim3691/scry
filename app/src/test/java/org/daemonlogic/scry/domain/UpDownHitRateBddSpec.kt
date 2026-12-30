@@ -75,6 +75,6 @@ class UpDownHitRateBddSpec {
         val result = UpDownHitRate.calculate(emptyList())
         assertEquals(0, result.total)
         assertEquals(0, result.fallbackTotal)
-        assertEquals("Hit: -- (0/0)", UpDownHitRate.format(result))
+        assertEquals("Dir: -- (0/0)", UpDownHitRate.format(result))
     }
 }

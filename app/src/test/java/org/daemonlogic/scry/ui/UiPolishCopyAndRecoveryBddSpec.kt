@@ -123,7 +123,7 @@ class UiPolishCopyAndRecoveryBddSpec {
             }
         }
 
-        val hit = composeRule.onNodeWithText("Hit: -- (0/0)").fetchSemanticsNode().boundsInRoot
+        val hit = composeRule.onNodeWithText("Dir: -- (0/0)").fetchSemanticsNode().boundsInRoot
         val gate = composeRule.onNodeWithText(gateCopy).fetchSemanticsNode().boundsInRoot
         val market = composeRule.onNodeWithText(marketCopy).fetchSemanticsNode().boundsInRoot
 

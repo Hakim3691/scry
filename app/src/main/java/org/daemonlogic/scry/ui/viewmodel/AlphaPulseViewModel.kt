@@ -1015,7 +1015,12 @@ class AlphaPulseViewModel(
         _uiState.update { it.copy(screenedCoins = cached.coins, isReady = true) }
         if (forceRefresh || !cached.isFresh(System.currentTimeMillis())) return false
         _uiState.update { it.copy(pipelineRunning = false, pipelineProgress = 1.0f) }
-        refreshActiveUniverseInBackground()
+        // The active universe is already cached in Room and loaded by ensureActiveCoinsLoaded;
+        // only refresh it here when nothing is on screen yet, so a fresh launch does not
+        // re-download the large ticker payload.
+        if (_uiState.value.allActiveCoins.isEmpty()) {
+            refreshActiveUniverseInBackground()
+        }
         return true
     }
 

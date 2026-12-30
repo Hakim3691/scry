@@ -21,10 +21,10 @@ interface PredictionDao {
     @Query("SELECT * FROM predictions ORDER BY issuedTimestamp DESC")
     fun getAllPredictionsFlow(): Flow<List<PredictionEntity>>
 
-    @Query("SELECT * FROM predictions WHERE symbol = :symbol ORDER BY issuedTimestamp DESC")
+    @Query("SELECT * FROM predictions WHERE symbol = :symbol COLLATE NOCASE ORDER BY issuedTimestamp DESC")
     fun getPredictionsBySymbolFlow(symbol: String): Flow<List<PredictionEntity>>
 
-    @Query("SELECT * FROM predictions WHERE symbol = :symbol ORDER BY issuedTimestamp DESC")
+    @Query("SELECT * FROM predictions WHERE symbol = :symbol COLLATE NOCASE ORDER BY issuedTimestamp DESC")
     suspend fun getPredictionsBySymbol(symbol: String): List<PredictionEntity>
 
     @Query("SELECT * FROM predictions ORDER BY issuedTimestamp DESC")
