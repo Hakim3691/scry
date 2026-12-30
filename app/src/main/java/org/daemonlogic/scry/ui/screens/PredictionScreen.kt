@@ -35,9 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.data.network.BscChainlinkClient
 import org.daemonlogic.scry.data.network.ResilientBinanceClient

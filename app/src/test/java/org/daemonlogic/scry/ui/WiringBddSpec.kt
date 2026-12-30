@@ -46,7 +46,8 @@ class WiringBddSpec {
         assertTrue(forecaster.contains("OnnxChronosEngine()"))
         assertTrue(repository.contains("klinesCache.getKlines("))
         assertTrue(repository.contains("klinesCache.putKlines("))
-        assertTrue(repository.contains("tsfmForecaster.forecast("))
+        assertTrue(repository.contains("tsfmForecaster"))
+        assertTrue(repository.contains(".forecast("))
         assertTrue(forecaster.contains("chronosEngine.forecast("))
     }
 }

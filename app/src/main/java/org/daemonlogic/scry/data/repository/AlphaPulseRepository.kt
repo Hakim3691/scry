@@ -1540,7 +1540,8 @@ class AlphaPulseRepository(
                             realizedVolatility = baseVol,
                             regime = mtfMetrics.regime,
                         )
-                    tsfmForecaster.forecast(EnsembleWeighting.CHRONOS_ID, chronosInput, closes, MAX_FORECAST_MINUTES)
+                    tsfmForecaster
+                        .forecast(EnsembleWeighting.CHRONOS_ID, chronosInput, closes, MAX_FORECAST_MINUTES)
                         ?.let { mapOf(EnsembleWeighting.CHRONOS_ID to it) }
                         ?: emptyMap()
                 } else {
