@@ -167,6 +167,10 @@ def main() -> None:
         device_map="cpu",
     )
     install_onnx_op_patches()
+    inner = getattr(pipeline, "model", None)
+    if inner is not None:
+        # Input validation compares symbolic batch sizes and blocks dynamic export.
+        inner._validate_input = lambda *a, **k: None
 
     wrapper = CovariateChronosAdapter(pipeline, args.context_len, args.horizon_len).eval()
 
