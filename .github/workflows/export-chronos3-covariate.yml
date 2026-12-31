@@ -35,6 +35,8 @@ jobs:
           pip install --no-cache-dir "chronos-forecasting>=3.0" torch onnx onnxruntime numpy onnxscript
 
       - name: Export, quantize, and verify ONNX
+        env:
+          TORCH_LOGS: "+dynamic"
         run: |
           python scripts/export_chronos3_onnx.py \
             --model-id amazon/chronos-3-mini \
