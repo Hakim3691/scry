@@ -167,10 +167,6 @@ def main() -> None:
         device_map="cpu",
     )
     install_onnx_op_patches()
-    inner = getattr(pipeline, "model", None)
-    if inner is not None:
-        # Input validation compares symbolic batch sizes and blocks dynamic export.
-        inner._validate_input = lambda *a, **k: None
 
     wrapper = CovariateChronosAdapter(pipeline, args.context_len, args.horizon_len).eval()
 
@@ -197,11 +193,6 @@ def main() -> None:
         output_names=["quantile_preds"],
         opset_version=18,
     )
-    import onnx
-
-    exported = onnx.load(str(fp32_path))
-    for inp in exported.graph.input:
-        print("ONNX input:", inp.name, [d.dim_param or d.dim_value for d in inp.type.tensor_type.shape.dim])
     rewrite_bool_where(fp32_path)
 
     quantize_dynamic(
