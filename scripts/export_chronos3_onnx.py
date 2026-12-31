@@ -186,7 +186,11 @@ def main() -> None:
         str(fp32_path),
         input_names=["context", "group_ids", "future_covariates"],
         output_names=["quantile_preds"],
-        dynamic_shapes=({0: batch}, {0: batch}, {0: batch}),
+        dynamic_shapes={
+            "context": {0: batch},
+            "group_ids": {0: batch},
+            "future_covariates": {0: batch},
+        },
         opset_version=18,
         do_constant_folding=True,
     )
