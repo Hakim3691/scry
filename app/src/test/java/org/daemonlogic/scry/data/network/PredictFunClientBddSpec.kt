@@ -116,6 +116,39 @@ class PredictFunClientBddSpec {
     }
 
     @Test
+    fun `live wrapped round payload with iso endsAt and numeric market id resolves`() {
+        val payload =
+            """{"cursor":"abc","data":[{"id":995058,"slug":"bnb-updown-5m-1798755900","seriesSlug":"bnb-updown-5m","status":"OPEN","startsAt":"2026-12-31T22:25:00.000Z","endsAt":"2026-12-31T22:30:00.000Z","marketVariant":"CRYPTO_UP_DOWN","markets":[{"id":5836237,"seriesSlug":"bnb-updown-5m","status":"REGISTERED","tradingStatus":"OPEN","marketVariant":"CRYPTO_UP_DOWN","variantData":{"priceFeedSymbol":"BNBUSDT","startPrice":464.95}}]}]}"""
+        val client = PredictFunClient(apiKey = "test-key")
+        val round = client.resolveMarketIdFromRounds(payload, "BNB", 1798756200000L, "5m")
+        assertEquals("5836237", round?.marketId)
+        assertEquals("bnb-updown-5m", round?.slug)
+        assertEquals(464.95, round?.startPrice)
+        assertEquals(1798756200000L, round?.endsAtMs)
+    }
+
+    @Test
+    fun `negative cache for an expired round does not block a live round for the same symbol and horizon`() =
+        runBlocking {
+            val server = MockWebServer()
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[{"slug":"bnb-updown-5m","symbol":"BNB","intervalSeconds":300,"active":true}]}"""))
+            val liveRound =
+                """{"cursor":"abc","data":[{"id":995058,"slug":"bnb-updown-5m-1798755900","seriesSlug":"bnb-updown-5m","status":"OPEN","startsAt":"2026-12-31T22:25:00.000Z","endsAt":"2026-12-31T22:30:00.000Z","marketVariant":"CRYPTO_UP_DOWN","markets":[{"id":5836237,"seriesSlug":"bnb-updown-5m","status":"REGISTERED","tradingStatus":"OPEN","marketVariant":"CRYPTO_UP_DOWN","variantData":{"priceFeedSymbol":"BNBUSDT","startPrice":464.95}}]}]}"""
+            server.enqueue(MockResponse().setResponseCode(200).setBody(liveRound))
+            server.enqueue(MockResponse().setResponseCode(200).setBody(liveRound))
+            val client = PredictFunClient(apiKey = "test-key", restBase = base)
+            val expired = client.resolveRoundResult("BNB", "5m", 1700000000000L)
+            assertTrue(expired is SeriesLookupResult.NoActiveRound)
+            val live = client.resolveRoundResult("BNB", "5m", 1798756200000L)
+            assertTrue(live is SeriesLookupResult.Resolved)
+            assertEquals("5836237", (live as SeriesLookupResult.Resolved).round?.marketId)
+            assertEquals(3, server.requestCount)
+            server.shutdown()
+        }
+
+    @Test
     fun `empty round list returns no active round`() =
         runBlocking {
             val server = MockWebServer()

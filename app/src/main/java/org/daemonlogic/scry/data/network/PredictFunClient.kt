@@ -159,6 +159,8 @@ open class PredictFunClient(
     internal var activeLookupKey: String? = null
     var lastRoundLookupResult: SeriesLookupResult? = null
         private set
+    internal var lastRoundRejectReason: String? = null
+        private set
     private var seriesCacheStale: Boolean = false
     private val seriesCatalogMutex = Mutex()
     private val negativeCache = mutableMapOf<String, Pair<SeriesLookupResult, Long>>()
@@ -231,7 +233,7 @@ open class PredictFunClient(
         roundEndMs: Long,
     ): RoundMatch? = resolveRoundMatch(symbol, horizon, roundEndMs)
 
-    suspend fun resolveRoundResult(
+    open suspend fun resolveRoundResult(
         symbol: String,
         horizon: String,
         roundEndMs: Long,
@@ -250,7 +252,10 @@ open class PredictFunClient(
         }
         val normalizedSymbol = normalizeBaseAsset(symbol)
         val horizonSeconds = horizonSecondsOf(horizon)
-        val negativeKey = "$normalizedSymbol|$horizonSeconds"
+        val roundEndNormMs = roundEndMs.asEpochMillis()
+        // Cache misses per exact round, not per symbol+horizon. An expired round lookup
+        // must never hide a live round for the same symbol and horizon.
+        val negativeKey = "$normalizedSymbol|$horizonSeconds|$roundEndNormMs"
         val nowMs = System.currentTimeMillis()
         negativeCache[negativeKey]?.let { (cached, expiresAtMs) ->
             if (nowMs <= expiresAtMs && expiresAtMs - nowMs <= NEGATIVE_CACHE_MS) {
@@ -259,7 +264,7 @@ open class PredictFunClient(
                 return cached
             }
         }
-        val lookupKey = "$normalizedSymbol|${horizon.trim()}|$roundEndMs"
+        val lookupKey = "$normalizedSymbol|${horizon.trim()}|$roundEndNormMs"
         activeLookupKey = lookupKey
         val seriesResult = resolveSeries(normalizedSymbol, horizonSeconds)
         when (seriesResult) {
@@ -276,11 +281,6 @@ open class PredictFunClient(
             return seriesResult
         }
         val matched = seriesResult
-        if (activeLookupKey != lookupKey) {
-            val stale = SeriesLookupResult.FetchError(null, "lookup stale")
-            lastRoundLookupResult = stale
-            return stale
-        }
         val payload =
             try {
                 rest("/v1/series/${matched.slug}/rounds")
@@ -300,20 +300,11 @@ open class PredictFunClient(
                 lastRoundLookupResult = result
                 return result
             }
-        if (activeLookupKey != lookupKey) {
-            val stale = SeriesLookupResult.FetchError(null, "lookup stale")
-            lastRoundLookupResult = stale
-            return stale
-        }
         val round = resolveMarketIdFromRounds(payload, symbol, roundEndMs, horizon)
         if (round == null) {
-            if (BuildConfig.DEBUG) {
-                Log.d(
-                    TAG,
-                    "PREDICT_DEBUG no active round: symbol=$normalizedSymbol horizonSeconds=$horizonSeconds marketId=null endsAtMs=null",
-                )
-            }
-            val result = SeriesLookupResult.NoActiveRound(normalizedSymbol, horizonSeconds, "no open round within tolerance")
+            val reason = lastRoundRejectReason ?: "no open round for symbol=$normalizedSymbol horizonSeconds=$horizonSeconds roundEndMs=$roundEndNormMs"
+            Log.w(TAG, "PREDICT_NO_OPEN_ROUND symbol=$normalizedSymbol horizonSeconds=$horizonSeconds roundEndMs=$roundEndNormMs reason=$reason")
+            val result = SeriesLookupResult.NoActiveRound(normalizedSymbol, horizonSeconds, reason)
             lastRoundLookupResult = result
             negativeCache[negativeKey] = result to (System.currentTimeMillis() + NEGATIVE_CACHE_MS)
             return result
@@ -509,9 +500,11 @@ open class PredictFunClient(
     ): RoundMatch? {
         val wanted = normalizeBaseAsset(symbol)
         val roundEndMsNorm = roundEndMs.asEpochMillis()
+        lastRoundRejectReason = null
         val horizonSeconds = horizonSecondsOf(horizon)
         val requestedStartMsNorm =
             if (horizonSeconds > 0) roundEndMsNorm - horizonSeconds * 1000L else null
+        val rejectReasons = mutableListOf<String>()
         // Log every candidate (accepted or rejected) with its identity fields so a stale or
         // wrong round can be traced back to its source.
         val allCandidates = roundCandidates(payload)
@@ -546,24 +539,30 @@ open class PredictFunClient(
                                 candidate.status.equals("RESOLVED", ignoreCase = true) ||
                                 candidate.status.equals("SETTLED", ignoreCase = true)
                         )
-                val decision =
-                    if (!statusOk || statusRejected) {
-                        "REJECTED(status)"
-                    } else if (!variantOk) {
-                        "REJECTED(variant)"
-                    } else if (!assetOk) {
-                        "REJECTED(asset)"
-                    } else if (!slugOk) {
-                        "REJECTED(slug)"
-                    } else {
-                        "ACCEPTED(status/asset)"
+                val rejectReason =
+                    when {
+                        !statusOk || statusRejected -> "status(status=${candidate.status.orEmpty()},round=${candidate.roundStatus.orEmpty()},trading=${candidate.tradingStatus.orEmpty()})"
+                        !variantOk -> "variant(${candidate.marketVariant.orEmpty()})"
+                        !assetOk -> "asset(slug=$slug,feed=$feed,symbol=${candidate.symbol.orEmpty()})"
+                        !slugOk -> "slug($slug)"
+                        else -> null
                     }
+                if (rejectReason != null && openLikeCandidate(candidate)) {
+                    Log.w(
+                        TAG,
+                        "ROUND_REJECT roundId=${candidate.id} slug=${candidate.seriesSlug.orEmpty()} status=${candidate.status.orEmpty()} " +
+                            "roundStatus=${candidate.roundStatus.orEmpty()} tradingStatus=${candidate.tradingStatus.orEmpty()} " +
+                            "startsAt=${candidate.startsAtMs ?: -1L} endsAt=${candidate.endsAtMs ?: -1L} " +
+                            "requestedEndsAt=$roundEndMsNorm reason=$rejectReason",
+                    )
+                    rejectReasons += "roundId=${candidate.id}:$rejectReason"
+                }
                 Log.d(
                     TAG,
                     "ROUND_CANDIDATE roundId=${candidate.id} slug=${candidate.seriesSlug.orEmpty()} status=${candidate.status.orEmpty()} " +
                         "roundStatus=${candidate.roundStatus.orEmpty()} tradingStatus=${candidate.tradingStatus.orEmpty()} " +
                         "startsAt=${candidate.startsAtMs ?: -1L} endsAt=${candidate.endsAtMs ?: -1L} " +
-                        "venueStartPrice=${candidate.startPrice} decision=$decision",
+                        "venueStartPrice=${candidate.startPrice} decision=${rejectReason?.let { "REJECTED($it)" } ?: "ACCEPTED(status/asset)"}",
                 )
                 if (!statusOk) return@filter false
                 if (statusRejected) return@filter false
@@ -576,20 +575,28 @@ open class PredictFunClient(
         // Exact identity matching: round end (and start when known) must match exactly.
         val matches =
             assetMatched.mapNotNull { candidate ->
-                val endsAt = candidate.endsAtMs ?: return@mapNotNull null
+                val endsAt = candidate.endsAtMs
+                if (endsAt == null) {
+                    rejectReasons += "roundId=${candidate.id}:missing_endsAt"
+                    return@mapNotNull null
+                }
                 if (endsAt != roundEndMsNorm) {
-                    Log.d(
+                    val deltaMs = endsAt - roundEndMsNorm
+                    Log.w(
                         TAG,
-                        "ROUND_IDENTITY_REJECT roundId=${candidate.id} reason=endsAt_mismatch candidateEndsAt=$endsAt requestedEndsAt=$roundEndMsNorm",
+                        "ROUND_IDENTITY_REJECT roundId=${candidate.id} slug=${candidate.seriesSlug.orEmpty()} reason=endsAt_mismatch candidateEndsAt=$endsAt requestedEndsAt=$roundEndMsNorm deltaMs=$deltaMs",
                     )
+                    rejectReasons += "roundId=${candidate.id}:endsAt_mismatch(deltaMs=$deltaMs)"
                     return@mapNotNull null
                 }
                 val candidateStart = candidate.startsAtMs?.let { it.asEpochMillis() }
                 if (candidateStart != null && requestedStartMsNorm != null && candidateStart != requestedStartMsNorm) {
-                    Log.d(
+                    val deltaMs = candidateStart - requestedStartMsNorm
+                    Log.w(
                         TAG,
-                        "ROUND_IDENTITY_REJECT roundId=${candidate.id} reason=startsAt_mismatch candidateStartsAt=$candidateStart requestedStartsAt=$requestedStartMsNorm",
+                        "ROUND_IDENTITY_REJECT roundId=${candidate.id} slug=${candidate.seriesSlug.orEmpty()} reason=startsAt_mismatch candidateStartsAt=$candidateStart requestedStartsAt=$requestedStartMsNorm deltaMs=$deltaMs",
                     )
+                    rejectReasons += "roundId=${candidate.id}:startsAt_mismatch(deltaMs=$deltaMs)"
                     return@mapNotNull null
                 }
                 candidate
@@ -616,9 +623,16 @@ open class PredictFunClient(
                     "startsAt=${selected.startsAtMs ?: -1L} endsAt=${selected.endsAtMs ?: -1L} venueStartPrice=${selected.startPrice}",
             )
         } else {
+            val rejectSummary =
+                when {
+                    rejectReasons.isNotEmpty() -> rejectReasons.distinct().take(4).joinToString(";")
+                    allCandidates.isEmpty() -> "no_candidates_in_payload"
+                    else -> "no_open_candidate_matched_asset"
+                }
+            lastRoundRejectReason = rejectSummary
             Log.w(
                 TAG,
-                "ROUND_UNMATCHED symbol=$wanted horizon=$horizon roundEndMs=$roundEndMsNorm requestedStartsAt=${requestedStartMsNorm ?: -1L} reason=no_exact_identity_match",
+                "ROUND_UNMATCHED symbol=$wanted horizon=$horizon roundEndMs=$roundEndMsNorm requestedStartsAt=${requestedStartMsNorm ?: -1L} candidates=${allCandidates.size} reason=$rejectSummary",
             )
         }
         return selected?.let { candidate ->
@@ -1031,6 +1045,11 @@ open class PredictFunClient(
             Log.d(TAG, "Ignoring malformed frame: ${e.message}")
         }
     }
+
+    private fun openLikeCandidate(candidate: RoundCandidate): Boolean =
+        listOf(candidate.roundStatus, candidate.tradingStatus, candidate.status)
+            .map { it?.trim()?.uppercase(java.util.Locale.US).orEmpty() }
+            .any { it == "OPEN" || it == "REGISTERED" || it == "ACTIVE" || it == "TRADING" || it == "LIVE" }
 
     private data class RoundCandidate(
         val id: String,

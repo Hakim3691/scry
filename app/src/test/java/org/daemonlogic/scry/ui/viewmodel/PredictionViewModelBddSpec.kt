@@ -185,16 +185,21 @@ class PredictionViewModelBddSpec {
 
         override val snapshot: StateFlow<PredictionMarketSnapshot?> = snapshots
 
-        override suspend fun resolveRoundMatch(
+        override suspend fun resolveRoundResult(
             symbol: String,
             horizon: String,
             roundEndMs: Long,
-        ): RoundMatch =
-            RoundMatch(
-                marketId = "round-bnb-5m",
+        ): SeriesLookupResult =
+            SeriesLookupResult.Resolved(
                 slug = "bnb-updown-5m",
-                endsAtMs = roundEndMs,
-                symbol = symbol,
+                intervalSeconds = 300,
+                round =
+                    RoundMatch(
+                        marketId = "round-bnb-5m",
+                        slug = "bnb-updown-5m",
+                        endsAtMs = roundEndMs,
+                        symbol = symbol,
+                    ),
             )
 
         override fun connect(

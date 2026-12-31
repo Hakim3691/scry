@@ -227,8 +227,8 @@ class PredictionViewModel(
         }
         resolveMarketJob =
             viewModelScope.launch {
-                val round =
-                    runCatching { client.resolveRoundMatch(symbol, horizon, roundEndMs) }
+                val lookup =
+                    runCatching { client.resolveRoundResult(symbol, horizon, roundEndMs) }
                         .onFailure { error ->
                             val message = error.message.orEmpty()
                             val status =
@@ -242,9 +242,10 @@ class PredictionViewModel(
                             _uiState.value =
                                 _uiState.value.copy(predictionMarketStatus = status)
                         }.getOrNull()
+                val round = (lookup as? SeriesLookupResult.Resolved)?.round
                 if (round == null) {
                     clearPredictionMarket("no_round")
-                    val result = client.lastRoundLookupResult
+                    val result = lookup ?: client.lastRoundLookupResult
                     val status =
                         when (result) {
                             is SeriesLookupResult.MissingApiKey -> "MISSING_API_KEY"

@@ -94,17 +94,26 @@ fun SpotPredictionOverlayChart(
 
     val bounds =
         remember(spotSeries, filteredPredictions, spotPrice, targetPrice, alignedTargetSpotEquivalent) {
+            val pendingPredictions = filteredPredictions.filter { !it.settled }
+            val pendingHorizonMs =
+                pendingPredictions.maxOfOrNull { (it.targetTimestamp - it.issuedTimestamp).coerceAtLeast(60_000L) } ?: 0L
+            val latestSpotTime = spotSeries.maxOfOrNull { it.first } ?: 0L
+            val anchorTime = maxOf(latestSpotTime, pendingPredictions.maxOfOrNull { it.issuedTimestamp } ?: 0L)
+            val lookbackMs = maxOf(pendingHorizonMs * 4L, 30 * 60_000L)
+            val oldestVisible = if (anchorTime > 0L) anchorTime - lookbackMs else Long.MIN_VALUE
             val times = mutableListOf<Long>()
             val prices = mutableListOf<Double>()
             spotSeries.forEach { (t, p) ->
                 if (p > 0.0) {
-                    times.add(t)
+                    if (oldestVisible == Long.MIN_VALUE || t >= oldestVisible) times.add(t)
                     prices.add(p)
                 }
             }
             filteredPredictions.forEach { row ->
-                times.add(row.issuedTimestamp)
-                times.add(row.targetTimestamp)
+                if (row.targetTimestamp >= oldestVisible) {
+                    times.add(row.issuedTimestamp.coerceAtLeast(oldestVisible))
+                    times.add(row.targetTimestamp)
+                }
                 if (row.predictedPrice > 0.0) prices.add(row.predictedPrice)
                 if (row.basePrice > 0.0) prices.add(row.basePrice)
             }
@@ -115,6 +124,10 @@ fun SpotPredictionOverlayChart(
                 times.add(System.currentTimeMillis())
                 times.add(System.currentTimeMillis() + 60_000L)
             }
+            // Reserve future space after the last mark so an open forecast cone is
+            // visible to the right of the live spot line instead of collapsing onto it.
+            val futurePadMs = maxOf(pendingHorizonMs, 5 * 60_000L)
+            times.add((times.maxOrNull() ?: System.currentTimeMillis()) + futurePadMs)
             if (prices.isEmpty()) {
                 prices.add(1.0)
                 prices.add(2.0)
@@ -333,7 +346,7 @@ fun SpotPredictionOverlayChart(
                                     val yTop = OverlayGeometry.priceToY(row.predictedPrice + halfBand, scaledBounds)
                                     val yBot = OverlayGeometry.priceToY(row.predictedPrice - halfBand, scaledBounds)
                                     drawRect(
-                                        color = BrandAccent.copy(alpha = 0.08f),
+                                        color = BrandAccent.copy(alpha = 0.14f),
                                         topLeft = Offset(overlay.startX, yTop),
                                         size =
                                             androidx.compose.ui.geometry
