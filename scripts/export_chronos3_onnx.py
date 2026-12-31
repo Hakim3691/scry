@@ -37,10 +37,13 @@ class CovariateChronosAdapter(torch.nn.Module):
         future_covariates: torch.Tensor, # [B, H]
     ) -> torch.Tensor:
         if self.inner is not None and hasattr(self.inner, "forward"):
+            patch_size = getattr(getattr(self.inner, "config", None), "output_patch_size", 16)
+            num_output_patches = max(1, (self.horizon_len + patch_size - 1) // patch_size)
             out = self.inner(
                 context=context,
                 group_ids=group_ids,
                 future_covariates=future_covariates,
+                num_output_patches=num_output_patches,
             )
             if isinstance(out, dict):
                 for key in ("quantile_preds", "predictions", "logits"):
