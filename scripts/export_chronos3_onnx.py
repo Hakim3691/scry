@@ -41,10 +41,32 @@ def install_onnx_op_patches() -> None:
             values.append(running)
         return SimpleNamespace(values=torch.stack(values, dim=dim), indices=None)
 
+    def asinh(x):
+        ax = torch.abs(x)
+        return torch.sign(x) * torch.log(ax + torch.sqrt(ax * ax + 1))
+
+    def sinh(x):
+        return 0.5 * (torch.exp(x) - torch.exp(-x))
+
+    def flip(x, dims):
+        if isinstance(dims, int):
+            dims = [dims]
+        for d in dims:
+            d = d % x.ndim
+            idx = torch.arange(x.shape[d] - 1, -1, -1, device=x.device, dtype=torch.long)
+            x = torch.index_select(x, d, idx)
+        return x
+
     torch.nanmean = nanmean
     torch.Tensor.nanmean = lambda self, dim=None, keepdim=False, **kwargs: nanmean(self, dim, keepdim)
     torch.cummax = lambda x, dim, **kwargs: cummax(x, dim)
     torch.Tensor.cummax = lambda self, dim, **kwargs: cummax(self, dim)
+    torch.asinh = torch.arcsinh = asinh
+    torch.Tensor.asinh = torch.Tensor.arcsinh = lambda self, **kwargs: asinh(self)
+    torch.sinh = sinh
+    torch.Tensor.sinh = lambda self, **kwargs: sinh(self)
+    torch.flip = flip
+    torch.Tensor.flip = lambda self, dims, **kwargs: flip(self, dims)
 
 
 class CovariateChronosAdapter(torch.nn.Module):
