@@ -45,7 +45,7 @@ class StrictQuoteUiBddSpec {
             }
         }
 
-        composeRule.onNodeWithText("Net Edge").assertExists()
+        composeRule.onNodeWithText("Recorded Ask / Net Edge").assertExists()
         assertTrue(composeRule.onAllNodesWithText("--").fetchSemanticsNodes().isNotEmpty())
         composeRule.onAllNodesWithText("+0.2938").assertCountEquals(0)
         assertTrue(composeRule.onAllNodesWithText("-- / --").fetchSemanticsNodes().isNotEmpty())
@@ -116,10 +116,10 @@ class StrictQuoteUiBddSpec {
             }
         }
 
-        composeRule.onNodeWithText("$457.95000").assertExists()
-        composeRule.onAllNodesWithText("$457.70000").assertCountEquals(0)
-        composeRule.onNodeWithText("-0.15000").assertExists()
-        composeRule.onAllNodesWithText("0.10000").assertCountEquals(0)
+        composeRule.onNodeWithText("$457.95").assertExists()
+        composeRule.onAllNodesWithText("$457.70").assertCountEquals(0)
+        composeRule.onNodeWithText("-0.15").assertExists()
+        composeRule.onAllNodesWithText("0.10").assertCountEquals(0)
     }
 
     @Test
