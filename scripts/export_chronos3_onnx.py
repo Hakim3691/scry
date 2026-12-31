@@ -83,6 +83,42 @@ class CovariateChronosAdapter(torch.nn.Module):
         raise RuntimeError("Chronos-3 inner module does not expose a traceable forward().")
 
 
+def rewrite_bool_where(onnx_path: Path) -> None:
+    """Replace boolean Where nodes, which onnxruntime CPU does not implement."""
+    import onnx
+    from onnx import TensorProto, helper
+
+    model = onnx.shape_inference.infer_shapes(onnx.load(str(onnx_path)))
+    bool_names = {
+        vi.name
+        for vi in [*model.graph.input, *model.graph.value_info, *model.graph.output]
+        if vi.type.tensor_type.elem_type == TensorProto.BOOL
+    }
+    nodes = []
+    rewritten = False
+    for i, node in enumerate(model.graph.node):
+        if node.op_type != "Where" or not any(o in bool_names for o in node.output):
+            nodes.append(node)
+            continue
+        cond, x, y = node.input
+        out = node.output[0]
+        base = f"{node.name or 'where'}_{i}"
+        nodes.extend(
+            [
+                helper.make_node("Not", [cond], [f"{base}_not"], name=f"{base}_not_n"),
+                helper.make_node("And", [cond, x], [f"{base}_x"], name=f"{base}_x_n"),
+                helper.make_node("And", [f"{base}_not", y], [f"{base}_y"], name=f"{base}_y_n"),
+                helper.make_node("Or", [f"{base}_x", f"{base}_y"], [out], name=f"{base}_or_n"),
+            ]
+        )
+        rewritten = True
+    if rewritten:
+        del model.graph.node[:]
+        model.graph.node.extend(nodes)
+        onnx.checker.check_model(model)
+        onnx.save(model, str(onnx_path))
+
+
 def validate_onnx(onnx_path: Path, context_len: int, horizon_len: int) -> dict:
     sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
     input_names = [i.name for i in sess.get_inputs()]
@@ -153,9 +189,10 @@ def main() -> None:
             "future_covariates": {0: "batch"},
             "quantile_preds": {0: "batch"},
         },
-        opset_version=17,
+        opset_version=18,
         do_constant_folding=True,
     )
+    rewrite_bool_where(fp32_path)
 
     quantize_dynamic(
         model_input=str(fp32_path),
@@ -163,6 +200,7 @@ def main() -> None:
         weight_type=QuantType.QInt8,
     )
 
+    rewrite_bool_where(int8_path)
     report = validate_onnx(int8_path, args.context_len, args.horizon_len)
     digest = sha256_file(int8_path)
 
