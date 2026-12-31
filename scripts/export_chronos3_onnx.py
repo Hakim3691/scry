@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import numpy as np
 import onnxruntime as ort
 from onnxruntime.quantization import QuantType, quantize_dynamic
@@ -17,6 +18,33 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def install_onnx_op_patches() -> None:
+    """Replace torch ops that the legacy ONNX exporter cannot trace."""
+
+    def nanmean(x, dim=None, keepdim=False, **kwargs):
+        mask = ~torch.isnan(x)
+        total = torch.where(mask, x, torch.zeros_like(x)).sum(dim=dim, keepdim=keepdim)
+        count = mask.sum(dim=dim, keepdim=keepdim).clamp(min=1)
+        return total / count
+
+    def cummax(x, dim, **kwargs):
+        dim = dim % x.ndim
+        index = [slice(None)] * x.ndim
+        index[dim] = 0
+        running = x[tuple(index)]
+        values = [running]
+        for i in range(1, x.shape[dim]):
+            index[dim] = i
+            running = torch.maximum(running, x[tuple(index)])
+            values.append(running)
+        return SimpleNamespace(values=torch.stack(values, dim=dim), indices=None)
+
+    torch.nanmean = nanmean
+    torch.Tensor.nanmean = lambda self, dim=None, keepdim=False, **kwargs: nanmean(self, dim, keepdim)
+    torch.cummax = lambda x, dim, **kwargs: cummax(x, dim)
+    torch.Tensor.cummax = lambda self, dim, **kwargs: cummax(self, dim)
 
 
 class CovariateChronosAdapter(torch.nn.Module):
@@ -102,18 +130,7 @@ def main() -> None:
         dtype=torch.float32,
         device_map="cpu",
     )
-    # Decompose nanmean into basic ops so the legacy ONNX exporter can handle it.
-    def _nanmean(inp, dim=None, keepdim=False, **kwargs):
-        mask = ~torch.isnan(inp)
-        zeroed = torch.where(mask, inp, torch.zeros_like(inp))
-        if dim is None:
-            count = mask.sum().clamp(min=1)
-            return zeroed.sum() / count
-        count = mask.sum(dim=dim, keepdim=keepdim).clamp(min=1)
-        return zeroed.sum(dim=dim, keepdim=keepdim) / count
-
-    torch.nanmean = _nanmean
-    torch.Tensor.nanmean = lambda self, dim=None, keepdim=False, **kwargs: _nanmean(self, dim, keepdim, **kwargs)
+    install_onnx_op_patches()
 
     wrapper = CovariateChronosAdapter(pipeline, args.context_len, args.horizon_len).eval()
 
