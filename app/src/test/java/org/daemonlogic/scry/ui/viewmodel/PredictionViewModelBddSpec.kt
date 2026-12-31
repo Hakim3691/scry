@@ -340,6 +340,7 @@ class PredictionViewModelBddSpec {
                     settled = true,
                     inCone = true,
                     realizedPrice = 101.0,
+                    venuePriceToBeat = 100.0,
                 ),
             ),
         )

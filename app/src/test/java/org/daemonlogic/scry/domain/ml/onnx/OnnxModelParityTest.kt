@@ -1,6 +1,7 @@
 package org.daemonlogic.scry.domain.ml.onnx
 
 import kotlinx.coroutines.test.runTest
+import org.daemonlogic.scry.data.model.Chronos3ModelCatalog
 import org.daemonlogic.scry.data.model.ModelArtifactInstaller
 import org.daemonlogic.scry.data.model.ModelArtifactSource
 import org.daemonlogic.scry.data.model.ModelArtifacts
@@ -44,6 +45,16 @@ class OnnxModelParityTest {
 
                 assertNotNull("Chronos returned no forecast", forecast)
                 assertPlausible(forecast!!, closes.last())
+                assertEquals(
+                    "Covariate forecast must keep the 103-level head",
+                    Chronos3ModelCatalog.QUANTILE_COUNT,
+                    forecast.quantileLevels.size,
+                )
+                assertEquals(
+                    "Covariate forecast must keep the full 103 x steps grid",
+                    Chronos3ModelCatalog.QUANTILE_COUNT,
+                    forecast.covariateQuantiles.size,
+                )
                 assertTrue(
                     "Chronos bands must be finite prices",
                     forecast.lower.all { it.isFinite() && it > 0.0 } &&

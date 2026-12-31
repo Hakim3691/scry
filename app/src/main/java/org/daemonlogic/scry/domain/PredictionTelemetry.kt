@@ -108,6 +108,7 @@ object PredictionTelemetryCalculator {
         chronosQuantiles: DoubleArray? = null,
         venuePriceToBeat: Double? = null,
         venuePriceAtT: Double? = null,
+        chronosQuantileLevels: DoubleArray? = null,
     ): PredictionTelemetry {
         val safeSigma = if (sigma.isFinite() && sigma > 0.0) sigma else 1e-9
         // Price to beat is the previous-horizon close, not the live spot.
@@ -149,16 +150,44 @@ object PredictionTelemetryCalculator {
             } else {
                 priceToBeat
             }
+        val usableCovariateQuantiles =
+            if (
+                chronosQuantiles != null &&
+                chronosQuantileLevels != null &&
+                chronosQuantiles.size >= 2 &&
+                chronosQuantiles.size == chronosQuantileLevels.size &&
+                chronosQuantiles.all { value -> value.isFinite() } &&
+                chronosQuantileLevels.all { value -> value.isFinite() } &&
+                (1 until chronosQuantileLevels.size).all { index ->
+                    chronosQuantileLevels[index] > chronosQuantileLevels[index - 1]
+                }
+            ) {
+                chronosQuantiles to chronosQuantileLevels
+            } else {
+                null
+            }
         val usableQuantiles =
-            chronosQuantiles?.takeIf { it.size >= 9 && it.all { value -> value.isFinite() } }
-        if (usableQuantiles == null) {
+            chronosQuantiles?.takeIf { it.size == 9 && it.all { value -> value.isFinite() } }
+        val usedFallback = usableCovariateQuantiles == null && usableQuantiles == null
+        if (usedFallback) {
             Logger.getLogger("PredictionTelemetry").warning("Chronos-3 quantiles unavailable; falling back to synthetic lognormal grid")
         }
         val probabilities =
-            QuantileProbabilityEstimator.estimate(
-                usableQuantiles ?: quantiles(spot, expectedReturn, safeSigma),
-                adjustedTarget,
-            )
+            when {
+                usableCovariateQuantiles != null ->
+                    QuantileProbabilityEstimator.estimate(
+                        usableCovariateQuantiles.first,
+                        usableCovariateQuantiles.second,
+                        adjustedTarget,
+                    )
+                usableQuantiles != null ->
+                    QuantileProbabilityEstimator.estimate(usableQuantiles, adjustedTarget)
+                else ->
+                    QuantileProbabilityEstimator.estimate(
+                        quantiles(spot, expectedReturn, safeSigma),
+                        adjustedTarget,
+                    )
+            }
         val pUp = probabilities.pUp.coerceIn(PROBABILITY_FLOOR, 1.0 - PROBABILITY_FLOOR)
         val pDown = 1.0 - pUp
         val marketAsk = DEFAULT_MARKET_YES_ASK
@@ -188,7 +217,7 @@ object PredictionTelemetryCalculator {
             netEdge = netEdge,
             oracleBasisOffsetUsd = oracleBasis,
             gateReason = gate.gateReason,
-            usedLognormalFallback = usableQuantiles == null,
+            usedLognormalFallback = usedFallback,
         )
     }
 
@@ -311,6 +340,16 @@ object PredictionTelemetryCalculator {
         adjustedTarget: Double,
     ): Pair<Double, Double> {
         val result = QuantileProbabilityEstimator.estimate(quantiles, adjustedTarget)
+        return result.pUp to result.pDown
+    }
+
+    /** Up/Down probabilities from the 103 sorted covariate quantile levels. */
+    fun upDownProbabilities(
+        quantiles: DoubleArray,
+        quantileLevels: DoubleArray,
+        adjustedTarget: Double,
+    ): Pair<Double, Double> {
+        val result = QuantileProbabilityEstimator.estimate(quantiles, quantileLevels, adjustedTarget)
         return result.pUp to result.pDown
     }
 

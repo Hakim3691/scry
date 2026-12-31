@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.OkHttpClient
+import org.daemonlogic.scry.domain.ml.onnx.OnnxChronosEngine
 import java.io.File
 
 /** Lifecycle of a mountable TSFM artefact. */
@@ -39,6 +40,13 @@ object ModelDownloadStore {
     /** Test seams: specs point these at a local HTTP server and temp storage. */
     internal var sources: List<ModelArtifactSource> = ModelArtifacts.ALL
     internal var client: OkHttpClient = OkHttpClient()
+
+    /** Test seam: verifies that an ONNX session can open for the covariate graph. */
+    internal var covariateSessionVerifier: (File) -> Boolean = { file ->
+        runCatching {
+            OnnxChronosEngine().canInitializeSession(file)
+        }.getOrDefault(false)
+    }
 
     private var appContext: Context? = null
     private var prefs: SharedPreferences? = null
@@ -88,6 +96,9 @@ object ModelDownloadStore {
             if (BundledModelInstaller.install(context = ctx, source = source, target = target)) {
                 installed += source.modelId
             }
+            if (installed.contains(source.modelId)) {
+                maybeActivateCovariate(source, target)
+            }
         }
 
         if (installed != persisted) {
@@ -117,9 +128,18 @@ object ModelDownloadStore {
 
         update(source.modelId, ModelLoadStatus.DOWNLOADING, 0f)
         try {
-            ModelArtifactInstaller(client).install(source, target) { progress ->
-                update(source.modelId, ModelLoadStatus.DOWNLOADING, progress)
-            }
+            val sidecarUrl =
+                if (isCovariateSource(source)) Chronos3ModelCatalog.sha256SumsUrl else null
+            val installed =
+                ModelAssetDownloader(client).download(
+                    source = source,
+                    target = target,
+                    expectedSha256 = source.sha256,
+                    sidecarUrl = sidecarUrl,
+                ) { progress ->
+                    update(source.modelId, ModelLoadStatus.DOWNLOADING, progress)
+                }
+            maybeActivateCovariate(source, installed)
         } catch (e: CancellationException) {
             update(source.modelId, ModelLoadStatus.NOT_DOWNLOADED, 0f)
             throw e
@@ -178,6 +198,34 @@ object ModelDownloadStore {
         val ctx = appContext ?: return null
         val source = sources.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) } ?: return null
         return File(ModelFileLocator.getModelDirectory(source.modelId, ctx), source.fileName)
+    }
+
+    private fun isCovariateSource(source: ModelArtifactSource): Boolean =
+        source.fileName == Chronos3ModelCatalog.ASSET_NAME &&
+            source.sha256.equals(Chronos3ModelCatalog.ASSET_SHA256, ignoreCase = true)
+
+    /** Switch the active default only after hash verification and session init. */
+    private fun maybeActivateCovariate(
+        source: ModelArtifactSource,
+        file: File,
+    ) {
+        if (!isCovariateSource(source)) return
+        val ctx = appContext ?: return
+        val initialized = runCatching { covariateSessionVerifier(file) }.getOrDefault(false)
+        ModelModeStore.activateCovariateAfterVerification(ctx, file, initialized, source)
+    }
+
+    /** File the active Chronos-3 mode should execute, or null when none is mounted. */
+    internal fun activeChronosFile(): File? {
+        val ctx = appContext ?: return null
+        val covariate = installedFile(Chronos3ModelCatalog.MODEL_ID)
+        val legacy = Chronos3ModelCatalog.legacyUnivariateFiles(ctx.filesDir).firstOrNull { it.isFile }
+        return when {
+            ModelModeStore.activeMode(ctx) == ModelMode.COVARIATE && covariate?.isFile == true -> covariate
+            legacy != null -> legacy
+            covariate?.isFile == true -> covariate
+            else -> null
+        }
     }
 
     private fun initialStates(ready: Set<String>): Map<String, ModelDownloadState> =

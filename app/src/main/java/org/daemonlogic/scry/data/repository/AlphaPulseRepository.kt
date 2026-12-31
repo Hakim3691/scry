@@ -67,6 +67,7 @@ import org.daemonlogic.scry.domain.ensemble.EnsembleCalibration
 import org.daemonlogic.scry.domain.ensemble.EnsembleWeighting
 import org.daemonlogic.scry.domain.ensemble.HorizonForecaster
 import org.daemonlogic.scry.domain.ml.TsfmInput
+import org.daemonlogic.scry.domain.ml.onnx.Chronos3FallbackState
 import org.daemonlogic.scry.domain.ml.onnx.OnnxTsfmForecaster
 import org.daemonlogic.scry.domain.ml.onnx.TsfmForecast
 import org.daemonlogic.scry.domain.ml.onnx.TsfmForecaster
@@ -1773,12 +1774,10 @@ class AlphaPulseRepository(
                             spreadBufferUsd = bookSpreadUsd,
                             chronosQuantiles =
                                 tsfmForecasts[EnsembleWeighting.CHRONOS_ID]
-                                    ?.quantiles
-                                    ?.mapNotNull { band ->
-                                        val index = (h.minutes - 1).coerceIn(0, band.lastIndex)
-                                        band.getOrNull(index)?.takeIf { it.isFinite() }
-                                    }?.toDoubleArray()
-                                    ?.takeIf { it.size == 9 },
+                                    ?.horizonQuantiles(h.minutes),
+                            chronosQuantileLevels =
+                                tsfmForecasts[EnsembleWeighting.CHRONOS_ID]
+                                    ?.horizonQuantileLevels(h.minutes),
                             venuePriceToBeat = venuePriceToBeat,
                             venuePriceAtT = venuePriceToBeat,
                         )
@@ -2549,13 +2548,23 @@ class AlphaPulseRepository(
             "Deterministic alpha residual",
             "Deterministic QuantMath alpha residual",
         )
-        // W4: Chronos-3 ONNX when mounted and running inference
+        // W4: Chronos-3 ONNX when mounted and running inference. Failure is surfaced
+        // as an explicit FALLBACK row with the logged reason.
         val chronos = tsfmForecasts.containsKey(EnsembleWeighting.CHRONOS_ID)
+        val chronosFallbackReason = Chronos3FallbackState.reason
         report(
             ModelHealthTelemetry.W4_ID,
-            if (chronos) SourceType.MODEL else SourceType.NOT_LOADED,
-            if (chronos) "ONNX Chronos-3 Mini inference" else "No forecast (W4 = 0)",
-            if (chronos) "None" else "Excluded from ensemble",
+            when {
+                chronos -> SourceType.MODEL
+                chronosFallbackReason != null -> SourceType.FALLBACK
+                else -> SourceType.NOT_LOADED
+            },
+            when {
+                chronos -> "ONNX Chronos-3 covariate inference"
+                chronosFallbackReason != null -> "Chronos-3 fallback: $chronosFallbackReason"
+                else -> "No forecast (W4 = 0)"
+            },
+            if (chronos) "None" else chronosFallbackReason?.let { "Explicit fallback: $it" } ?: "Excluded from ensemble",
         )
         // NEEDLE3: Cactus Needle 3 — MODEL when loaded and running, NOT_LOADED when refused/below gate
         val needle3Status = Needle3Engine.shared.status(Needle3DecisionRouter.mountedCheckpointPath())

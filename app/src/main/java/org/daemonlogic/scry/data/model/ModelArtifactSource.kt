@@ -45,27 +45,13 @@ data class ModelArtifactSource(
  */
 object ModelArtifacts {
     /**
-     * Chronos-3 Mini (`amazon/chronos-3-mini`), INT8, context 512 / horizon 64.
+     * Chronos-3 Mini (`amazon/chronos-3-mini`), covariate INT8, context 512 / horizon 64.
      *
-     * The upstream checkpoint publishes safetensors only, so the graph is built
-     * by `tools/export/export_chronos3_onnx.py` and served from this repository's
-     * `models-chronos3-mini-onnx-v1` release; [explicitDownloadUrl] is what makes
-     * a GitHub release asset resolvable instead of a Hugging Face repo path.
+     * Pinned to the `Hakim3691/scry` release `model-chronos3-mini-cov-v1` (see
+     * [Chronos3ModelCatalog]). The legacy univariate file is kept only as a
+     * fallback until the verified covariate graph switches the active mode.
      */
-    val CHRONOS =
-        ModelArtifactSource(
-            modelId = "chronos",
-            displayName = "Chronos-3 Mini",
-            microcopy = "Zero-shot forecaster",
-            repoId = "Hakim3691/AlphaPulse",
-            filePath = "chronos3-mini-c512-h64-int8.onnx",
-            sizeBytes = 50_081_177L,
-            sha256 = "6f9f2d01d3b11dea5729c497095fddf32a19dd36cdf6d2cfa1f62a5daa4510df",
-            upstreamUrl = "https://huggingface.co/amazon/chronos-3-mini",
-            explicitDownloadUrl =
-                "https://github.com/Hakim3691/AlphaPulse/releases/download/" +
-                    "models-chronos3-mini-onnx-v1/chronos3-mini-c512-h64-int8.onnx",
-        )
+    val CHRONOS: ModelArtifactSource = Chronos3ModelCatalog.artifactSource()
 
     /**
      * Cactus Needle 3 - the on-device edge/orchestration model of §30.

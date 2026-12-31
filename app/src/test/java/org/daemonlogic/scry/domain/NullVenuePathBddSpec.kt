@@ -91,7 +91,7 @@ class NullVenuePathBddSpec {
             )
         val result = UpDownHitRate.calculate(listOf(entity))
         assertEquals(1, result.fallbackTotal)
-        assertEquals(1, result.total)
+        assertEquals(0, result.total)
     }
 
     @Test
