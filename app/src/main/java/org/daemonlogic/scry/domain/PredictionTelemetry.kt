@@ -119,22 +119,33 @@ object PredictionTelemetryCalculator {
         // the reference is unavailable.
         val binanceSpotAtT =
             if (oracleReference.isFinite() && oracleReference > 0.0) oracleReference else spot
+        // Venue price-to-beat / venue price-at-T are already identity-matched upstream;
+        // keep them as-is (no quarantine/override). Emit a diagnostic when a valid,
+        // identity-matched round drifts beyond 2% from the round anchor.
+        val effectiveVenuePriceToBeat = venuePriceToBeat
+        val effectiveVenuePriceAtT = venuePriceAtT
+        if (effectiveVenuePriceToBeat != null && VenueAnchorGuard.isDivergent(effectiveVenuePriceToBeat, binanceSpotAtT)) {
+            Logger.getLogger("PredictionTelemetry").warning(
+                "VENUE_ANCHOR_DRIFT_WARN venuePriceToBeat=$effectiveVenuePriceToBeat " +
+                    "anchor=$binanceSpotAtT divergencePct=${VenueAnchorGuard.divergencePercent(effectiveVenuePriceToBeat, binanceSpotAtT)}",
+            )
+        }
         // Default venuePriceAtT to venuePriceToBeat when the caller omits it: Predict.fun's
         // price to beat IS the venue price at round open, so the two coincide. This keeps
         // the basis bridge from silently degrading to a zero basis (and a no-op adjustment)
         // just because the issue-time venue quote was not threaded through separately.
-        val effectiveVenuePriceAtT =
-            venuePriceAtT?.takeIf { it.isFinite() }
-                ?: venuePriceToBeat?.takeIf { it.isFinite() && it > 0.0 }
+        val resolvedVenuePriceAtT =
+            effectiveVenuePriceAtT?.takeIf { it.isFinite() }
+                ?: effectiveVenuePriceToBeat?.takeIf { it.isFinite() && it > 0.0 }
         val basis =
-            if (effectiveVenuePriceAtT != null) {
-                basis(effectiveVenuePriceAtT, binanceSpotAtT)
+            if (resolvedVenuePriceAtT != null) {
+                basis(resolvedVenuePriceAtT, binanceSpotAtT)
             } else {
                 0.0
             }
         val adjustedTarget =
-            if (venuePriceToBeat != null && venuePriceToBeat.isFinite() && venuePriceToBeat > 0.0) {
-                adjustedPriceToBeat(venuePriceToBeat, basis)
+            if (effectiveVenuePriceToBeat != null && effectiveVenuePriceToBeat.isFinite() && effectiveVenuePriceToBeat > 0.0) {
+                adjustedPriceToBeat(effectiveVenuePriceToBeat, basis)
             } else {
                 priceToBeat
             }
@@ -259,6 +270,18 @@ object PredictionTelemetryCalculator {
             gateReason = restored.gateReason,
         )
     }
+
+    /** Warning-only: returns the venue price-to-beat unchanged (no quarantine/override). */
+    fun quarantineVenuePriceToBeat(
+        venuePriceToBeat: Double?,
+        anchorPrice: Double,
+    ): Double? = venuePriceToBeat
+
+    /** True when a venue price-to-beat diverges beyond the allowed threshold from the round anchor. */
+    fun isVenueAnchorDivergent(
+        venuePriceToBeat: Double?,
+        anchorPrice: Double,
+    ): Boolean = VenueAnchorGuard.isDivergent(venuePriceToBeat, anchorPrice)
 
     /** Live basis in USD: venue price minus Binance Spot price at prediction time. */
     fun basis(

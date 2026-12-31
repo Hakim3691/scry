@@ -34,6 +34,7 @@ import org.daemonlogic.scry.domain.BucketClockScheduler
 import org.daemonlogic.scry.domain.HorizonFeedRouter
 import org.daemonlogic.scry.domain.PredictionTelemetryCalculator
 import org.daemonlogic.scry.domain.SpotTickGuard
+import org.daemonlogic.scry.domain.VenueAnchorGuard
 import org.daemonlogic.scry.domain.adaptive.AdaptiveConfig
 import org.daemonlogic.scry.domain.adaptive.AdaptiveDecisionEngine
 import org.daemonlogic.scry.domain.adaptive.AdaptiveRuntime
@@ -1740,10 +1741,28 @@ class AlphaPulseRepository(
                         roundOpenBar?.close?.takeIf { it > 0.0 }
                             ?: currentSpot
                     // Resolve the Predict.fun round so its venue price can bridge basis adjustment.
-                    val venuePriceToBeat =
+                    val rawVenuePriceToBeat =
                         runCatching {
                             ServiceLocator.predictFun.resolveRoundMatch(symbol, h.id, targetTimestamp)?.venueStartPrice
                         }.getOrNull()
+                    // Identity matching in PredictFunClient already prevents stale/wrong rounds.
+                    // Keep the venue price-to-beat as resolved (no quarantine/override); only
+                    // log a diagnostic when a valid, identity-matched round drifts beyond 2%.
+                    val venuePriceToBeat = rawVenuePriceToBeat
+                    if (rawVenuePriceToBeat == null) {
+                        Log.w(
+                            TAG,
+                            "ANCHOR_UNAVAILABLE symbol=$symbol horizon=${h.id} " +
+                                "venuePriceToBeat=null anchor=$oracleReference state=PROVISIONAL_SPOT",
+                        )
+                    } else if (VenueAnchorGuard.isDivergent(rawVenuePriceToBeat, oracleReference)) {
+                        Log.w(
+                            TAG,
+                            "VENUE_ANCHOR_DRIFT_WARN symbol=$symbol horizon=${h.id} " +
+                                "venuePriceToBeat=$rawVenuePriceToBeat anchor=$oracleReference " +
+                                "divergencePct=${VenueAnchorGuard.divergencePercent(rawVenuePriceToBeat, oracleReference)}",
+                        )
+                    }
                     val telemetry =
                         PredictionTelemetryCalculator.telemetry(
                             spot = currentSpot,

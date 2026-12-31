@@ -111,7 +111,7 @@ class PredictFunClientBddSpec {
         val adjacentPayload =
             """[{"marketId":"m2","status":"OPEN","roundStatus":"OPEN","symbol":"BNB","seriesSlug":"bnb-updown-5m","marketVariant":"CRYPTO_UP_DOWN","endsAt":1700000600000}]"""
         val client = PredictFunClient(apiKey = "test-key")
-        assertEquals("m1", client.resolveMarketIdFromRounds(closePayload, "BNB", 1700000280000L)?.marketId)
+        assertEquals(null, client.resolveMarketIdFromRounds(closePayload, "BNB", 1700000280000L)?.marketId)
         assertEquals(null, client.resolveMarketIdFromRounds(adjacentPayload, "BNB", 1700000300000L)?.marketId)
     }
 

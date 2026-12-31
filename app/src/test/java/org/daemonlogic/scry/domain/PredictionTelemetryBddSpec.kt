@@ -268,10 +268,10 @@ class PredictionTelemetryBddSpec {
                 predictedPrice = 100.0,
                 expectedReturn = 0.0,
                 sigma = 0.01,
-                oracleReference = 99.0,
+                oracleReference = 100.0,
                 chronosQuantiles = q,
-                venuePriceToBeat = 105.0,
-                venuePriceAtT = 103.0,
+                venuePriceToBeat = 101.0,
+                venuePriceAtT = 102.0,
             )
         val noBasis =
             PredictionTelemetryCalculator.telemetry(
@@ -279,9 +279,9 @@ class PredictionTelemetryBddSpec {
                 predictedPrice = 100.0,
                 expectedReturn = 0.0,
                 sigma = 0.01,
-                oracleReference = 99.0,
+                oracleReference = 100.0,
                 chronosQuantiles = q,
-                venuePriceToBeat = 105.0,
+                venuePriceToBeat = 101.0,
             )
         // basis = 103 - 99 = 4, adjusted target = 105 - 4 = 101 vs 105
         assertTrue("basis bridge must change pUp", withBasis.pUp != noBasis.pUp)

@@ -1,6 +1,8 @@
 package org.daemonlogic.scry.domain.alignment
 
+import android.util.Log
 import org.daemonlogic.scry.data.db.PredictionEntity
+import org.daemonlogic.scry.domain.VenueAnchorGuard
 
 /**
  * Source of the oracle basis used by [alignPredictionToSpot].
@@ -146,7 +148,18 @@ fun alignPredictionToSpot(
     // Target is anchored on the price to beat (previous-horizon close), not the model
     // forecast. When a basis is present the previous close is oracle-anchored; the
     // spot-equivalent target keeps the basis as a separate spread.
-    val priceToBeatSpot = prediction.venuePriceToBeat ?: prediction.basePrice
+    // Venue price-to-beat is already identity-matched upstream; keep it as-is (no
+    // quarantine/override). Only emit a diagnostic when it drifts beyond 2% from the
+    // round anchor (base price).
+    val venuePriceToBeat = prediction.venuePriceToBeat
+    if (venuePriceToBeat != null && VenueAnchorGuard.isDivergent(venuePriceToBeat, prediction.basePrice)) {
+        Log.d(
+            "AlignPredictionToSpot",
+            "VENUE_ANCHOR_DRIFT_WARN symbol=${prediction.symbol} venuePriceToBeat=$venuePriceToBeat " +
+                "anchor=${prediction.basePrice} divergencePct=${VenueAnchorGuard.divergencePercent(venuePriceToBeat, prediction.basePrice)}",
+        )
+    }
+    val priceToBeatSpot = venuePriceToBeat ?: prediction.basePrice
     val targetSpotEquivalent = priceToBeatSpot
     val spotDelta = currentSpot - targetSpotEquivalent
 

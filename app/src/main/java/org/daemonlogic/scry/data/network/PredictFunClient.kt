@@ -117,6 +117,8 @@ open class PredictFunClient(
 
         private val END_TIME_KEYS =
             listOf("endsAt", "endsAtMs", "endTime", "endTimeMs", "closeTime", "expiresAt")
+        private val START_TIME_KEYS =
+            listOf("startsAt", "startsAtMs", "startTime", "startTimeMs", "startAt", "startAtMs", "openTime", "beginAt", "beginTime", "beginTimeMs")
     }
 
     val isConfigured: Boolean get() = apiKey.isNotBlank()
@@ -303,7 +305,7 @@ open class PredictFunClient(
             lastRoundLookupResult = stale
             return stale
         }
-        val round = resolveMarketIdFromRounds(payload, symbol, roundEndMs)
+        val round = resolveMarketIdFromRounds(payload, symbol, roundEndMs, horizon)
         if (round == null) {
             if (BuildConfig.DEBUG) {
                 Log.d(
@@ -503,37 +505,95 @@ open class PredictFunClient(
         payload: String,
         symbol: String,
         roundEndMs: Long,
+        horizon: String = "",
     ): RoundMatch? {
         val wanted = normalizeBaseAsset(symbol)
         val roundEndMsNorm = roundEndMs.asEpochMillis()
+        val horizonSeconds = horizonSecondsOf(horizon)
+        val requestedStartMsNorm =
+            if (horizonSeconds > 0) roundEndMsNorm - horizonSeconds * 1000L else null
+        // Log every candidate (accepted or rejected) with its identity fields so a stale or
+        // wrong round can be traced back to its source.
+        val allCandidates = roundCandidates(payload)
         val assetMatched =
-            roundCandidates(payload).filter { candidate ->
+            allCandidates.filter { candidate ->
+                val isOpenLikeStatus = { value: String? ->
+                    val normalized = value?.trim()?.uppercase(java.util.Locale.US).orEmpty()
+                    normalized == "OPEN" ||
+                        normalized == "REGISTERED" ||
+                        normalized == "ACTIVE" ||
+                        normalized == "TRADING" ||
+                        normalized == "LIVE"
+                }
                 val statusOk =
-                    candidate.roundStatus?.equals("OPEN", ignoreCase = true) == true ||
-                        candidate.tradingStatus?.equals("OPEN", ignoreCase = true) == true
-                if (!statusOk) return@filter false
-                if (candidate.status != null && candidate.status.equals("CLOSED", ignoreCase = true)) return@filter false
-                if (candidate.status != null && candidate.status.equals("RESOLVED", ignoreCase = true)) return@filter false
-                if (candidate.status != null && candidate.status.equals("SETTLED", ignoreCase = true)) return@filter false
-                if (candidate.marketVariant != null && !candidate.marketVariant.equals("CRYPTO_UP_DOWN", ignoreCase = true)) return@filter false
+                    isOpenLikeStatus(candidate.roundStatus) ||
+                        isOpenLikeStatus(candidate.tradingStatus)
                 val slug = candidate.seriesSlug?.lowercase(java.util.Locale.US).orEmpty()
                 val feed = candidate.priceFeedSymbol?.let { normalizeBaseAsset(it) }.orEmpty()
                 val assetOk =
                     (slug.isNotBlank() && (slug.startsWith(wanted.lowercase(java.util.Locale.US)) || slug.contains(wanted.lowercase(java.util.Locale.US) + "-updown"))) ||
                         (feed.isNotBlank() && feed == wanted) ||
                         (candidate.symbol != null && normalizeBaseAsset(candidate.symbol!!) == wanted)
+                val variantOk =
+                    candidate.marketVariant == null ||
+                        candidate.marketVariant.equals("CRYPTO_UP_DOWN", ignoreCase = true)
+                val slugOk =
+                    slug.isBlank() || !slug.contains("-updown") || slug.startsWith(wanted.lowercase(java.util.Locale.US))
+                val statusRejected =
+                    candidate.status != null &&
+                        (
+                            candidate.status.equals("CLOSED", ignoreCase = true) ||
+                                candidate.status.equals("RESOLVED", ignoreCase = true) ||
+                                candidate.status.equals("SETTLED", ignoreCase = true)
+                        )
+                val decision =
+                    if (!statusOk || statusRejected) {
+                        "REJECTED(status)"
+                    } else if (!variantOk) {
+                        "REJECTED(variant)"
+                    } else if (!assetOk) {
+                        "REJECTED(asset)"
+                    } else if (!slugOk) {
+                        "REJECTED(slug)"
+                    } else {
+                        "ACCEPTED(status/asset)"
+                    }
+                Log.d(
+                    TAG,
+                    "ROUND_CANDIDATE roundId=${candidate.id} slug=${candidate.seriesSlug.orEmpty()} status=${candidate.status.orEmpty()} " +
+                        "roundStatus=${candidate.roundStatus.orEmpty()} tradingStatus=${candidate.tradingStatus.orEmpty()} " +
+                        "startsAt=${candidate.startsAtMs ?: -1L} endsAt=${candidate.endsAtMs ?: -1L} " +
+                        "venueStartPrice=${candidate.startPrice} decision=$decision",
+                )
+                if (!statusOk) return@filter false
+                if (statusRejected) return@filter false
+                if (!variantOk) return@filter false
                 if (!assetOk) return@filter false
+                if (!slugOk) return@filter false
                 if (slug.isNotBlank() && slug.contains("-updown") && !slug.startsWith(wanted.lowercase(java.util.Locale.US))) return@filter false
                 true
             }
+        // Exact identity matching: round end (and start when known) must match exactly.
         val matches =
-            assetMatched
-                .mapNotNull { candidate ->
-                    val endsAt = candidate.endsAtMs ?: return@mapNotNull null
-                    if (kotlin.math.abs(endsAt - roundEndMsNorm) <= ROUND_MATCH_TOLERANCE_MS) candidate else null
-                }.sortedBy { candidate ->
-                    kotlin.math.abs((candidate.endsAtMs ?: 0L) - roundEndMsNorm)
+            assetMatched.mapNotNull { candidate ->
+                val endsAt = candidate.endsAtMs ?: return@mapNotNull null
+                if (endsAt != roundEndMsNorm) {
+                    Log.d(
+                        TAG,
+                        "ROUND_IDENTITY_REJECT roundId=${candidate.id} reason=endsAt_mismatch candidateEndsAt=$endsAt requestedEndsAt=$roundEndMsNorm",
+                    )
+                    return@mapNotNull null
                 }
+                val candidateStart = candidate.startsAtMs?.let { it.asEpochMillis() }
+                if (candidateStart != null && requestedStartMsNorm != null && candidateStart != requestedStartMsNorm) {
+                    Log.d(
+                        TAG,
+                        "ROUND_IDENTITY_REJECT roundId=${candidate.id} reason=startsAt_mismatch candidateStartsAt=$candidateStart requestedStartsAt=$requestedStartMsNorm",
+                    )
+                    return@mapNotNull null
+                }
+                candidate
+            }
         if (matches.isEmpty() && assetMatched.isNotEmpty()) {
             val closest = assetMatched.mapNotNull { c -> c.endsAtMs?.let { e -> c to kotlin.math.abs(e - roundEndMsNorm) } }.minByOrNull { it.second }
             if (closest != null) {
@@ -548,6 +608,19 @@ open class PredictFunClient(
         val selected =
             matches.firstOrNull { it.symbol != null && normalizeBaseAsset(it.symbol!!) == wanted && wanted.isNotBlank() }
                 ?: matches.firstOrNull()?.takeIf { wanted.isNotBlank() }
+        // Log accepted candidate.
+        if (selected != null) {
+            Log.d(
+                TAG,
+                "ROUND_SELECTED roundId=${selected.id} slug=${selected.seriesSlug.orEmpty()} status=${selected.status.orEmpty()} " +
+                    "startsAt=${selected.startsAtMs ?: -1L} endsAt=${selected.endsAtMs ?: -1L} venueStartPrice=${selected.startPrice}",
+            )
+        } else {
+            Log.w(
+                TAG,
+                "ROUND_UNMATCHED symbol=$wanted horizon=$horizon roundEndMs=$roundEndMsNorm requestedStartsAt=${requestedStartMsNorm ?: -1L} reason=no_exact_identity_match",
+            )
+        }
         return selected?.let { candidate ->
             RoundMatch(
                 marketId = candidate.id,
@@ -962,6 +1035,7 @@ open class PredictFunClient(
     private data class RoundCandidate(
         val id: String,
         val endsAtMs: Long?,
+        val startsAtMs: Long? = null,
         val symbol: String?,
         val seriesSlug: String? = null,
         val marketVariant: String? = null,
@@ -1071,6 +1145,7 @@ open class PredictFunClient(
         return RoundCandidate(
             id = marketIdOf(market) ?: marketIdOf(round) ?: "",
             endsAtMs = endsAtMsOf(market) ?: endsAtMsOf(round),
+            startsAtMs = startsAtMsOf(market) ?: startsAtMsOf(round),
             symbol = symbolOf(market) ?: symbolOf(round),
             seriesSlug =
                 market.optString("seriesSlug").takeIf { it.isNotBlank() }
@@ -1151,6 +1226,11 @@ open class PredictFunClient(
 
     private fun endsAtMsOf(obj: JSONObject): Long? =
         END_TIME_KEYS.firstNotNullOfOrNull { key ->
+            if (obj.has(key)) timestampMs(obj.opt(key)) else null
+        }
+
+    private fun startsAtMsOf(obj: JSONObject): Long? =
+        START_TIME_KEYS.firstNotNullOfOrNull { key ->
             if (obj.has(key)) timestampMs(obj.opt(key)) else null
         }
 
