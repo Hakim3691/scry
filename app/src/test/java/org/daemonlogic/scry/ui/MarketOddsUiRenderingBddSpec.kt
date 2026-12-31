@@ -9,6 +9,7 @@ import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.toSettlementSnapshot
 import org.daemonlogic.scry.ui.components.DecisionStrip
 import org.daemonlogic.scry.ui.components.SelectedPointReadout
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,7 +46,7 @@ class MarketOddsUiRenderingBddSpec {
             }
         }
 
-        composeRule.onNodeWithText("-- / --").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("-- / --").fetchSemanticsNodes().isNotEmpty())
         composeRule.onAllNodesWithText("52.00% / 48.00%").assertCountEquals(0)
     }
 
@@ -66,7 +67,7 @@ class MarketOddsUiRenderingBddSpec {
             }
         }
 
-        composeRule.onNodeWithText("-- / --").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("-- / --").fetchSemanticsNodes().isNotEmpty())
         composeRule.onAllNodesWithText("52.00% / 48.00%").assertCountEquals(0)
     }
 

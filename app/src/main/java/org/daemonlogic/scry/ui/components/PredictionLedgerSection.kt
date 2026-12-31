@@ -42,16 +42,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.alignment.AlignedPrediction
-import org.daemonlogic.scry.domain.resolveDisplayNetEdge
-import org.daemonlogic.scry.domain.resolveObservedMarketOdds
-import org.daemonlogic.scry.domain.validMarketOddsOrNull
 import org.daemonlogic.scry.ui.model.UI_HORIZON_CHIPS
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
-import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandBullish
 import org.daemonlogic.scry.ui.theme.BrandCard
@@ -347,13 +342,6 @@ fun PredictionLedgerSection(
                                 modifier = Modifier.weight(1.1f),
                             )
                         }
-                        if (selected) {
-                            ExpandedRowCard(
-                                item = item,
-                                alignedBasis = alignedBasis,
-                                alignment = alignment,
-                            )
-                        }
                         HorizontalDivider(color = BrandBorder.copy(alpha = 0.4f))
                     }
                 }
@@ -379,97 +367,7 @@ private fun RowScope.TableHeaderCell(
 }
 
 @Composable
-private fun ExpandedRowCard(
-    item: PredictionEntity,
-    alignedBasis: Double?,
-    alignment: AlignedPrediction?,
-) {
-    val predicted = Formatters.formatPrice5Dec(item.predictedPrice)
-    val realized = item.realizedPrice?.let { Formatters.formatPrice5Dec(it) } ?: "--"
-    val deviationText =
-        if (item.settled && item.errorPct != null) {
-            val sign = if (item.errorPct >= 0) "+" else ""
-            "$sign${String.format(Locale.US, "%.2f", item.errorPct)}%"
-        } else {
-            "--%"
-        }
-    val coneText =
-        when {
-            !item.settled -> "Awaiting result"
-            item.inCone == true -> "Inside range"
-            else -> "Outside range"
-        }
-    val stale = alignment?.isBasisStale == true
-    val none =
-        alignment?.oracleSource == org.daemonlogic.scry.domain.alignment.OracleSource.NONE ||
-            alignedBasis == null
-    val badgeText =
-        if (none && alignedBasis == null) {
-            "No basis"
-        } else if (stale) {
-            "stale"
-        } else {
-            null
-        }
-    val coneValue =
-        "$deviationText \u00b7 $coneText" + (badgeText?.let { " \u00b7 $it" } ?: "")
-    val coneColor =
-        when {
-            !item.settled -> BrandAmber
-            item.inCone == true -> BrandAccent
-            else -> BrandBearish
-        }
-    val yesAsk = item.marketYesAskPrice.validMarketOddsOrNull()
-    val (boundUp, boundDown) = resolveObservedMarketOdds(item.marketYesAskPrice, item.marketDownAskPrice)
-    val displayedNetEdge = resolveDisplayNetEdge(item.netEdge, boundUp, boundDown)
-    val yesAskText = yesAsk?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-    val netEdge = displayedNetEdge?.let { String.format(Locale.US, "%+.4f", it) } ?: "--"
-    val brier = item.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-    val logLoss = item.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp)
-                .background(SurfaceContainerTone, RoundedCornerShape(8.dp))
-                .border(1.dp, BrandBorder, RoundedCornerShape(8.dp))
-                .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ExpandedCell(
-                label = "Predicted / Realized",
-                value = "$predicted / $realized",
-                color = TextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            ExpandedCell(
-                label = "Deviation / Range",
-                value = coneValue,
-                color = coneColor,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ExpandedCell(
-                label = "Recorded Ask / Net Edge",
-                value = "$yesAskText / $netEdge",
-                color = BrandAccent,
-                modifier = Modifier.weight(1f),
-            )
-            ExpandedCell(
-                label = "Brier / Log Loss",
-                value = "$brier / $logLoss",
-                color = TextSecondary,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ExpandedCell(
+fun ExpandedCell(
     label: String,
     value: String,
     color: Color,

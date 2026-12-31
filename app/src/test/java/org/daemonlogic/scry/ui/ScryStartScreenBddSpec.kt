@@ -102,12 +102,20 @@ class ScryStartScreenBddSpec {
             "Target",
             "Predicted",
             "Realized",
+        ).forEach { literal ->
+            assertTrue("Price ledger must keep `$literal`", ledger.contains(literal))
+        }
+        val readout =
+            repoFile(
+                "app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt",
+            ).readText()
+        listOf(
             "Predicted / Realized",
             "Deviation / Range",
             "Recorded Ask / Net Edge",
             "Brier / Log Loss",
         ).forEach { literal ->
-            assertTrue("Price ledger must keep `$literal`", ledger.contains(literal))
+            assertTrue("Crosshair readout must keep `$literal`", readout.contains(literal))
         }
     }
 

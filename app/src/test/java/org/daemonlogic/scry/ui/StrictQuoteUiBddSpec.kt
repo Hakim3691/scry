@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithText
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.toSettlementSnapshot
 import org.daemonlogic.scry.ui.components.DecisionStrip
-import org.daemonlogic.scry.ui.components.PredictionLedgerSection
 import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,7 +48,7 @@ class StrictQuoteUiBddSpec {
         composeRule.onNodeWithText("Net Edge").assertExists()
         assertTrue(composeRule.onAllNodesWithText("--").fetchSemanticsNodes().isNotEmpty())
         composeRule.onAllNodesWithText("+0.2938").assertCountEquals(0)
-        composeRule.onNodeWithText("-- / --").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("-- / --").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
@@ -81,18 +80,16 @@ class StrictQuoteUiBddSpec {
     }
 
     @Test
-    fun `ledger expanded row hides net edge when no observed quote is bound`() {
+    fun `crosshair readout hides net edge when no observed quote is bound`() {
         val row = prediction(settled = false, netEdge = 0.2938)
         composeRule.setContent {
             MaterialTheme {
-                PredictionLedgerSection(
-                    horizonFilter = "ALL",
-                    onFilterChange = {},
-                    onClearClick = {},
-                    onExportClick = {},
-                    rows = listOf(row),
-                    selectedPredictionId = row.id,
-                    showSettled = false,
+                SelectedPointReadout(
+                    prediction = row,
+                    aligned = null,
+                    spotPrice = 100.0,
+                    marketStatus = "Predict.fun: no active round",
+                    marketConnected = false,
                 )
             }
         }
@@ -143,7 +140,7 @@ class StrictQuoteUiBddSpec {
         }
 
         composeRule.onAllNodesWithText("+0.2938").assertCountEquals(0)
-        composeRule.onNodeWithText("-- / --").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("-- / --").fetchSemanticsNodes().isNotEmpty())
         assertTrue(composeRule.onAllNodesWithText("--").fetchSemanticsNodes().isNotEmpty())
     }
 

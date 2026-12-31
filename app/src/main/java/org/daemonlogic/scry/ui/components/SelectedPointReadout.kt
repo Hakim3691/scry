@@ -30,9 +30,11 @@ import org.daemonlogic.scry.core.Formatters
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.SettlementSnapshot
 import org.daemonlogic.scry.domain.alignment.AlignedPrediction
+import org.daemonlogic.scry.domain.alignment.OracleSource
 import org.daemonlogic.scry.domain.chart.OverlayGeometry
 import org.daemonlogic.scry.domain.resolveDisplayNetEdge
 import org.daemonlogic.scry.domain.resolveObservedMarketOdds
+import org.daemonlogic.scry.domain.validMarketOddsOrNull
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
@@ -237,6 +239,76 @@ fun SelectedPointReadout(
                     }
                 }
             }
+        }
+        // Merged prediction details (moved from the lower selected-row pill).
+        val predicted = Formatters.formatPrice5Dec(prediction.predictedPrice)
+        val realized = prediction.realizedPrice?.let { Formatters.formatPrice5Dec(it) } ?: "--"
+        val deviationText =
+            if (prediction.settled && prediction.errorPct != null) {
+                val sign = if (prediction.errorPct >= 0) "+" else ""
+                "$sign${String.format(Locale.US, "%.2f", prediction.errorPct)}%"
+            } else {
+                "--%"
+            }
+        val coneText =
+            when {
+                !prediction.settled -> "Awaiting result"
+                prediction.inCone == true -> "Inside range"
+                else -> "Outside range"
+            }
+        val alignedBasis = aligned?.oracleBasisOffsetUsd ?: prediction.oracleBasisOffsetUsd
+        val stale = aligned?.isBasisStale == true
+        val none = aligned?.oracleSource == OracleSource.NONE || alignedBasis == null
+        val badgeText =
+            if (none && alignedBasis == null) {
+                "No basis"
+            } else if (stale) {
+                "stale"
+            } else {
+                null
+            }
+        val coneValue =
+            "$deviationText \u00b7 $coneText" + (badgeText?.let { " \u00b7 $it" } ?: "")
+        val coneColor =
+            when {
+                !prediction.settled -> BrandAmber
+                prediction.inCone == true -> BrandAccent
+                else -> BrandBearish
+            }
+        val yesAsk = prediction.marketYesAskPrice.validMarketOddsOrNull()
+        val (boundUp, boundDown) = resolveObservedMarketOdds(prediction.marketYesAskPrice, prediction.marketDownAskPrice)
+        val displayedNetEdge2 = resolveDisplayNetEdge(prediction.netEdge, boundUp, boundDown)
+        val yesAskText = yesAsk?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+        val netEdgeText = displayedNetEdge2?.let { String.format(Locale.US, "%+.4f", it) } ?: "--"
+        val brier = prediction.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+        val logLoss = prediction.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExpandedCell(
+                label = "Predicted / Realized",
+                value = "$predicted / $realized",
+                color = TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            ExpandedCell(
+                label = "Deviation / Range",
+                value = coneValue,
+                color = coneColor,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExpandedCell(
+                label = "Recorded Ask / Net Edge",
+                value = "$yesAskText / $netEdgeText",
+                color = BrandAccent,
+                modifier = Modifier.weight(1f),
+            )
+            ExpandedCell(
+                label = "Brier / Log Loss",
+                value = "$brier / $logLoss",
+                color = TextSecondary,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

@@ -47,13 +47,18 @@ class AlignmentWiringBddSpec {
     }
 
     @Test
-    fun `ledger renders aligned basis and compact stale NONE badge`() {
+    fun `ledger renders aligned basis`() {
         val ledger = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/PredictionLedgerSection.kt").readText()
         assertTrue(ledger.contains("basisOf"))
         assertTrue(ledger.contains("alignmentOf"))
-        assertTrue(ledger.contains("isBasisStale"))
-        assertTrue(ledger.contains("OracleSource.NONE"))
-        assertTrue(ledger.contains("No basis"))
-        assertTrue(ledger.contains("\"stale\""))
+    }
+
+    @Test
+    fun `crosshair readout renders compact stale NONE badge`() {
+        val readout = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt").readText()
+        assertTrue(readout.contains("isBasisStale"))
+        assertTrue(readout.contains("OracleSource.NONE"))
+        assertTrue(readout.contains("No basis"))
+        assertTrue(readout.contains("\"stale\""))
     }
 }

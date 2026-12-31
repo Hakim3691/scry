@@ -10,7 +10,7 @@ import androidx.compose.ui.test.onRoot
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.ui.components.DecisionStrip
 import org.daemonlogic.scry.ui.components.HeaderStrip
-import org.daemonlogic.scry.ui.components.PredictionLedgerSection
+import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.daemonlogic.scry.ui.components.basisRiskIndicatorCopy
 import org.daemonlogic.scry.ui.components.friendlyGateReason
 import org.daemonlogic.scry.ui.components.marketStatusDetail
@@ -26,9 +26,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -169,27 +166,21 @@ class UiPolishCopyAndRecoveryBddSpec {
     }
 
     @Test
-    fun `expanded row shows recorded ask and the row target time`() {
+    fun `crosshair readout shows recorded ask for selected row`() {
         val targetMs = 1_700_000_300_000L
-        val expectedTarget = SimpleDateFormat("MMM dd HH:mm", Locale.US).format(Date(targetMs))
         val row = prediction(id = "row-1", targetTimestamp = targetMs, settled = false)
         composeRule.setContent {
             MaterialTheme {
-                PredictionLedgerSection(
-                    horizonFilter = "ALL",
-                    onFilterChange = {},
-                    onClearClick = {},
-                    onExportClick = {},
-                    rows = listOf(row),
-                    selectedPredictionId = "row-1",
-                    showSettled = false,
+                SelectedPointReadout(
+                    prediction = row,
+                    aligned = null,
+                    spotPrice = 100.0,
                 )
             }
         }
 
-        composeRule.onNodeWithText(expectedTarget).assertExists()
         composeRule.onNodeWithText("Recorded Ask / Net Edge").assertExists()
-        composeRule.onNodeWithText("Awaiting result", substring = true).assertExists()
+        assertTrue(composeRule.onAllNodesWithText("Awaiting result", substring = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(composeRule.onAllNodesWithText("-- / --").fetchSemanticsNodes().isNotEmpty())
         composeRule.onAllNodesWithText("-- / +0.1234").assertCountEquals(0)
         composeRule.onAllNodesWithText("0.5200").assertCountEquals(0)
@@ -198,21 +189,16 @@ class UiPolishCopyAndRecoveryBddSpec {
     }
 
     @Test
-    fun `expanded settled row labels an observed ask as recorded data`() {
+    fun `crosshair readout labels an observed ask as recorded data`() {
         val row =
             prediction(id = "row-2", targetTimestamp = 1_700_000_300_000L, settled = true)
                 .copy(inCone = false, realizedPrice = 100.5, marketYesAskPrice = 0.52)
         composeRule.setContent {
             MaterialTheme {
-                PredictionLedgerSection(
-                    horizonFilter = "ALL",
-                    onFilterChange = {},
-                    onClearClick = {},
-                    onExportClick = {},
-                    rows = listOf(row),
-                    selectedPredictionId = "row-2",
-                    showSettled = true,
-                    onToggleSettled = {},
+                SelectedPointReadout(
+                    prediction = row,
+                    aligned = null,
+                    spotPrice = 100.0,
                 )
             }
         }
