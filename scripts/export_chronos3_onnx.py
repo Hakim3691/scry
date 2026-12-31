@@ -102,6 +102,19 @@ def main() -> None:
         dtype=torch.float32,
         device_map="cpu",
     )
+    # Decompose nanmean into basic ops so the legacy ONNX exporter can handle it.
+    def _nanmean(inp, dim=None, keepdim=False, **kwargs):
+        mask = ~torch.isnan(inp)
+        zeroed = torch.where(mask, inp, torch.zeros_like(inp))
+        if dim is None:
+            count = mask.sum().clamp(min=1)
+            return zeroed.sum() / count
+        count = mask.sum(dim=dim, keepdim=keepdim).clamp(min=1)
+        return zeroed.sum(dim=dim, keepdim=keepdim) / count
+
+    torch.nanmean = _nanmean
+    torch.Tensor.nanmean = lambda self, dim=None, keepdim=False, **kwargs: _nanmean(self, dim, keepdim, **kwargs)
+
     wrapper = CovariateChronosAdapter(pipeline, args.context_len, args.horizon_len).eval()
 
     fp32_path = out_dir / "chronos3-mini-cov-fp32.onnx"
