@@ -92,9 +92,9 @@ def main() -> None:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    from chronos import ChronosPipeline  # chronos-forecasting>=3.0
+    from chronos import Chronos3Pipeline  # chronos-forecasting>=3.0
 
-    pipeline = ChronosPipeline.from_pretrained(
+    pipeline = Chronos3Pipeline.from_pretrained(
         args.model_id,
         dtype=torch.float32,
         device_map="cpu",
