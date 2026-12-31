@@ -177,26 +177,21 @@ def main() -> None:
     dummy_groups = torch.zeros(1, dtype=torch.int64)
     dummy_cov = torch.randn(1, args.horizon_len, dtype=torch.float32)
 
-    from torch.export import Dim
+    from torch.export import Dim, export as torch_export
 
     batch = Dim("batch")
-    torch.onnx.export(
+    exported_program = torch_export(
         wrapper,
-        kwargs={
-            "context": dummy_context,
-            "group_ids": dummy_groups,
-            "future_covariates": dummy_cov,
-        },
+        (dummy_context, dummy_groups, dummy_cov),
+        dynamic_shapes=({0: batch}, {0: batch}, {0: batch}),
+        strict=False,
+    )
+    torch.onnx.export(
+        exported_program,
         f=str(fp32_path),
         input_names=["context", "group_ids", "future_covariates"],
         output_names=["quantile_preds"],
-        dynamic_shapes={
-            "context": {0: batch},
-            "group_ids": {0: batch},
-            "future_covariates": {0: batch},
-        },
         opset_version=18,
-        do_constant_folding=True,
     )
     import onnx
 
