@@ -51,7 +51,7 @@ internal fun friendlyGateReason(reason: String?): String =
         "NO TRADE" -> "No trade signal"
         "WIDE CONE" -> "Range too wide"
         "NO ORACLE PROXY" -> "Oracle source unavailable"
-        "STALE BASIS" -> "Basis data is delayed"
+        "STALE BASIS" -> "Basis delayed"
         "BASIS RISK" -> "High basis risk"
         else -> "No trade signal"
     }
@@ -59,7 +59,11 @@ internal fun friendlyGateReason(reason: String?): String =
 /** Friendly no-trade banner for the basis guardrail. */
 internal fun basisRiskIndicatorCopy(guardrailReason: String?): String =
     when (guardrailReason?.trim()?.uppercase()) {
-        "NO ORACLE PROXY" -> "Basis unavailable \u2014 no trade"
-        "STALE BASIS" -> "Basis delayed \u2014 no trade"
-        else -> "High basis risk \u2014 no trade"
+        "NO ORACLE PROXY" -> BASIS_UNAVAILABLE_NO_TRADE
+        "STALE BASIS" -> BASIS_DELAYED_NO_TRADE
+        else -> HIGH_BASIS_RISK_NO_TRADE
     }
+
+internal const val HIGH_BASIS_RISK_NO_TRADE = "High basis risk \u2014 no trade"
+internal const val BASIS_UNAVAILABLE_NO_TRADE = "Basis unavailable \u2014 no trade"
+internal const val BASIS_DELAYED_NO_TRADE = "Basis delayed \u2014 no trade"

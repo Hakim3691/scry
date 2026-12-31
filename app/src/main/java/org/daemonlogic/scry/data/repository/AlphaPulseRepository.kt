@@ -2284,10 +2284,24 @@ class AlphaPulseRepository(
                 runCatching {
                     ServiceLocator.predictFun.resolveRoundMatch(item.symbol, item.horizonId, item.targetTimestamp)?.venueFinalPrice
                 }.getOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+            // Canonical settlement anchor: venue final price when the round is venue-backed,
+            // Binance spot only in fallback mode. Cone, deviation, direction, Brier and log
+            // loss all grade through this same final price and anchor.
             val realizedPrice = venueFinalPrice ?: currentSpot
-            val errorDollar = currentSpot - item.predictedPrice
-            val errorPct = (errorDollar / currentSpot) * 100.0
-            val inCone = currentSpot >= item.lowerBound && currentSpot <= item.upperBound
+            val settlementAnchor = org.daemonlogic.scry.domain.resolveSettlementAnchor(item)
+            val errorDollar = realizedPrice - item.predictedPrice
+            val errorPct =
+                if (realizedPrice.isFinite() && realizedPrice > 0.0) {
+                    (errorDollar / realizedPrice) * 100.0
+                } else {
+                    null
+                }
+            val inCone = realizedPrice >= item.lowerBound && realizedPrice <= item.upperBound
+            android.util.Log.d(
+                TAG,
+                "SETTLEMENT_ANCHOR mode=${settlementAnchor.mode} ${settlementAnchor.detail} " +
+                    "predicted=${item.predictedPrice} realized=$realizedPrice errorPct=$errorPct inCone=$inCone",
+            )
 
             val muRealized = ln(currentSpot / item.basePrice) / max(1, item.minutes)
             val muPredicted =

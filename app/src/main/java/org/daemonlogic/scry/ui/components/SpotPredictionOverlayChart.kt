@@ -51,7 +51,8 @@ import org.daemonlogic.scry.ui.theme.TextTertiary
  * Draws the raw Binance Spot series as a line, a dotted horizontal Target /
  * price-to-beat line, expiry markers and duration spans for predictions, compact
  * direction pins, an optional translucent cone band, and an optional oracle basis
- * reference line. Right-edge pill badges show Spot/Final and Target.
+ * reference line. Right-edge pill badges show Spot (with Live or Locked qualifier)
+ * and Target. The Spot pill is never labelled Final because it is not settled realized price.
  */
 @Composable
 fun SpotPredictionOverlayChart(
@@ -70,6 +71,8 @@ fun SpotPredictionOverlayChart(
     oracleBasisOffsetUsd: Double? = null,
     isBasisStale: Boolean = false,
     oracleSourceLabel: String = "NONE",
+    isHistoricalLocked: Boolean = false,
+    rowBindingLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val highlightPredictionId = hoveredPredictionId ?: selectedPredictionId
@@ -127,6 +130,20 @@ fun SpotPredictionOverlayChart(
         }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        if (rowBindingLabel != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Text(
+                    text = rowBindingLabel,
+                    color = if (isHistoricalLocked) BrandAmber else BrandAccent,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
         Box(
             modifier =
                 Modifier
@@ -393,9 +410,9 @@ fun SpotPredictionOverlayChart(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     PillBadge(
-                        label = "Spot/Final",
+                        label = if (isHistoricalLocked) "Spot \u00b7 Locked" else "Spot \u00b7 Live",
                         value = if (spotPrice > 0.0) Formatters.formatPriceDynamic(spotPrice) else "N/A",
-                        color = BrandAccent,
+                        color = if (isHistoricalLocked) BrandAmber else BrandAccent,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     PillBadge(
@@ -459,6 +476,8 @@ fun SpotPredictionChart(
     oracleBasisOffsetUsd: Double? = null,
     isBasisStale: Boolean = false,
     oracleSourceLabel: String = "NONE",
+    isHistoricalLocked: Boolean = false,
+    rowBindingLabel: String? = null,
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
 ) = SpotPredictionOverlayChart(
     spotSeries = spotSeries,
@@ -476,6 +495,8 @@ fun SpotPredictionChart(
     oracleBasisOffsetUsd = oracleBasisOffsetUsd,
     isBasisStale = isBasisStale,
     oracleSourceLabel = oracleSourceLabel,
+    isHistoricalLocked = isHistoricalLocked,
+    rowBindingLabel = rowBindingLabel,
     modifier = modifier,
 )
 
@@ -496,6 +517,8 @@ fun PredictionOverlayChart(
     oracleBasisOffsetUsd: Double? = null,
     isBasisStale: Boolean = false,
     oracleSourceLabel: String = "NONE",
+    isHistoricalLocked: Boolean = false,
+    rowBindingLabel: String? = null,
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
 ) = SpotPredictionOverlayChart(
     spotSeries = spotSeries,
@@ -513,5 +536,7 @@ fun PredictionOverlayChart(
     oracleBasisOffsetUsd = oracleBasisOffsetUsd,
     isBasisStale = isBasisStale,
     oracleSourceLabel = oracleSourceLabel,
+    isHistoricalLocked = isHistoricalLocked,
+    rowBindingLabel = rowBindingLabel,
     modifier = modifier,
 )

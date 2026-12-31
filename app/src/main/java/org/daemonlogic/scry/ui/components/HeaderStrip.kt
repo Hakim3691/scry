@@ -47,6 +47,8 @@ fun HeaderStrip(
     spotDeltaToTargetUsd: Double? = null,
     horizon: String = "",
     clockOffsetMs: Long = 0L,
+    /** Explicit row provenance badge, for example `Live: 20:50` or `Locked: 20:40`. */
+    rowBindingLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     var nowMs by remember(roundEndMs, clockOffsetMs) { mutableStateOf(System.currentTimeMillis()) }
@@ -109,6 +111,15 @@ fun HeaderStrip(
                     color = TextPrimary,
                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
                 )
+                if (rowBindingLabel != null) {
+                    Text(
+                        text = " \u00b7 $rowBindingLabel",
+                        color = BrandAmber,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
             Text(
                 text = horizon.ifBlank { "--" },

@@ -15,6 +15,7 @@ typealias SpotTick = SpotTickImpl
 typealias OracleTick = OracleTickImpl
 typealias AssetOracleConfig = AssetOracleConfigImpl
 typealias OracleSource = OracleSourceImpl
+typealias BasisProvenance = org.daemonlogic.scry.domain.alignment.BasisProvenance
 
 typealias AssetOracleRegistry = org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
 
@@ -28,6 +29,7 @@ fun alignPredictionToSpot(
     nowMs: Long? = null,
     enableFuturesIndexException: Boolean = false,
     futuresIndexPriceUsd: Double? = null,
+    frozenAtMs: Long? = null,
 ): AlignedPrediction =
     alignImpl(
         spotTick,
@@ -39,6 +41,7 @@ fun alignPredictionToSpot(
         nowMs,
         enableFuturesIndexException,
         futuresIndexPriceUsd,
+        frozenAtMs,
     )
 
 fun alignPredictionToSpot(
@@ -52,6 +55,7 @@ fun alignPredictionToSpot(
     spotTimestampMs: Long = 0L,
     enableFuturesIndexException: Boolean = false,
     futuresIndexPriceUsd: Double? = null,
+    frozenAtMs: Long? = null,
 ): AlignedPrediction =
     alignImpl(
         spotPriceUsd,
@@ -64,4 +68,5 @@ fun alignPredictionToSpot(
         spotTimestampMs,
         enableFuturesIndexException,
         futuresIndexPriceUsd,
+        frozenAtMs,
     )

@@ -89,6 +89,8 @@ fun DecisionStrip(
     upDownHitCount: Int = 0,
     upDownTotal: Int = 0,
     upDownHitRate: Double? = null,
+    /** Settled Binance-fallback rounds excluded from the Predict.fun directional counter. */
+    upDownFallbackTotal: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val result =
@@ -131,7 +133,15 @@ fun DecisionStrip(
     val marketDegraded = !marketConnected && !marketStatus.isNullOrBlank()
     val quoteIsStale = effectiveMarketUpProb != null && (!usingLiveOdds || marketDegraded)
 
-    val gateText = friendlyGateReason(gateReason.ifBlank { result.guardrailReason })
+    val storedGateText = friendlyGateReason(gateReason.ifBlank { result.guardrailReason })
+    // A high basis guardrail is a no-trade condition. Never show `Ready` while the
+    // basis warning says no trade; use the guardrail reason as the gate copy.
+    val gateText =
+        if (result.isBasisRiskHigh && storedGateText == "Ready") {
+            friendlyGateReason(result.guardrailReason)
+        } else {
+            storedGateText
+        }
     val gateReady = gateText == "Ready"
     val favoredUp = gateReady && (result.bestSide == "UP" || (result.bestSide == "NONE" && pUp >= pDown))
     val marketLabel = if (marketConnected) "LIVE" else marketStatusLabel(marketStatus)
@@ -250,6 +260,20 @@ fun DecisionStrip(
                 }
             }
         }
+        // Surface the directional counter rule: Predict.fun venue rounds only.
+        // Binance-fallback rounds are excluded and shown here when any exist.
+        Text(
+            text =
+                if (upDownFallbackTotal > 0) {
+                    "Dir: venue rounds only \u00b7 $upDownFallbackTotal fallback excluded"
+                } else {
+                    "Dir: venue rounds only (Binance fallback excluded)"
+                },
+            color = TextTertiary,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

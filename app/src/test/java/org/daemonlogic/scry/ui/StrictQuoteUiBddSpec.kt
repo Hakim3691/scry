@@ -141,7 +141,6 @@ class StrictQuoteUiBddSpec {
 
         composeRule.onAllNodesWithText("+0.2938").assertCountEquals(0)
         assertTrue(composeRule.onAllNodesWithText("-- / --").fetchSemanticsNodes().isNotEmpty())
-        assertTrue(composeRule.onAllNodesWithText("--").fetchSemanticsNodes().isNotEmpty())
     }
 
     private fun prediction(

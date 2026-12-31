@@ -6,11 +6,11 @@ import org.daemonlogic.scry.data.db.PredictionEntity
  * Up/Down (directional) hit-rate tracking for the Up/Down decision panel.
  *
  * Predicted direction comes from the model's Up probability (`pUp >= 0.5` -> UP).
- * Actual direction compares the realized Binance Spot close with the Binance
- * round-open `basePrice`. That matches the basis-bridged target used for `pUp`.
- * The headline counter is the Predict.fun UpDownHitRate: rounds with no venue
- * `venuePriceToBeat` (Binance-fallback rounds) are reported only as diagnostics
- * and stay out of the predictor hit-rate numerator and denominator.
+ * Actual direction uses the canonical settlement anchor: venue resolved final against
+ * `venuePriceToBeat` for venue-backed rounds, and Binance spot against `basePrice`
+ * only for fallback rounds. The headline counter is the Predict.fun UpDownHitRate:
+ * rounds with no venue `venuePriceToBeat` (Binance-fallback rounds) are reported only
+ * as diagnostics and stay out of the predictor hit-rate numerator and denominator.
  */
 object UpDownHitRate {
     fun settledDenominator(predictions: List<PredictionEntity>): Int = predictions.count { it.settled && (it.realizedPrice ?: 0.0) > 0.0 }
@@ -49,9 +49,9 @@ object UpDownHitRate {
             }
             val predictedUp = row.pUp >= 0.5
             val isFallback = row.venuePriceToBeat == null
-            // Grade against the same Binance round-open anchor used for pUp. The raw
-            // venue price to beat can sit in another venue's coordinates when basis != 0.
-            val actualUp = realized >= row.basePrice
+            // Grade with the same canonical settlement anchor used by cone and scoring.
+            val anchor = resolveSettlementAnchor(row)
+            val actualUp = anchor.isUp(realized)
             if (isFallback) {
                 // Binance-fallback round: diagnostic only, excluded from the
                 // Predict.fun UpDownHitRate counter.

@@ -57,6 +57,39 @@ class SpotEndpointMigrationBddSpec {
     }
 
     @Test
+    fun `alignment exposes explicit provenance and frozen historical staleness`() {
+        val alignment = read("app/src/main/java/org/daemonlogic/scry/domain/alignment/AlignPredictionToSpot.kt")
+        assertTrue(alignment.contains("enum class BasisProvenance"))
+        assertTrue(alignment.contains("LIVE_ORACLE"))
+        assertTrue(alignment.contains("SNAPSHOT_BASIS"))
+        assertTrue(alignment.contains("val provenance: BasisProvenance"))
+        assertTrue(alignment.contains("frozenAtMs: Long? = null"))
+        val screen = read("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt")
+        assertTrue(screen.contains("frozenAtMs = if (lockedRowMatches)"))
+        assertTrue(screen.contains("freezeReferenceMs()"))
+    }
+
+    @Test
+    fun `historical lock clears live market quotes and readout badges show row provenance`() {
+        val screen = read("app/src/main/java/org/daemonlogic/scry/ui/screens/PredictionScreen.kt")
+        assertTrue(screen.contains("clearPredictionMarket("))
+        assertTrue(screen.contains("\"historical_locked\""))
+        assertTrue(screen.contains("rowBindingLabel = headerRowBinding"))
+        assertTrue(screen.contains("rowBindingLabel = chartBindingLabel"))
+        assertTrue(screen.contains("rowBindingLabel = selectedRow?.let"))
+        val header = read("app/src/main/java/org/daemonlogic/scry/ui/components/HeaderStrip.kt")
+        assertTrue(header.contains("rowBindingLabel: String? = null"))
+        val readout = read("app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt")
+        assertTrue(readout.contains("enum class ReadoutProvenance"))
+        assertTrue(readout.contains("resolveReadoutValues"))
+        assertTrue(readout.contains("if (targetTimestamp > 0L)"))
+        val copy = read("app/src/main/java/org/daemonlogic/scry/ui/components/MarketStatusCopy.kt")
+        assertTrue(copy.contains("High basis risk \\u2014 no trade"))
+        assertTrue(copy.contains("Basis unavailable \\u2014 no trade"))
+        assertTrue(copy.contains("Basis delayed \\u2014 no trade"))
+    }
+
+    @Test
     fun `no tracked main source uses Futures endpoints or streams`() {
         val files = mutableListOf<File>()
 

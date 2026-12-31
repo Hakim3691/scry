@@ -35,6 +35,7 @@ import org.daemonlogic.scry.domain.alignment.OracleSource
 import org.daemonlogic.scry.domain.chart.OverlayGeometry
 import org.daemonlogic.scry.domain.resolveDisplayNetEdge
 import org.daemonlogic.scry.domain.resolveObservedMarketOdds
+import org.daemonlogic.scry.domain.resolveSettlementAnchor
 import org.daemonlogic.scry.domain.validMarketOddsOrNull
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
@@ -48,6 +49,79 @@ import org.daemonlogic.scry.ui.theme.TextTertiary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Where each readout value came from: the frozen snapshot or the live row. */
+enum class ReadoutProvenance {
+    SNAPSHOT,
+    ROW,
+}
+
+/** Resolved readout values with explicit snapshot/row provenance. */
+data class ReadoutValues(
+    val predictedPrice: Double?,
+    val realizedPrice: Double?,
+    val errorPct: Double?,
+    val inCone: Boolean?,
+    val brierContribution: Double?,
+    val logLossContribution: Double?,
+    val marketYesAskPrice: Double?,
+    val marketDownAskPrice: Double?,
+    val netEdge: Double?,
+    val basisOffset: Double?,
+    val priceToBeat: Double?,
+    val settlementTimestamp: Long,
+    val settled: Boolean,
+    val provenance: ReadoutProvenance,
+)
+
+/**
+ * Resolves every snapshot-bound value once. When historical lock is active the frozen
+ * snapshot is authoritative for all listed fields; mutable row fields are never blended
+ * into a locked readout.
+ */
+fun resolveReadoutValues(
+    prediction: PredictionEntity,
+    aligned: AlignedPrediction?,
+    settlementSnapshot: SettlementSnapshot?,
+    isHistoricalLocked: Boolean,
+): ReadoutValues {
+    val snapshot = settlementSnapshot.takeIf { isHistoricalLocked && it != null }
+    return if (snapshot != null) {
+        ReadoutValues(
+            predictedPrice = snapshot.predictedPrice,
+            realizedPrice = snapshot.realizedPrice,
+            errorPct = snapshot.errorPct,
+            inCone = snapshot.inCone,
+            brierContribution = snapshot.brierContribution ?: snapshot.brier,
+            logLossContribution = snapshot.logLossContribution ?: snapshot.logLoss,
+            marketYesAskPrice = snapshot.marketYesAskPrice ?: snapshot.marketUpOdds,
+            marketDownAskPrice = snapshot.marketDownAskPrice ?: snapshot.marketDownOdds,
+            netEdge = snapshot.netEdge,
+            basisOffset = snapshot.oracleBasisOffsetUsd ?: snapshot.basisOffset,
+            priceToBeat = resolveReadoutPriceToBeat(prediction, snapshot, true),
+            settlementTimestamp = resolveReadoutTimestamp(prediction, snapshot, true),
+            settled = snapshot.settled,
+            provenance = ReadoutProvenance.SNAPSHOT,
+        )
+    } else {
+        ReadoutValues(
+            predictedPrice = prediction.predictedPrice,
+            realizedPrice = prediction.realizedPrice,
+            errorPct = prediction.errorPct,
+            inCone = prediction.inCone,
+            brierContribution = prediction.brierContribution,
+            logLossContribution = prediction.logLossContribution,
+            marketYesAskPrice = prediction.marketYesAskPrice,
+            marketDownAskPrice = prediction.marketDownAskPrice,
+            netEdge = prediction.netEdge,
+            basisOffset = aligned?.oracleBasisOffsetUsd,
+            priceToBeat = resolveReadoutPriceToBeat(prediction, null, false),
+            settlementTimestamp = resolveReadoutTimestamp(prediction, null, false),
+            settled = prediction.settled,
+            provenance = ReadoutProvenance.ROW,
+        )
+    }
+}
 
 /**
  * Round Snapshot readout for the selected chart point or prediction row.
@@ -68,19 +142,22 @@ fun SelectedPointReadout(
     settlementSnapshot: SettlementSnapshot? = null,
     marketStatus: String? = null,
     marketConnected: Boolean = false,
+    /** Explicit row provenance badge, for example `Locked: 20:40` or `Live: 20:50`. */
+    rowBindingLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     if (prediction == null) return
-    val priceToBeat = resolveReadoutPriceToBeat(prediction, settlementSnapshot, isHistoricalLocked)
-    val targetTimestamp = resolveReadoutTimestamp(prediction, settlementSnapshot, isHistoricalLocked)
+    val values = resolveReadoutValues(prediction, aligned, settlementSnapshot, isHistoricalLocked)
+    val priceToBeat = values.priceToBeat
+    val targetTimestamp = values.settlementTimestamp
     val distance = OverlayGeometry.distanceToTarget(spotPrice, priceToBeat ?: prediction.basePrice)
     val settlement =
-        if (prediction.settled) {
-            if (prediction.inCone == true) "Settled (hit)" else "Settled (miss)"
+        if (values.settled) {
+            if (values.inCone == true) "Settled (hit)" else "Settled (miss)"
         } else {
             "Awaiting result"
         }
-    val effectiveStale = aligned?.isBasisStale == true || isBasisStale
+    val effectiveStale = !isHistoricalLocked && (aligned?.isBasisStale == true || isBasisStale)
     val (effectiveMarketUpProb, effectiveMarketDownProb) =
         resolveMarketOdds(
             isHistoricalLocked = isHistoricalLocked,
@@ -110,31 +187,35 @@ fun SelectedPointReadout(
             marketDegraded -> BrandAmber
             else -> BrandAccent
         }
-    val basisValue = aligned?.oracleBasisOffsetUsd
-    val staleness = if (effectiveStale) "stale" else "fresh"
+    val basisValue = values.basisOffset
+    val staleness = if (effectiveStale) "stale" else if (isHistoricalLocked) "frozen" else "fresh"
     val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+    val provenanceNote =
+        if (values.provenance == ReadoutProvenance.SNAPSHOT) "Source: locked snapshot." else "Source: live row."
+    val anchorDetail = resolveSettlementAnchor(prediction).detail
 
-    // Merged prediction details (moved from the lower selected-row pill).
-    val predicted = String.format(Locale.US, "$%.2f", prediction.predictedPrice)
-    val realized = prediction.realizedPrice?.let { String.format(Locale.US, "$%.2f", it) } ?: "--"
+    // Merged prediction details with explicit snapshot/row provenance.
+    val predicted = values.predictedPrice?.let { String.format(Locale.US, "$%.2f", it) } ?: "--"
+    val realized = values.realizedPrice?.let { String.format(Locale.US, "$%.2f", it) } ?: "--"
+    val errorPct = values.errorPct
     val deviationText =
-        if (prediction.settled && prediction.errorPct != null) {
-            val sign = if (prediction.errorPct >= 0) "+" else ""
-            "$sign${String.format(Locale.US, "%.2f", prediction.errorPct)}%"
+        if (values.settled && errorPct != null) {
+            val sign = if (errorPct >= 0) "+" else ""
+            "$sign${String.format(Locale.US, "%.2f", errorPct)}%"
         } else {
             "--%"
         }
     val coneText =
         when {
-            !prediction.settled -> "Awaiting result"
-            prediction.inCone == true -> "Inside range"
+            !values.settled -> "Awaiting result"
+            values.inCone == true -> "Inside range"
             else -> "Outside range"
         }
-    val alignedBasis = aligned?.oracleBasisOffsetUsd ?: prediction.oracleBasisOffsetUsd
-    val stale = aligned?.isBasisStale == true
-    val none = aligned?.oracleSource == OracleSource.NONE || alignedBasis == null
+    val stale = !isHistoricalLocked && aligned?.isBasisStale == true
+    val badgeBasis = basisValue ?: prediction.oracleBasisOffsetUsd
+    val none = badgeBasis == null || (!isHistoricalLocked && aligned?.oracleSource == OracleSource.NONE)
     val badgeText =
-        if (none && alignedBasis == null) {
+        if (none && badgeBasis == null) {
             "No basis"
         } else if (stale) {
             "stale"
@@ -145,17 +226,18 @@ fun SelectedPointReadout(
         "$deviationText \u00b7 $coneText" + (badgeText?.let { " \u00b7 $it" } ?: "")
     val coneColor =
         when {
-            !prediction.settled -> BrandAmber
-            prediction.inCone == true -> BrandAccent
+            !values.settled -> BrandAmber
+            values.inCone == true -> BrandAccent
             else -> BrandBearish
         }
-    val yesAsk = prediction.marketYesAskPrice.validMarketOddsOrNull()
-    val (boundUp, boundDown) = resolveObservedMarketOdds(prediction.marketYesAskPrice, prediction.marketDownAskPrice)
-    val displayedNetEdge2 = resolveDisplayNetEdge(prediction.netEdge, boundUp, boundDown)
+    val yesAsk = values.marketYesAskPrice.validMarketOddsOrNull()
+    val (boundUp, boundDown) = resolveObservedMarketOdds(values.marketYesAskPrice, values.marketDownAskPrice)
+    val displayedNetEdge2 = resolveDisplayNetEdge(values.netEdge, boundUp, boundDown)
     val yesAskText = yesAsk?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
     val netEdgeText = displayedNetEdge2?.let { String.format(Locale.US, "%+.4f", it) } ?: "--"
-    val brier = prediction.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-    val logLoss = prediction.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+    val brier = values.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+    val logLoss = values.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
+    val timestampText = if (targetTimestamp > 0L) timeFmt.format(Date(targetTimestamp)) else "--"
 
     Column(
         modifier =
@@ -171,13 +253,23 @@ fun SelectedPointReadout(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Round Snapshot: ${org.daemonlogic.scry.domain.baseAssetSymbol(prediction.symbol)} ${prediction.horizonId}",
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = SpaceMono, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp),
+                )
+                if (rowBindingLabel != null) {
+                    Text(
+                        text = rowBindingLabel,
+                        color = if (isHistoricalLocked) BrandAmber else BrandAccent,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                }
+            }
             Text(
-                text = "Round Snapshot: ${org.daemonlogic.scry.domain.baseAssetSymbol(prediction.symbol)} ${prediction.horizonId}",
-                color = TextPrimary,
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = SpaceMono, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp),
-            )
-            Text(
-                text = timeFmt.format(Date(targetTimestamp)),
+                text = timestampText,
                 color = TextSecondary,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
             )
@@ -197,11 +289,11 @@ fun SelectedPointReadout(
                         value = settlement,
                         color =
                             when {
-                                !prediction.settled -> BrandAmber
-                                prediction.inCone == true -> BrandAccent
+                                !values.settled -> BrandAmber
+                                values.inCone == true -> BrandAccent
                                 else -> BrandBearish
                             },
-                        hint = "Pending until the round closes, then hit or miss.",
+                        hint = "Pending until the round closes, then hit or miss. $provenanceNote",
                     ),
                 modifier = Modifier.weight(1f),
             )
@@ -227,7 +319,7 @@ fun SelectedPointReadout(
                         label = "Price to Beat",
                         value = priceToBeat?.let { String.format(Locale.US, "$%.2f", it) } ?: "--",
                         color = BrandAmber,
-                        hint = "Target price the live price must beat at the round close.",
+                        hint = "Target price the live price must beat at the round close. $anchorDetail. $provenanceNote",
                     ),
                 modifier = Modifier.weight(1f),
             )
@@ -256,6 +348,7 @@ fun SelectedPointReadout(
                 value = "$predicted / $realized",
                 color = TextPrimary,
                 modifier = Modifier.weight(1f),
+                // Provenance note is also in the tooltips above and below.
             )
             ReadoutValue(
                 cell =
@@ -263,7 +356,7 @@ fun SelectedPointReadout(
                         label = "Basis Offset",
                         value = basisValue?.let { String.format(Locale.US, "%.5f", it) } ?: "--",
                         color = if (effectiveStale) BrandAmber else TextPrimary,
-                        hint = "Spot minus the oracle reference price, in USD. It shows how far Spot sits from the oracle feed. Source: $oracleSourceLabel, $staleness.",
+                        hint = "Spot minus the oracle reference price, in USD. It shows how far Spot sits from the oracle feed. Source: $oracleSourceLabel, $staleness. $provenanceNote",
                     ),
                 modifier = Modifier.weight(1f),
             )
@@ -410,10 +503,14 @@ fun resolveReadoutTimestamp(
     settlementSnapshot: SettlementSnapshot?,
     isHistoricalLocked: Boolean,
 ): Long {
-    if (isHistoricalLocked) {
-        return settlementSnapshot?.settlementTimestamp?.takeIf { it > 0L } ?: prediction.targetTimestamp
-    }
-    return prediction.targetTimestamp
+    val raw =
+        if (isHistoricalLocked) {
+            settlementSnapshot?.settlementTimestamp?.takeIf { it > 0L } ?: prediction.targetTimestamp
+        } else {
+            prediction.targetTimestamp
+        }
+    // Zero or negative timestamps render `--`, never epoch 0 in device local time.
+    return raw.takeIf { it > 0L } ?: 0L
 }
 
 fun resolveMarketOdds(

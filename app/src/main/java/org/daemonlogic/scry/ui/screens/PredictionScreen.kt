@@ -46,6 +46,7 @@ import org.daemonlogic.scry.domain.SettlementSnapshot
 import org.daemonlogic.scry.domain.SpotTickGuard
 import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.domain.alignPredictionToSpot
+import org.daemonlogic.scry.domain.freezeReferenceMs
 import org.daemonlogic.scry.domain.alignment.AssetOracleRegistry
 import org.daemonlogic.scry.domain.screener.ReferenceCoins
 import org.daemonlogic.scry.domain.toSettlementSnapshot
@@ -59,6 +60,7 @@ import org.daemonlogic.scry.ui.components.resolveCrosshairPrediction
 import org.daemonlogic.scry.ui.model.ScryUiState
 import org.daemonlogic.scry.ui.model.isHorizonVisibleInUi
 import org.daemonlogic.scry.ui.model.normalizeUiHorizonFilter
+import org.daemonlogic.scry.ui.model.rowBindingLabel
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
@@ -256,6 +258,8 @@ fun PredictionScreen(
                     spotDeltaToTargetUsd = aligned.spotDeltaToTargetUsd,
                     oracleBasisOffsetUsd = aligned.oracleBasisOffsetUsd,
                     isBasisStale = aligned.isBasisStale,
+                    basisProvenance = aligned.provenance,
+                    basisCapturedAtMs = aligned.basisCapturedAtMs,
                 )
             } else {
                 AlignedSpotState(
@@ -280,14 +284,21 @@ fun PredictionScreen(
     }
 
     fun alignedFor(row: PredictionEntity): AlignedPrediction? {
-        val rowSpot = spotPrices[row.symbol] ?: alignedSpot
+        val lockedSnapshot = settlementSnapshot
+        val lockedRowMatches =
+            lockedSnapshot != null &&
+                row.id == (selectedPredictionId ?: lockedSnapshot.rowId.takeIf { it.isNotBlank() } ?: row.id)
+        val rowSpot = if (lockedRowMatches) alignedSpot.takeIf { it > 0.0 } ?: spotPrices[row.symbol] ?: alignedSpot else spotPrices[row.symbol] ?: alignedSpot
         return if (rowSpot > 0.0) {
             alignPredictionToSpot(
                 spotPriceUsd = rowSpot,
-                oraclePriceUsd = oraclePriceUsd,
+                // A locked snapshot row freezes its basis and staleness clock: live oracle
+                // ticks cannot overwrite it and wall-clock time cannot age it stale.
+                oraclePriceUsd = if (lockedRowMatches) null else oraclePriceUsd,
                 prediction = row,
-                oracleUpdatedAtMs = oracleUpdatedAtMs,
+                oracleUpdatedAtMs = if (lockedRowMatches) null else oracleUpdatedAtMs,
                 clockOffsetMs = clockOffsetMs,
+                frozenAtMs = if (lockedRowMatches) lockedSnapshot.freezeReferenceMs().takeIf { it > 0L } else null,
             )
         } else {
             null
@@ -362,10 +373,21 @@ fun PredictionScreen(
 
         var stripIndex by remember { mutableStateOf(0) }
         LaunchedEffect(selectedSymbol) { stripIndex = 0 }
+        // Reconcile the pinned selection and historical snapshot with the visible rows
+        // whenever the horizon view changes so a stale row can never stay selected.
+        LaunchedEffect(selectedSymbol, horizonFilter) {
+            stripIndex = 0
+            selectedPredictionId = null
+            hoveredPredictionId = null
+            settlementSnapshot = null
+        }
         LaunchedEffect(rows.isEmpty()) { if (rows.isEmpty()) stripIndex = 0 }
         val stripRow = rows.getOrNull(stripIndex) ?: rows.firstOrNull()
         val nextStripRow = rows.getOrNull(stripIndex + 1)
-        LaunchedEffect(stripRow?.id) { selectedPredictionId = null }
+        LaunchedEffect(stripRow?.id) {
+            selectedPredictionId = null
+            settlementSnapshot = null
+        }
         val stripAligned = stripRow?.let { alignedFor(it) }
         val stripRoundMatches =
             stripRow != null &&
@@ -439,6 +461,9 @@ fun PredictionScreen(
 
         val glanceHorizon =
             stripRow?.horizonId ?: horizonFilter.takeIf { it != "ALL" } ?: "--"
+        val headerRowLocked = isHistoricalLocked && stripRow?.id == selectedPredictionId
+        val headerRowBinding =
+            stripRow?.let { rowBindingLabel(isLocked = headerRowLocked, targetTimestampMs = it.targetTimestamp) }
         HeaderStrip(
             priceToBeat = stripRow?.venuePriceToBeat ?: stripAligned?.priceToBeatSpotUsd ?: stripRow?.basePrice,
             roundStartMs = stripRow?.let { it.targetTimestamp - it.minutes * 60_000L } ?: 0L,
@@ -447,6 +472,7 @@ fun PredictionScreen(
             spotDeltaToTargetUsd = stripAligned?.spotDeltaToTargetUsd,
             horizon = glanceHorizon,
             clockOffsetMs = clockOffsetMs,
+            rowBindingLabel = headerRowBinding,
         )
 
         val status =
@@ -466,21 +492,23 @@ fun PredictionScreen(
         }
 
         val readoutId = hoveredPredictionId ?: selectedPredictionId
-        val chartRow =
-            (predictionUiState.predictions.filter { it.symbol.equals(selectedSymbol, ignoreCase = true) })
-                .firstOrNull { it.id == readoutId } ?: stripRow ?: rows.firstOrNull()
-        val chartTargetPrice =
-            chartRow?.let { it.venuePriceToBeat ?: it.basePrice }
-                ?: rows.firstOrNull()?.let { it.venuePriceToBeat ?: it.basePrice }
-        val chartAlignedTarget =
-            chartRow?.let { r -> alignedFor(r)?.targetSpotEquivalentUsd }
-                ?: rows.firstOrNull()?.let { r -> alignedFor(r)?.targetSpotEquivalentUsd }
-        val chartOracleBasis =
-            chartRow?.let { r ->
-                val rowSpot = spotPrices[r.symbol] ?: alignedSpot
-                if (rowSpot > 0.0) alignedFor(r)?.oracleBasisOffsetUsd else r.oracleBasisOffsetUsd
+        val chartRow = rows.firstOrNull { it.id == readoutId } ?: stripRow ?: rows.firstOrNull()
+        // One alignment call per frame for the chart row (deduplicated).
+        val chartAligned = chartRow?.let { alignedFor(it) }
+        val chartHovered = hoveredPredictionId != null && chartRow?.id == hoveredPredictionId
+        val chartRowLocked = isHistoricalLocked && chartRow?.id == selectedPredictionId
+        val chartBindingLabel =
+            chartRow?.let {
+                rowBindingLabel(
+                    isLocked = chartRowLocked,
+                    targetTimestampMs = it.targetTimestamp,
+                    isHover = chartHovered && !chartRowLocked,
+                )
             }
-        val chartIsBasisStale = chartRow?.let { r -> alignedFor(r)?.isBasisStale } ?: false
+        val chartTargetPrice = chartAligned?.priceToBeatSpotUsd ?: chartRow?.venuePriceToBeat ?: chartRow?.basePrice
+        val chartAlignedTarget = chartAligned?.targetSpotEquivalentUsd
+        val chartOracleBasis = chartAligned?.oracleBasisOffsetUsd
+        val chartIsBasisStale = !chartRowLocked && (chartAligned?.isBasisStale == true)
 
         val basisHeaderText =
             when {
@@ -494,11 +522,26 @@ fun PredictionScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "PRICE CHART",
-                color = TextSecondary,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "PRICE CHART",
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+                if (chartBindingLabel != null) {
+                    Text(
+                        text = "\u00b7 $chartBindingLabel",
+                        color = if (chartRowLocked) BrandAmber else BrandAccent,
+                        fontFamily = SpaceMono,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -556,6 +599,8 @@ fun PredictionScreen(
                 },
                 hoveredPredictionId = hoveredPredictionId,
                 onPredictionHovered = { hoveredPredictionId = it },
+                isHistoricalLocked = chartRowLocked,
+                rowBindingLabel = chartBindingLabel,
             )
         } // key(selectedSymbol)
 
@@ -585,6 +630,7 @@ fun PredictionScreen(
                 upDownHitCount = upDownHit.hits,
                 upDownTotal = upDownHit.total,
                 upDownHitRate = upDownHit.rate,
+                upDownFallbackTotal = upDownHit.fallbackTotal,
             )
         }
 
@@ -671,6 +717,7 @@ fun PredictionScreen(
                 marketStatus = if (selectedRoundMatches) predictionUiState.predictionMarketStatus else null,
                 marketConnected = selectedLiveUp != null && selectedLiveDown != null,
                 oracleSourceLabel = selectedAligned?.oracleSource?.name ?: "NONE",
+                rowBindingLabel = selectedRow?.let { rowBindingLabel(isLocked = isHistoricalLocked, targetTimestampMs = it.targetTimestamp) },
             )
         }
 
@@ -683,6 +730,8 @@ fun PredictionScreen(
                     predictionViewModel?.clearPredictions()
                     settlementSnapshot = null
                     selectedPredictionId = null
+                    hoveredPredictionId = null
+                    stripIndex = 0
                 },
                 onExportClick = { vm?.exportAndShareAuditCsv() },
                 rows = rows,

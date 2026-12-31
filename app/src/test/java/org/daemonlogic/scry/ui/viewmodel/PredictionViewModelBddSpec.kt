@@ -17,6 +17,7 @@ import org.daemonlogic.scry.data.network.PredictionMarketSnapshot
 import org.daemonlogic.scry.data.network.RoundMatch
 import org.daemonlogic.scry.data.network.SeriesLookupResult
 import org.daemonlogic.scry.domain.resolveDisplayNetEdge
+import org.daemonlogic.scry.ui.model.normalizeUiHorizonFilter
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -373,6 +374,33 @@ class PredictionViewModelBddSpec {
 
         vm.setPredictions(listOf(prediction("btc-new", "BTCUSDT", "5m")))
         assertEquals(1, vm.uiState.value.pendingCount)
+    }
+
+    @Test
+    fun `fresh bound market odds expire after 30 seconds and horizon filters normalize hidden values`() {
+        val now = 1_700_000_000_000L
+        val state =
+            PredictionUiState(
+                predictionMarketConnected = true,
+                predictionMarketId = "round-1",
+                predictionMarketSymbol = "BNB",
+                predictionMarketHorizon = "5m",
+                predictionMarketRoundEndMs = 1_700_000_300_000L,
+                predictionMarketFetchedAtEpochMs = now,
+                marketImpliedUpProb = 0.61,
+                marketImpliedDownProb = 0.39,
+            )
+        assertEquals(
+            0.61 to 0.39,
+            state.freshBoundMarketOdds("BNB", "5m", 1_700_000_300_000L, now + PREDICT_MARKET_QUOTE_TTL_MS - 1L),
+        )
+        assertEquals(
+            null to null,
+            state.freshBoundMarketOdds("BNB", "5m", 1_700_000_300_000L, now + PREDICT_MARKET_QUOTE_TTL_MS),
+        )
+        assertEquals("ALL", normalizeUiHorizonFilter("1m"))
+        assertEquals("ALL", normalizeUiHorizonFilter("30m"))
+        assertEquals("5m", normalizeUiHorizonFilter("5m"))
     }
 
     private fun prediction(
