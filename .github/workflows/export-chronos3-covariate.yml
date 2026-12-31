@@ -44,6 +44,7 @@ jobs:
           python scripts/verify_covariate_onnx.py --dist-dir dist/onnx
 
       - name: Upload workflow artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: chronos3-covariate-onnx

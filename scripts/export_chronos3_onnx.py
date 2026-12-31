@@ -182,8 +182,12 @@ def main() -> None:
     batch = Dim("batch")
     torch.onnx.export(
         wrapper,
-        (dummy_context, dummy_groups, dummy_cov),
-        str(fp32_path),
+        kwargs={
+            "context": dummy_context,
+            "group_ids": dummy_groups,
+            "future_covariates": dummy_cov,
+        },
+        f=str(fp32_path),
         input_names=["context", "group_ids", "future_covariates"],
         output_names=["quantile_preds"],
         dynamic_shapes={
@@ -194,6 +198,11 @@ def main() -> None:
         opset_version=18,
         do_constant_folding=True,
     )
+    import onnx
+
+    exported = onnx.load(str(fp32_path))
+    for inp in exported.graph.input:
+        print("ONNX input:", inp.name, [d.dim_param or d.dim_value for d in inp.type.tensor_type.shape.dim])
     rewrite_bool_where(fp32_path)
 
     quantize_dynamic(
