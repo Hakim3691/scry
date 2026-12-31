@@ -177,13 +177,13 @@ def main() -> None:
     fp32_path = out_dir / "chronos3-mini-cov-fp32.onnx"
     int8_path = out_dir / f"chronos3-mini-c{args.context_len}-h{args.horizon_len}-cov-int8.onnx"
 
-    dummy_context = torch.randn(1, args.context_len, dtype=torch.float32)
-    dummy_groups = torch.zeros(1, dtype=torch.int64)
-    dummy_cov = torch.randn(1, args.horizon_len, dtype=torch.float32)
+    dummy_context = torch.randn(2, args.context_len, dtype=torch.float32)
+    dummy_groups = torch.arange(2, dtype=torch.int64)
+    dummy_cov = torch.randn(2, args.horizon_len, dtype=torch.float32)
 
     from torch.export import Dim, export as torch_export
 
-    batch = Dim("batch")
+    batch = Dim("batch", min=1)
     exported_program = torch_export(
         wrapper,
         (dummy_context, dummy_groups, dummy_cov),
