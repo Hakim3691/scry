@@ -188,7 +188,14 @@ fun SelectedPointReadout(
             else -> BrandAccent
         }
     val basisValue = values.basisOffset
-    val staleness = if (effectiveStale) "stale" else if (isHistoricalLocked) "frozen" else "fresh"
+    val staleness =
+        if (effectiveStale) {
+            "stale"
+        } else if (isHistoricalLocked) {
+            "frozen"
+        } else {
+            "fresh"
+        }
     val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
     val provenanceNote =
         if (values.provenance == ReadoutProvenance.SNAPSHOT) "Source: locked snapshot." else "Source: live row."

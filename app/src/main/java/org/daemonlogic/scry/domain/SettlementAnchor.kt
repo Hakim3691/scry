@@ -62,5 +62,4 @@ fun resolveSettlementAnchor(
     }
 }
 
-private fun fmt(value: Double): String =
-    if (value.isFinite()) String.format(java.util.Locale.US, "$%.2f", value) else "--"
+private fun fmt(value: Double): String = if (value.isFinite()) String.format(java.util.Locale.US, "$%.2f", value) else "--"

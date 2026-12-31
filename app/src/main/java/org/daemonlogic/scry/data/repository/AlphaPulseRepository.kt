@@ -2288,7 +2288,9 @@ class AlphaPulseRepository(
             // Binance spot only in fallback mode. Cone, deviation, direction, Brier and log
             // loss all grade through this same final price and anchor.
             val realizedPrice = venueFinalPrice ?: currentSpot
-            val settlementAnchor = org.daemonlogic.scry.domain.resolveSettlementAnchor(item)
+            val settlementAnchor =
+                org.daemonlogic.scry.domain
+                    .resolveSettlementAnchor(item)
             val errorDollar = realizedPrice - item.predictedPrice
             val errorPct =
                 if (realizedPrice.isFinite() && realizedPrice > 0.0) {

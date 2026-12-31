@@ -1218,7 +1218,13 @@ class AlphaPulseViewModel(
     }
 
     fun setHorizonFilter(filter: String) {
-        _uiState.update { it.copy(horizonFilter = org.daemonlogic.scry.ui.model.normalizeUiHorizonFilter(filter)) }
+        _uiState.update {
+            it.copy(
+                horizonFilter =
+                    org.daemonlogic.scry.ui.model
+                        .normalizeUiHorizonFilter(filter),
+            )
+        }
     }
 
     private fun startAssetCycle(immediate: Boolean = true) {
