@@ -1,0 +1,62 @@
+name: Export Chronos-3 Covariate ONNX
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag to publish the ONNX asset"
+        required: true
+        default: "model-chronos3-mini-cov-v1"
+      context_len:
+        description: "Context window length"
+        required: true
+        default: "512"
+      horizon_len:
+        description: "Forecast horizon length"
+        required: true
+        default: "64"
+
+permissions:
+  contents: write
+
+jobs:
+  export-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install export dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir "chronos-forecasting>=3.0" torch onnx onnxruntime numpy
+
+      - name: Export, quantize, and verify ONNX
+        run: |
+          python scripts/export_chronos3_onnx.py \
+            --model-id amazon/chronos-3-mini \
+            --context-len "${{ inputs.context_len }}" \
+            --horizon-len "${{ inputs.horizon_len }}" \
+            --out-dir dist/onnx
+          python scripts/verify_covariate_onnx.py --dist-dir dist/onnx
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chronos3-covariate-onnx
+          path: dist/onnx/*
+          if-no-files-found: error
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: ${{ inputs.release_tag }}
+          files: |
+            dist/onnx/*.onnx
+            dist/onnx/SHA256SUMS.txt
+            dist/onnx/model_manifest.json
+          fail_on_unmatched_files: true
