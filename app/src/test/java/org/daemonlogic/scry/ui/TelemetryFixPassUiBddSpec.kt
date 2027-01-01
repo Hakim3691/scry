@@ -56,7 +56,8 @@ class TelemetryFixPassUiBddSpec {
 
         composeRule.onAllNodesWithText("--").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
         composeRule.onAllNodesWithText("00:00:00").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Live: --").assertCountEquals(1)
+        composeRule.onAllNodesWithText("[LIVE] --").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Live: --").assertCountEquals(0)
     }
 
     @Test
@@ -82,8 +83,10 @@ class TelemetryFixPassUiBddSpec {
             }
         }
 
-        composeRule.onNodeWithText("Locked: 20:40").assertExists()
-        composeRule.onNodeWithText("$470.68 / $470.30").assertExists()
+        composeRule.onNodeWithText("[LOCKED]", substring = true).assertExists()
+        composeRule.onAllNodesWithText("Locked: 20:40").assertCountEquals(0)
+        composeRule.onNodeWithText("$470.68", substring = true).assertExists()
+        composeRule.onNodeWithText("$470.30", substring = true).assertExists()
     }
 
     @Test

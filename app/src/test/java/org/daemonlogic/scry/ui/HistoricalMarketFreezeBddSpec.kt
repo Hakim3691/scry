@@ -21,10 +21,11 @@ class HistoricalMarketFreezeBddSpec {
     @Test
     fun `readout freezes market odds in historical lock`() {
         val readout = repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt").readText()
+        val mapper = repoFile("app/src/main/java/org/daemonlogic/scry/ui/model/SnapshotPillUiState.kt").readText()
         assertTrue(readout.contains("isHistoricalLocked"))
         assertTrue(readout.contains("settlementSnapshot"))
-        assertTrue(readout.contains("effectiveMarketUpProb"))
-        assertTrue(readout.contains("-- / --"))
+        assertTrue(mapper.contains("effectiveMarketUpProb"))
+        assertTrue(mapper.contains("-- / --"))
     }
 
     @Test

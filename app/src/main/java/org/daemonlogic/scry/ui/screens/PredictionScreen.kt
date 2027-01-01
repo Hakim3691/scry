@@ -58,6 +58,9 @@ import org.daemonlogic.scry.ui.components.SelectedPointReadout
 import org.daemonlogic.scry.ui.components.SpotPredictionOverlayChart
 import org.daemonlogic.scry.ui.components.resolveCrosshairPrediction
 import org.daemonlogic.scry.ui.model.ScryUiState
+import org.daemonlogic.scry.ui.model.SnapshotPillInput
+import org.daemonlogic.scry.ui.model.SnapshotPillMapper
+import org.daemonlogic.scry.ui.model.SnapshotPillUiState
 import org.daemonlogic.scry.ui.model.isHorizonVisibleInUi
 import org.daemonlogic.scry.ui.model.normalizeUiHorizonFilter
 import org.daemonlogic.scry.ui.model.rowBindingLabel
@@ -100,6 +103,10 @@ fun PredictionScreen(
         predictionViewModel?.uiState?.collectAsStateWithLifecycle()
             ?: remember { mutableStateOf(PredictionUiState()) }
     )
+    val snapshotPillUiState by (
+        predictionViewModel?.snapshotPillUiState?.collectAsStateWithLifecycle()
+            ?: remember { mutableStateOf(SnapshotPillUiState()) }
+    )
     val selectedSymbol = predictionUiState.selectedSymbol
     val baseSymbol = if (selectedSymbol.isBlank()) "\u2014" else ReferenceCoins.baseSymbol(selectedSymbol)
     val predictions = predictionUiState.predictions
@@ -139,6 +146,8 @@ fun PredictionScreen(
     var oraclePriceUsd by remember { mutableStateOf<Double?>(null) }
     var oracleUpdatedAtMs by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(selectedSymbol) {
+        // Clear stale pill bindings before the new coin's rows land.
+        predictionViewModel?.clearSnapshotPill()
         // Drop spot prices cached for a previously selected symbol.
         spotPrices = emptyMap()
         spotSeries = emptyList()
@@ -350,6 +359,9 @@ fun PredictionScreen(
                 onCoinSelected = { symbol ->
                     // Switch the coin in place so the new coin's predictions stay on screen.
                     vm?.selectCoin(symbol)
+                    // Keep the prediction view model's coin in sync so stale market state
+                    // cannot linger across a coin switch.
+                    predictionViewModel?.selectCoin(symbol)
                 },
                 compact = true,
             )
@@ -376,6 +388,7 @@ fun PredictionScreen(
         // Reconcile the pinned selection and historical snapshot with the visible rows
         // whenever the horizon view changes so a stale row can never stay selected.
         LaunchedEffect(selectedSymbol, horizonFilter) {
+            predictionViewModel?.clearSnapshotPill()
             stripIndex = 0
             selectedPredictionId = null
             hoveredPredictionId = null
@@ -659,6 +672,7 @@ fun PredictionScreen(
                             .clip(RoundedCornerShape(999.dp))
                             .background(BrandAccent)
                             .clickable {
+                                predictionViewModel?.clearSnapshotPill()
                                 settlementSnapshot = null
                                 selectedPredictionId = null
                             }.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -697,27 +711,50 @@ fun PredictionScreen(
                 }
             val selectedLiveUp = selectedLiveOdds.first
             val selectedLiveDown = selectedLiveOdds.second
+            val pillInput =
+                remember(
+                    selectedRow,
+                    selectedAligned,
+                    alignedSpot,
+                    selectedLiveUp,
+                    selectedLiveDown,
+                    isHistoricalLocked,
+                    settlementSnapshot,
+                    predictionUiState.predictionMarketStatus,
+                    rows,
+                    horizonFilter,
+                ) {
+                    SnapshotPillInput(
+                        prediction = selectedRow,
+                        aligned = selectedAligned,
+                        spotPrice = alignedSpot,
+                        marketImpliedUpProb =
+                            if (isHistoricalLocked) null else selectedLiveUp ?: selectedRow?.marketYesAskPrice,
+                        marketImpliedDownProb =
+                            if (isHistoricalLocked) {
+                                null
+                            } else {
+                                selectedLiveDown
+                                    ?: selectedRow?.marketDownAskPrice
+                                    ?: selectedRow?.marketYesAskPrice?.let { 1.0 - it }
+                            },
+                        isBasisStale = selectedAligned?.isBasisStale == true,
+                        isHistoricalLocked = isHistoricalLocked,
+                        settlementSnapshot = settlementSnapshot,
+                        marketStatus = if (selectedRoundMatches) predictionUiState.predictionMarketStatus else null,
+                        marketConnected = selectedLiveUp != null && selectedLiveDown != null,
+                        oracleSourceLabel = selectedAligned?.oracleSource?.name ?: "NONE",
+                        scopedRows = rows,
+                        activeHorizon = horizonFilter.takeIf { it != "ALL" } ?: selectedRow?.horizonId,
+                        rowBindingLabel = selectedRow?.let { rowBindingLabel(isLocked = isHistoricalLocked, targetTimestampMs = it.targetTimestamp) },
+                    )
+                }
+            LaunchedEffect(pillInput) {
+                predictionViewModel?.updateSnapshotPill(pillInput)
+            }
+            val fallbackPillState = remember(pillInput) { SnapshotPillMapper.map(pillInput) }
             SelectedPointReadout(
-                prediction = selectedRow,
-                aligned = selectedAligned,
-                spotPrice = alignedSpot,
-                marketImpliedUpProb =
-                    if (isHistoricalLocked) null else selectedLiveUp ?: selectedRow?.marketYesAskPrice,
-                marketImpliedDownProb =
-                    if (isHistoricalLocked) {
-                        null
-                    } else {
-                        selectedLiveDown
-                            ?: selectedRow?.marketDownAskPrice
-                            ?: selectedRow?.marketYesAskPrice?.let { 1.0 - it }
-                    },
-                isBasisStale = selectedAligned?.isBasisStale == true,
-                isHistoricalLocked = isHistoricalLocked,
-                settlementSnapshot = settlementSnapshot,
-                marketStatus = if (selectedRoundMatches) predictionUiState.predictionMarketStatus else null,
-                marketConnected = selectedLiveUp != null && selectedLiveDown != null,
-                oracleSourceLabel = selectedAligned?.oracleSource?.name ?: "NONE",
-                rowBindingLabel = selectedRow?.let { rowBindingLabel(isLocked = isHistoricalLocked, targetTimestampMs = it.targetTimestamp) },
+                state = if (predictionViewModel != null) snapshotPillUiState else fallbackPillState,
             )
         }
 
@@ -726,6 +763,7 @@ fun PredictionScreen(
                 horizonFilter = horizonFilter,
                 onFilterChange = { vm?.setHorizonFilter(it) },
                 onClearClick = {
+                    predictionViewModel?.clearSnapshotPill()
                     vm?.clearLedger()
                     predictionViewModel?.clearPredictions()
                     settlementSnapshot = null

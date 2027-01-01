@@ -4,11 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
@@ -22,27 +25,32 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.daemonlogic.scry.data.db.PredictionEntity
 import org.daemonlogic.scry.domain.SettlementSnapshot
 import org.daemonlogic.scry.domain.alignment.AlignedPrediction
 import org.daemonlogic.scry.domain.alignment.OracleSource
-import org.daemonlogic.scry.domain.chart.OverlayGeometry
-import org.daemonlogic.scry.domain.resolveDisplayNetEdge
 import org.daemonlogic.scry.domain.resolveObservedMarketOdds
-import org.daemonlogic.scry.domain.resolveSettlementAnchor
-import org.daemonlogic.scry.domain.validMarketOddsOrNull
+import org.daemonlogic.scry.ui.model.SnapshotPill
+import org.daemonlogic.scry.ui.model.SnapshotPillInput
+import org.daemonlogic.scry.ui.model.SnapshotPillMapper
+import org.daemonlogic.scry.ui.model.SnapshotPillTone
+import org.daemonlogic.scry.ui.model.SnapshotPillUiState
 import org.daemonlogic.scry.ui.theme.BrandAccent
 import org.daemonlogic.scry.ui.theme.BrandAmber
 import org.daemonlogic.scry.ui.theme.BrandBearish
 import org.daemonlogic.scry.ui.theme.BrandBorder
 import org.daemonlogic.scry.ui.theme.BrandCard
 import org.daemonlogic.scry.ui.theme.SpaceMono
+import org.daemonlogic.scry.ui.theme.SurfaceContainerTone
 import org.daemonlogic.scry.ui.theme.TextPrimary
 import org.daemonlogic.scry.ui.theme.TextSecondary
 import org.daemonlogic.scry.ui.theme.TextTertiary
@@ -123,129 +131,58 @@ fun resolveReadoutValues(
     }
 }
 
+/** Single header badge with one timestamp: `[LIVE] HH:mm:ss` or `[LOCKED] HH:mm:ss`. */
+fun formatReadoutHeaderBadge(
+    targetTimestamp: Long,
+    isHistoricalLocked: Boolean,
+): String {
+    val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+    val timestampText = if (targetTimestamp > 0L) timeFmt.format(Date(targetTimestamp)) else "--"
+    val badgeState = if (isHistoricalLocked) "LOCKED" else "LIVE"
+    return "[$badgeState] $timestampText"
+}
+
+/** Compact stale/NONE suffix used by the Deviation / Range cell. */
+fun resolveReadoutBadgeText(
+    prediction: PredictionEntity,
+    aligned: AlignedPrediction?,
+    isHistoricalLocked: Boolean,
+    basisValue: Double?,
+): String? {
+    val stale = !isHistoricalLocked && aligned?.isBasisStale == true
+    val badgeBasis = basisValue ?: prediction.oracleBasisOffsetUsd
+    val none = badgeBasis == null || (!isHistoricalLocked && aligned?.oracleSource == OracleSource.NONE)
+    return when {
+        badgeBasis == null -> "No basis"
+        stale -> "stale"
+        else -> null
+    }
+}
+
+/** Human-readable basis staleness for tooltips. */
+fun resolveReadoutStaleness(
+    effectiveStale: Boolean,
+    isHistoricalLocked: Boolean,
+): String =
+    when {
+        effectiveStale -> "stale"
+        isHistoricalLocked -> "frozen"
+        else -> "fresh"
+    }
+
 /**
- * Round Snapshot readout for the selected chart point or prediction row.
+ * Round Snapshot readout rendered from the immutable presentation projection.
  *
  * Three scannable bands (Outcome, Prices, Market & Model Quality) separated by
  * subtle hairline dividers. Times use the device's local time zone.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SelectedPointReadout(
-    prediction: PredictionEntity?,
-    aligned: AlignedPrediction?,
-    spotPrice: Double,
-    oracleSourceLabel: String = "NONE",
-    marketImpliedUpProb: Double? = null,
-    marketImpliedDownProb: Double? = null,
-    isBasisStale: Boolean = false,
-    isHistoricalLocked: Boolean = false,
-    settlementSnapshot: SettlementSnapshot? = null,
-    marketStatus: String? = null,
-    marketConnected: Boolean = false,
-    /** Explicit row provenance badge, for example `Locked: 20:40` or `Live: 20:50`. */
-    rowBindingLabel: String? = null,
+    state: SnapshotPillUiState,
     modifier: Modifier = Modifier,
 ) {
-    if (prediction == null) return
-    val values = resolveReadoutValues(prediction, aligned, settlementSnapshot, isHistoricalLocked)
-    val priceToBeat = values.priceToBeat
-    val targetTimestamp = values.settlementTimestamp
-    val distance = OverlayGeometry.distanceToTarget(spotPrice, priceToBeat ?: prediction.basePrice)
-    val settlement =
-        if (values.settled) {
-            if (values.inCone == true) "Settled (hit)" else "Settled (miss)"
-        } else {
-            "Awaiting result"
-        }
-    val effectiveStale = !isHistoricalLocked && (aligned?.isBasisStale == true || isBasisStale)
-    val (effectiveMarketUpProb, effectiveMarketDownProb) =
-        resolveMarketOdds(
-            isHistoricalLocked = isHistoricalLocked,
-            settlementSnapshot = settlementSnapshot,
-            marketImpliedUpProb = marketImpliedUpProb,
-            marketImpliedDownProb = marketImpliedDownProb,
-        )
-    val marketDegraded = !isHistoricalLocked && !marketConnected && !marketStatus.isNullOrBlank()
-    val statusLabel = marketStatusLabel(marketStatus)
-    val marketHint =
-        when {
-            isHistoricalLocked ->
-                "Market odds frozen from the selected settled round."
-            marketConnected -> "Live Predict.fun market odds."
-            marketDegraded && effectiveMarketUpProb != null ->
-                "Market odds are not live (Market: $statusLabel). ${marketStatusDetail(marketStatus)}"
-            marketDegraded ->
-                "Market odds unavailable (Market: $statusLabel). ${marketStatusDetail(marketStatus)}"
-            effectiveMarketUpProb != null -> "Last recorded market odds for this round."
-            else -> "No market odds available for this round."
-        }
-    val marketLabel =
-        if (marketDegraded && effectiveMarketUpProb != null) "Market Up / Down (last known)" else "Market Up / Down"
-    val marketValueColor =
-        when {
-            effectiveMarketUpProb == null -> TextTertiary
-            marketDegraded -> BrandAmber
-            else -> BrandAccent
-        }
-    val basisValue = values.basisOffset
-    val staleness =
-        if (effectiveStale) {
-            "stale"
-        } else if (isHistoricalLocked) {
-            "frozen"
-        } else {
-            "fresh"
-        }
-    val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
-    val provenanceNote =
-        if (values.provenance == ReadoutProvenance.SNAPSHOT) "Source: locked snapshot." else "Source: live row."
-    val anchorDetail = resolveSettlementAnchor(prediction).detail
-
-    // Merged prediction details with explicit snapshot/row provenance.
-    val predicted = values.predictedPrice?.let { String.format(Locale.US, "$%.2f", it) } ?: "--"
-    val realized = values.realizedPrice?.let { String.format(Locale.US, "$%.2f", it) } ?: "--"
-    val errorPct = values.errorPct
-    val deviationText =
-        if (values.settled && errorPct != null) {
-            val sign = if (errorPct >= 0) "+" else ""
-            "$sign${String.format(Locale.US, "%.2f", errorPct)}%"
-        } else {
-            "--%"
-        }
-    val coneText =
-        when {
-            !values.settled -> "Awaiting result"
-            values.inCone == true -> "Inside range"
-            else -> "Outside range"
-        }
-    val stale = !isHistoricalLocked && aligned?.isBasisStale == true
-    val badgeBasis = basisValue ?: prediction.oracleBasisOffsetUsd
-    val none = badgeBasis == null || (!isHistoricalLocked && aligned?.oracleSource == OracleSource.NONE)
-    val badgeText =
-        if (none && badgeBasis == null) {
-            "No basis"
-        } else if (stale) {
-            "stale"
-        } else {
-            null
-        }
-    val coneValue =
-        "$deviationText \u00b7 $coneText" + (badgeText?.let { " \u00b7 $it" } ?: "")
-    val coneColor =
-        when {
-            !values.settled -> BrandAmber
-            values.inCone == true -> BrandAccent
-            else -> BrandBearish
-        }
-    val yesAsk = values.marketYesAskPrice.validMarketOddsOrNull()
-    val (boundUp, boundDown) = resolveObservedMarketOdds(values.marketYesAskPrice, values.marketDownAskPrice)
-    val displayedNetEdge2 = resolveDisplayNetEdge(values.netEdge, boundUp, boundDown)
-    val yesAskText = yesAsk?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-    val netEdgeText = displayedNetEdge2?.let { String.format(Locale.US, "%+.4f", it) } ?: "--"
-    val brier = values.brierContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-    val logLoss = values.logLossContribution?.let { String.format(Locale.US, "%.4f", it) } ?: "--"
-    val timestampText = if (targetTimestamp > 0L) timeFmt.format(Date(targetTimestamp)) else "--"
-
+    if (!state.visible) return
     Column(
         modifier =
             modifier
@@ -260,27 +197,30 @@ fun SelectedPointReadout(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Round Snapshot: ${org.daemonlogic.scry.domain.baseAssetSymbol(prediction.symbol)} ${prediction.horizonId}",
-                    color = TextPrimary,
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = SpaceMono, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp),
-                )
-                if (rowBindingLabel != null) {
-                    Text(
-                        text = rowBindingLabel,
-                        color = if (isHistoricalLocked) BrandAmber else BrandAccent,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                    )
-                }
-            }
             Text(
-                text = timestampText,
-                color = TextSecondary,
+                text = state.title,
+                color = TextPrimary,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = SpaceMono, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = state.headerBadge,
+                color = if (state.isLocked) BrandAmber else BrandAccent,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
+                maxLines = 1,
             )
         }
+
+        if (state.pills.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                state.pills.forEach { pill -> SnapshotPillChip(pill) }
+            }
+        }
+
         HorizontalDivider(color = BrandBorder.copy(alpha = 0.6f))
 
         // Band 1 - Outcome
@@ -293,21 +233,16 @@ fun SelectedPointReadout(
                 cell =
                     ReadoutCell(
                         label = "Settlement Status",
-                        value = settlement,
-                        color =
-                            when {
-                                !values.settled -> BrandAmber
-                                values.inCone == true -> BrandAccent
-                                else -> BrandBearish
-                            },
-                        hint = "Pending until the round closes, then hit or miss. $provenanceNote",
+                        value = state.settlementStatusText,
+                        color = state.settlementTone.color(),
+                        hint = state.settlementHint,
                     ),
                 modifier = Modifier.weight(1f),
             )
             ExpandedCell(
                 label = "Deviation / Range",
-                value = coneValue,
-                color = coneColor,
+                value = state.deviationRangeText,
+                color = state.deviationRangeTone.color(),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -324,9 +259,9 @@ fun SelectedPointReadout(
                 cell =
                     ReadoutCell(
                         label = "Price to Beat",
-                        value = priceToBeat?.let { String.format(Locale.US, "$%.2f", it) } ?: "--",
+                        value = state.priceToBeatText,
                         color = BrandAmber,
-                        hint = "Target price the live price must beat at the round close. $anchorDetail. $provenanceNote",
+                        hint = state.priceToBeatHint,
                     ),
                 modifier = Modifier.weight(1f),
             )
@@ -334,14 +269,9 @@ fun SelectedPointReadout(
                 cell =
                     ReadoutCell(
                         label = "Distance to Target",
-                        value = distance?.let { String.format(Locale.US, "%+.2f", it) } ?: "--",
-                        color =
-                            when {
-                                distance == null -> TextTertiary
-                                distance >= 0.0 -> BrandAccent
-                                else -> BrandBearish
-                            },
-                        hint = "How far the live Spot price must move to reach the price to beat.",
+                        value = state.distanceToTargetText,
+                        color = state.distanceTone.color(),
+                        hint = state.distanceHint,
                     ),
                 modifier = Modifier.weight(1f),
             )
@@ -352,18 +282,17 @@ fun SelectedPointReadout(
         ) {
             ExpandedCell(
                 label = "Predicted / Realized",
-                value = "$predicted / $realized",
+                value = state.predictedRealizedText,
                 color = TextPrimary,
                 modifier = Modifier.weight(1f),
-                // Provenance note is also in the tooltips above and below.
             )
             ReadoutValue(
                 cell =
                     ReadoutCell(
                         label = "Basis Offset",
-                        value = basisValue?.let { String.format(Locale.US, "%.5f", it) } ?: "--",
-                        color = if (effectiveStale) BrandAmber else TextPrimary,
-                        hint = "Spot minus the oracle reference price, in USD. It shows how far Spot sits from the oracle feed. Source: $oracleSourceLabel, $staleness. $provenanceNote",
+                        value = state.basisOffsetText,
+                        color = state.basisTone.color(),
+                        hint = state.basisHint,
                     ),
                 modifier = Modifier.weight(1f),
             )
@@ -377,33 +306,16 @@ fun SelectedPointReadout(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ReadoutValue(
-                cell =
-                    ReadoutCell(
-                        label = marketLabel,
-                        value =
-                            effectiveMarketUpProb?.let { upProb ->
-                                val downPercent = effectiveMarketDownProb?.let { it * 100.0 }
-                                if (downPercent != null) {
-                                    String.format(
-                                        Locale.US,
-                                        "%.2f%% / %.2f%%",
-                                        upProb * 100.0,
-                                        downPercent,
-                                    )
-                                } else {
-                                    String.format(Locale.US, "%.2f%% / --", upProb * 100.0)
-                                }
-                            } ?: "-- / --",
-                        color = marketValueColor,
-                        hint = marketHint,
-                    ),
+            ExpandedCell(
+                label = "Recorded Ask / Net Edge",
+                value = state.recordedAskNetEdgeText,
+                color = BrandAccent,
                 modifier = Modifier.weight(1f),
             )
             ExpandedCell(
-                label = "Recorded Ask / Net Edge",
-                value = "$yesAskText / $netEdgeText",
-                color = BrandAccent,
+                label = "Brier / Log Loss",
+                value = state.brierLogLossText,
+                color = TextSecondary,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -412,8 +324,8 @@ fun SelectedPointReadout(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ExpandedCell(
-                label = "Brier / Log Loss",
-                value = "$brier / $logLoss",
+                label = "Signal Tier / Sample",
+                value = state.signalTierSampleText,
                 color = TextSecondary,
                 modifier = Modifier.weight(1f),
             )
@@ -421,6 +333,92 @@ fun SelectedPointReadout(
         }
     }
 }
+
+/**
+ * Compatibility overload for callers that still pass raw readout values. It builds
+ * the same immutable projection through the pure [SnapshotPillMapper].
+ */
+@Composable
+@Suppress("UNUSED_PARAMETER")
+fun SelectedPointReadout(
+    prediction: PredictionEntity?,
+    aligned: AlignedPrediction?,
+    spotPrice: Double,
+    oracleSourceLabel: String = "NONE",
+    marketImpliedUpProb: Double? = null,
+    marketImpliedDownProb: Double? = null,
+    isBasisStale: Boolean = false,
+    isHistoricalLocked: Boolean = false,
+    settlementSnapshot: SettlementSnapshot? = null,
+    marketStatus: String? = null,
+    marketConnected: Boolean = false,
+    rowBindingLabel: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val state =
+        remember(
+            prediction,
+            aligned,
+            spotPrice,
+            oracleSourceLabel,
+            marketImpliedUpProb,
+            marketImpliedDownProb,
+            isBasisStale,
+            isHistoricalLocked,
+            settlementSnapshot,
+            marketStatus,
+            marketConnected,
+        ) {
+            SnapshotPillMapper.map(
+                SnapshotPillInput(
+                    prediction = prediction,
+                    aligned = aligned,
+                    spotPrice = spotPrice,
+                    oracleSourceLabel = oracleSourceLabel,
+                    marketImpliedUpProb = marketImpliedUpProb,
+                    marketImpliedDownProb = marketImpliedDownProb,
+                    isBasisStale = isBasisStale,
+                    isHistoricalLocked = isHistoricalLocked,
+                    settlementSnapshot = settlementSnapshot,
+                    marketStatus = marketStatus,
+                    marketConnected = marketConnected,
+                    rowBindingLabel = rowBindingLabel,
+                ),
+            )
+        }
+    SelectedPointReadout(state = state, modifier = modifier)
+}
+
+@Composable
+private fun SnapshotPillChip(pill: SnapshotPill) {
+    val shape = RoundedCornerShape(6.dp)
+    Column(
+        modifier =
+            Modifier
+                .widthIn(max = 320.dp)
+                .clip(shape)
+                .background(SurfaceContainerTone)
+                .border(1.dp, BrandBorder, shape)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = pill.text,
+            color = pill.tone.color(),
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun SnapshotPillTone.color(): Color =
+    when (this) {
+        SnapshotPillTone.POSITIVE -> BrandAccent
+        SnapshotPillTone.NEGATIVE -> BrandBearish
+        SnapshotPillTone.WARNING -> BrandAmber
+        SnapshotPillTone.MUTED -> TextTertiary
+        SnapshotPillTone.NEUTRAL -> TextPrimary
+    }
 
 @Composable
 private fun BandLabel(text: String) {
@@ -435,8 +433,6 @@ private fun BandLabel(text: String) {
             ),
     )
 }
-
-// ... rest functions unchanged
 
 private data class ReadoutCell(
     val label: String,
@@ -459,25 +455,27 @@ private fun ReadoutValue(
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
             )
-            val tooltipState = rememberTooltipState()
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(cell.hint) } },
-                state = tooltipState,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = cell.label,
-                    tint = TextSecondary,
-                    modifier = Modifier.padding(start = 4.dp).size(12.dp),
-                )
+            if (cell.hint.isNotBlank()) {
+                val tooltipState = rememberTooltipState()
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                    tooltip = { PlainTooltip { Text(cell.hint) } },
+                    state = tooltipState,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = cell.label,
+                        tint = TextSecondary,
+                        modifier = Modifier.padding(start = 4.dp).size(12.dp),
+                    )
+                }
             }
         }
         Text(
             text = cell.value,
             color = cell.color,
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = SpaceMono, fontFeatureSettings = "tnum"),
-            maxLines = 1,
+            maxLines = 2,
         )
     }
 }

@@ -1,5 +1,6 @@
 package org.daemonlogic.scry.ui
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -20,11 +21,14 @@ class SelectedPointReadoutBddSpec {
 
     @Test
     fun `readout shows pending settlement and hit miss states`() {
+        val mapper =
+            repoFile("app/src/main/java/org/daemonlogic/scry/ui/model/SnapshotPillUiState.kt").readText()
         val readout =
             repoFile("app/src/main/java/org/daemonlogic/scry/ui/components/SelectedPointReadout.kt").readText()
-        assertTrue(readout.contains("Awaiting result"))
-        assertTrue(readout.contains("Settled (hit)"))
-        assertTrue(readout.contains("Settled (miss)"))
+        assertTrue(mapper.contains("Awaiting result"))
+        assertTrue(mapper.contains("Settled (hit)"))
+        assertTrue(mapper.contains("Settled (miss)"))
+        assertTrue(readout.contains("settlementStatusText"))
     }
 
     @Test
@@ -35,12 +39,15 @@ class SelectedPointReadoutBddSpec {
             "Price to Beat",
             "Basis Offset",
             "Distance to Target",
-            "Market Up / Down",
-            "Net Edge",
+            "Deviation / Range",
+            "Recorded Ask / Net Edge",
             "Settlement Status",
+            "Signal Tier / Sample",
         ).forEach { label -> assertTrue(readout.contains(label)) }
-        // Chronos Up / Down is already the Up / Down decision card, so the grid omits it.
-        assertTrue(!readout.contains("Chronos Up / Down"))
+        assertFalse(
+            "Market Up / Down moved to the Mkt Venue pill and must not duplicate in the quality band",
+            readout.contains("Market Up / Down"),
+        )
     }
 
     @Test

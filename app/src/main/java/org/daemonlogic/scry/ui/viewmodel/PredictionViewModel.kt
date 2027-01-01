@@ -15,6 +15,9 @@ import org.daemonlogic.scry.data.network.SeriesLookupResult
 import org.daemonlogic.scry.di.ServiceLocator
 import org.daemonlogic.scry.domain.UpDownHitRate
 import org.daemonlogic.scry.domain.validMarketOddsOrNull
+import org.daemonlogic.scry.ui.model.SnapshotPillInput
+import org.daemonlogic.scry.ui.model.SnapshotPillMapper
+import org.daemonlogic.scry.ui.model.SnapshotPillUiState
 import org.daemonlogic.scry.ui.model.isHorizonVisibleInUi
 import org.daemonlogic.scry.ui.model.normalizeUiHorizonFilter
 import kotlin.math.pow
@@ -144,6 +147,9 @@ class PredictionViewModel(
 
     private val _uiState = MutableStateFlow(PredictionUiState())
     val uiState: StateFlow<PredictionUiState> = _uiState.asStateFlow()
+
+    private val _snapshotPillUiState = MutableStateFlow(SnapshotPillUiState())
+    val snapshotPillUiState: StateFlow<SnapshotPillUiState> = _snapshotPillUiState.asStateFlow()
 
     @Suppress("unused")
     private fun complementProbability(
@@ -481,6 +487,8 @@ class PredictionViewModel(
     }
 
     fun selectCoin(symbol: String) {
+        // Clear stale pill bindings before the coin switch changes the selected rows.
+        clearSnapshotPill()
         // Reset Decision Strip state on coin switch to prevent cross-coin leakage.
         // State is keyed by symbol + horizon.
         _uiState.value =
@@ -546,6 +554,16 @@ class PredictionViewModel(
             )
     }
 
+    /** Recomputes the Round Snapshot pills through the pure mapper. */
+    fun updateSnapshotPill(input: SnapshotPillInput) {
+        _snapshotPillUiState.value = SnapshotPillMapper.map(input)
+    }
+
+    /** Clears stale pill bindings on coin switch, reset, and return to live. */
+    fun clearSnapshotPill() {
+        _snapshotPillUiState.value = SnapshotPillUiState()
+    }
+
     fun setError(error: String?) {
         _uiState.value = _uiState.value.copy(error = error, isLoading = false)
     }
@@ -555,6 +573,8 @@ class PredictionViewModel(
     }
 
     fun clearPredictions() {
+        // Reset must clear stale pill bindings before the ledger empties.
+        clearSnapshotPill()
         _uiState.value =
             _uiState.value.copy(
                 predictions = emptyList(),
