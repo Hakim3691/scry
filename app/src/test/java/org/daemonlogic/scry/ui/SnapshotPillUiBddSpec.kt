@@ -155,6 +155,95 @@ class SnapshotPillUiBddSpec {
     }
 
     @Test
+    fun `gap is suppressed when market is disconnected`() {
+        val row =
+            prediction(
+                id = "gap-disconnected",
+                pUp = 0.3497,
+                pDown = 0.6503,
+                predictedPrice = 461.86,
+                venuePriceToBeat = 462.05,
+                settled = false,
+            )
+        val state =
+            SnapshotPillMapper.map(
+                SnapshotPillInput(
+                    prediction = row,
+                    marketImpliedUpProb = 0.42,
+                    marketImpliedDownProb = 0.58,
+                    marketConnected = false,
+                    marketStatus = "Live",
+                ),
+            )
+        val pill = state.pills.first { it.text.startsWith("Mkt Venue") }.text
+        assertEquals("Mkt Venue: UP 42.00% / DN 58.00%", pill)
+        assertFalse(pill.contains("Gap"))
+    }
+
+    @Test
+    fun `gap is suppressed when market status is null or stale`() {
+        val row =
+            prediction(
+                id = "gap-null-stale",
+                pUp = 0.3497,
+                pDown = 0.6503,
+                predictedPrice = 461.86,
+                venuePriceToBeat = 462.05,
+                settled = false,
+            )
+        val nullStatus =
+            SnapshotPillMapper.map(
+                SnapshotPillInput(
+                    prediction = row,
+                    marketImpliedUpProb = 0.42,
+                    marketImpliedDownProb = 0.58,
+                    marketConnected = true,
+                    marketStatus = null,
+                ),
+            )
+        val nullPill = nullStatus.pills.first { it.text.startsWith("Mkt Venue") }.text
+        assertFalse(nullPill.contains("Gap"))
+
+        val staleStatus =
+            SnapshotPillMapper.map(
+                SnapshotPillInput(
+                    prediction = row,
+                    marketImpliedUpProb = 0.42,
+                    marketImpliedDownProb = 0.58,
+                    marketConnected = true,
+                    marketStatus = "Stale",
+                ),
+            )
+        val stalePill = staleStatus.pills.first { it.text.startsWith("Mkt Venue") }.text
+        assertFalse(stalePill.contains("Gap"))
+    }
+
+    @Test
+    fun `gap is suppressed when venue odds are over round`() {
+        val row =
+            prediction(
+                id = "gap-overround",
+                pUp = 0.3497,
+                pDown = 0.6503,
+                predictedPrice = 461.86,
+                venuePriceToBeat = 462.05,
+                settled = false,
+            )
+        val state =
+            SnapshotPillMapper.map(
+                SnapshotPillInput(
+                    prediction = row,
+                    marketImpliedUpProb = 0.42,
+                    marketImpliedDownProb = 0.61,
+                    marketConnected = true,
+                    marketStatus = "Live",
+                ),
+            )
+        val overRoundPill = state.pills.first { it.text.startsWith("Mkt Venue") }.text
+        assertFalse(overRoundPill.contains("Gap"))
+    }
+
+    @Test
     fun `quality tier boundaries honour superior low n and weaker tiers`() {
         assertEquals(SignalTier.SUPERIOR, SnapshotPillMapper.qualityTier(85.0, 20, 20))
         assertEquals(SignalTier.SUPERIOR_LOW_N, SnapshotPillMapper.qualityTier(85.0, 19, 20))
@@ -301,6 +390,102 @@ class SnapshotPillUiBddSpec {
         assertTrue(vm.snapshotPillUiState.value.visible)
         vm.clearLedger()
         assertFalse(vm.snapshotPillUiState.value.visible)
+    }
+
+    @Test
+    fun `live coherent venue renders gap with exact signed values`() {
+        val row =
+            prediction(
+                id = "gap-live-99",
+                pUp = 0.3497,
+                pDown = 0.6503,
+                predictedPrice = 461.86,
+                venuePriceToBeat = 462.05,
+                settled = false,
+            )
+        val state99 =
+            SnapshotPillMapper.map(
+                SnapshotPillInput(
+                    prediction = row,
+                    marketImpliedUpProb = 0.99,
+                    marketImpliedDownProb = 0.01,
+                    marketConnected = true,
+                    marketStatus = "Live",
+                ),
+            )
+        val pill99 = state99.pills.first { it.text.startsWith("Mkt Venue") }.text
+        assertTrue(pill99.contains("Gap"))
+        assertTrue(pill99.contains("-64.03%"))
+        assertTrue(pill99.contains("+64.03%"))
+
+        val state82 =
+            SnapshotPillMapper.map(
+                SnapshotPillInput(
+                    prediction = row,
+                    marketImpliedUpProb = 0.82,
+                    marketImpliedDownProb = 0.18,
+                    marketConnected = true,
+                    marketStatus = "Live",
+                ),
+            )
+        val pill82 = state82.pills.first { it.text.startsWith("Mkt Venue") }.text
+        assertTrue(pill82.contains("Gap"))
+    }
+
+    @Test
+    fun `recorded ask and net edge update with live venue quote`() {
+        val row =
+            prediction(
+                id = "ask-live",
+                pUp = 0.3497,
+                pDown = 0.6503,
+                predictedPrice = 461.86,
+                venuePriceToBeat = 462.05,
+                settled = false,
+                marketYesAskPrice = 0.87,
+                marketDownAskPrice = 0.13,
+            )
+        val state =
+            SnapshotPillMapper.map(
+                SnapshotPillInput(
+                    prediction = row,
+                    marketImpliedUpProb = 0.99,
+                    marketImpliedDownProb = 0.01,
+                    marketConnected = true,
+                    marketStatus = "Live",
+                ),
+            )
+        assertEquals("0.9900 / +0.6303", state.recordedAskNetEdgeText)
+    }
+
+    @Test
+    fun `recorded ask stays frozen under historical lock`() {
+        val row =
+            prediction(
+                id = "ask-locked",
+                pUp = 0.3497,
+                pDown = 0.6503,
+                predictedPrice = 463.18,
+                venuePriceToBeat = 462.55,
+                settled = true,
+                realizedPrice = 461.85,
+                marketYesAskPrice = 0.87,
+                marketDownAskPrice = 0.13,
+            ).copy(netEdge = kotlin.math.abs(0.3497 - 0.87) - 0.01)
+        val snapshot = row.toSettlementSnapshot()
+        val state =
+            SnapshotPillMapper.map(
+                SnapshotPillInput(
+                    prediction = row,
+                    isHistoricalLocked = true,
+                    settlementSnapshot = snapshot,
+                    marketImpliedUpProb = 0.99,
+                    marketImpliedDownProb = 0.01,
+                    marketConnected = true,
+                    marketStatus = "Live",
+                ),
+            )
+        assertEquals("0.8700 / +0.5103", state.recordedAskNetEdgeText)
     }
 
     private fun metricRows(

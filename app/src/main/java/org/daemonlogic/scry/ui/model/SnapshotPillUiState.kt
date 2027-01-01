@@ -336,9 +336,25 @@ object SnapshotPillMapper {
                 else -> SnapshotPillTone.NEGATIVE
             }
 
-        val yesAsk = values.marketYesAskPrice.validMarketOddsOrNull()
-        val (boundUp, boundDown) = resolveObservedMarketOdds(values.marketYesAskPrice, values.marketDownAskPrice)
-        val displayedNetEdge = resolveDisplayNetEdge(values.netEdge, boundUp, boundDown)
+        val yesAskSource =
+            if (!input.isHistoricalLocked && effectiveMarketUpProb != null) {
+                effectiveMarketUpProb
+            } else {
+                values.marketYesAskPrice
+            }
+        val yesAsk = yesAskSource?.validMarketOddsOrNull()
+        val boundUpSource =
+            if (effectiveMarketUpProb != null) effectiveMarketUpProb else values.marketYesAskPrice
+        val boundDownSource =
+            if (effectiveMarketUpProb != null) effectiveMarketDownProb else values.marketDownAskPrice
+        val (boundUp, boundDown) = resolveObservedMarketOdds(boundUpSource, boundDownSource)
+        val liveNetEdge =
+            if (!input.isHistoricalLocked && effectiveMarketUpProb != null) {
+                kotlin.math.abs(prediction.pUp - effectiveMarketUpProb) - 0.01
+            } else {
+                values.netEdge
+            }
+        val displayedNetEdge = resolveDisplayNetEdge(liveNetEdge, boundUp, boundDown)
         val yesAskText = yesAsk?.let { format4(it) } ?: "--"
         val netEdgeText = displayedNetEdge?.let { signed4(it) } ?: "--"
         val brier = values.brierContribution?.let { format4(it) } ?: "--"
@@ -422,7 +438,7 @@ object SnapshotPillMapper {
     private fun probabilityPercent(probability: Double?): Double? = probability?.takeIf { it.isFinite() && it in 0.0..1.0 }?.times(100.0)
 
     private fun isStaleMarketStatus(status: String?): Boolean {
-        val value = status?.trim()?.lowercase(Locale.US) ?: return false
+        val value = status?.trim()?.lowercase(Locale.US) ?: return true
         if (value == "live") return false
         return value.contains("stale") ||
             value.contains("partial") ||
