@@ -307,6 +307,85 @@ class PredictionViewModelBddSpec {
         }
 
     @Test
+    fun `live venue quote shape populates up and down odds and logs exact unavailable reason`() =
+        runTest {
+            val dispatcher = UnconfinedTestDispatcher(testScheduler)
+            Dispatchers.setMain(dispatcher)
+            try {
+                val snapshots = MutableStateFlow<PredictionMarketSnapshot?>(null)
+                val client = FakePredictFunClient(snapshots)
+                val vm = PredictionViewModel(client)
+                val roundEndMs = 1_700_000_600_000L
+                val now = System.currentTimeMillis()
+                vm.setProbabilityTelemetry(pUp = 0.45, pDown = 0.55, netEdge = 0.12, gateReason = "TRADE")
+                vm.bindPredictionRound("BNB", "5m", roundEndMs, 0.45)
+                advanceUntilIdle()
+
+                val live =
+                    PredictFunClient(apiKey = "test-key").snapshotFromPayload(
+                        JSONObject(
+                            """{"marketId":"round-bnb-5m","updateTimestampMs":$now,"bestBid":{"price":0.40,"size":2000},"bestAsk":{"price":0.41,"size":1500}}""",
+                        ),
+                        "round-bnb-5m",
+                        0.45,
+                        now,
+                    )!!
+                snapshots.value = live
+                advanceUntilIdle()
+                val liveState = vm.uiState.value
+                assertTrue(liveState.predictionMarketConnected)
+                assertEquals(0.41, liveState.marketImpliedUpProb!!, 1e-9)
+                assertEquals(0.60, liveState.marketImpliedDownProb!!, 1e-9)
+
+                ShadowLog.clear()
+                val partial =
+                    PredictFunClient(apiKey = "test-key").snapshotFromPayload(
+                        JSONObject(
+                            """{"marketId":"round-bnb-5m","updateTimestampMs":$now,"bestAsk":{"price":0.41,"size":1500}}""",
+                        ),
+                        "round-bnb-5m",
+                        0.45,
+                        now,
+                    )!!
+                snapshots.value = partial
+                advanceUntilIdle()
+                val partialState = vm.uiState.value
+                assertEquals("PARTIAL_QUOTE", partialState.predictionMarketStatus)
+                assertNull(partialState.marketImpliedUpProb)
+                assertNull(partialState.marketImpliedDownProb)
+                assertTrue(
+                    "A missing Down ask must log the exact side",
+                    ShadowLog.getLogsForTag("PredictionViewModel").any {
+                        it.msg.contains("reason=partial_quote missing_no_ask")
+                    },
+                )
+
+                ShadowLog.clear()
+                val staleTs = now - PREDICT_MARKET_QUOTE_TTL_MS - 1L
+                val stale =
+                    PredictFunClient(apiKey = "test-key").snapshotFromPayload(
+                        JSONObject(
+                            """{"marketId":"round-bnb-5m","updateTimestampMs":$staleTs,"bestBid":[0.40,2000],"bestAsk":[0.41,1500]}""",
+                        ),
+                        "round-bnb-5m",
+                        0.45,
+                        staleTs,
+                    )!!
+                snapshots.value = stale
+                advanceUntilIdle()
+                assertEquals("Stale", vm.uiState.value.predictionMarketStatus)
+                assertTrue(
+                    "A stale quote must log ageMs and ttlMs",
+                    ShadowLog.getLogsForTag("PredictionViewModel").any {
+                        it.msg.contains("reason=stale_quote ageMs=") && it.msg.contains("ttlMs=$PREDICT_MARKET_QUOTE_TTL_MS")
+                    },
+                )
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
     fun `coin switch clears the old filter rows and counters`() {
         val vm = PredictionViewModel()
         vm.selectCoin("BTCUSDT")

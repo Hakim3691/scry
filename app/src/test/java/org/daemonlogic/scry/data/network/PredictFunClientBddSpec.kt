@@ -3,7 +3,9 @@ package org.daemonlogic.scry.data.network
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +33,66 @@ class PredictFunClientBddSpec {
     fun `upProbOf parses nested bid ask arrays`() {
         val source = repoFile("app/src/main/java/org/daemonlogic/scry/data/network/PredictFunClient.kt").readText()
         assertTrue(source.contains("is JSONArray"))
+    }
+
+    @Test
+    fun `live rest market quote derives down side from indexSet one book`() {
+        val client = PredictFunClient(apiKey = "test-key")
+        val payload =
+            JSONObject(
+                """{"success":true,"data":{"marketId":5836237,"updateTimestampMs":1700000300000,"bestBid":{"price":0.40,"size":2000},"bestAsk":{"price":0.41,"size":1500}}}""",
+            )
+        val data = payload.optJSONObject("data")!!
+        val snapshot = client.snapshotFromPayload(data, "5836237", 0.45, 1_700_000_300_000L)!!
+        assertEquals("5836237", snapshot.marketId)
+        assertEquals(0.40, snapshot.upBestBid!!, 1e-9)
+        assertEquals(0.41, snapshot.upBestAsk!!, 1e-9)
+        assertEquals(0.59, snapshot.downBestBid!!, 1e-9)
+        assertEquals(0.60, snapshot.downBestAsk!!, 1e-9)
+        assertEquals(0.405, snapshot.marketImpliedUpProb, 1e-9)
+        assertEquals(0.595, snapshot.marketImpliedDownProb!!, 1e-9)
+        assertNull(client.lastQuoteRejectReason)
+    }
+
+    @Test
+    fun `live ws top of book arrays derive both sides without a frame timestamp`() {
+        val client = PredictFunClient(apiKey = "test-key")
+        val root =
+            JSONObject(
+                """{"type":"M","topic":"predictTopOfBook/5836237","data":{"marketId":5836237,"bestBid":[0.40,2000],"bestAsk":[0.41,1500]}}""",
+            )
+        val data = root.optJSONObject("data")!!
+        val snapshot = client.snapshotFromPayload(data, "5836237", 0.45, 1_700_000_300_000L)!!
+        assertEquals("5836237", snapshot.marketId)
+        assertEquals(0.41, snapshot.upBestAsk!!, 1e-9)
+        assertEquals(0.60, snapshot.downBestAsk!!, 1e-9)
+        assertEquals(1_700_000_300_000L, snapshot.updateTimestampMs)
+        assertNull(client.lastQuoteRejectReason)
+    }
+
+    @Test
+    fun `empty and partial venue quotes report explicit reject reason`() {
+        val client = PredictFunClient(apiKey = "test-key")
+        val empty = JSONObject("""{"marketId":5836237,"updateTimestampMs":1700000300000}""")
+        assertNull(client.snapshotFromPayload(empty, "5836237", 0.45, 1_700_000_300_000L))
+        assertEquals("empty_book", client.lastQuoteRejectReason)
+
+        val partial =
+            JSONObject(
+                """{"marketId":5836237,"updateTimestampMs":1700000300000,"bestAsk":{"price":0.41,"size":1500}}""",
+            )
+        val snapshot = client.snapshotFromPayload(partial, "5836237", 0.45, 1_700_000_300_000L)!!
+        assertEquals(0.41, snapshot.upBestAsk!!, 1e-9)
+        assertNull("Up ask alone cannot fill the Down ask", snapshot.downBestAsk)
+        assertEquals("missing_down_ask", client.lastQuoteRejectReason)
+
+        val bidOnly =
+            JSONObject(
+                """{"marketId":5836237,"updateTimestampMs":1700000300000,"bestBid":{"price":0.40,"size":1500}}""",
+            )
+        val bidSnapshot = client.snapshotFromPayload(bidOnly, "5836237", 0.45, 1_700_000_300_000L)!!
+        assertNull(bidSnapshot.upBestAsk)
+        assertEquals("missing_up_ask", client.lastQuoteRejectReason)
     }
 
     @Test

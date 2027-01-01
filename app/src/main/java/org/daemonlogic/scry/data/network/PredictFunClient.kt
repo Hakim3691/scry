@@ -161,6 +161,8 @@ open class PredictFunClient(
         private set
     internal var lastRoundRejectReason: String? = null
         private set
+    internal var lastQuoteRejectReason: String? = null
+        private set
     private var seriesCacheStale: Boolean = false
     private val seriesCatalogMutex = Mutex()
     private val negativeCache = mutableMapOf<String, Pair<SeriesLookupResult, Long>>()
@@ -707,11 +709,27 @@ open class PredictFunClient(
                         // Seed the first quote from REST so the strip fills before the first frame arrives.
                         scope.launch {
                             if (this@PredictFunClient.marketId != boundMarketId) return@launch
-                            val payload = runCatching { fetchQuote(boundMarketId) }.getOrNull() ?: return@launch
+                            val payload =
+                                try {
+                                    fetchQuote(boundMarketId)
+                                } catch (e: PredictFunHttpException) {
+                                    Log.w(TAG, "QUOTE_REST_FAILED marketId=$boundMarketId status=${e.statusCode} apiCode=${e.apiCode.orEmpty()}")
+                                    return@launch
+                                } catch (e: IOException) {
+                                    Log.w(TAG, "QUOTE_REST_FAILED marketId=$boundMarketId reason=${e.message.orEmpty()}")
+                                    return@launch
+                                }
                             if (this@PredictFunClient.marketId != boundMarketId) return@launch
-                            val data = payload.optJSONObject("data") ?: payload
+                            val data =
+                                payload.optJSONObject("data")
+                                    ?: payload.takeIf { it.has("bestBid") || it.has("bestAsk") || it.has("outcomes") }
+                            if (data == null) {
+                                lastQuoteRejectReason = "quote_no_data"
+                                Log.w(TAG, "QUOTE_REJECT marketId=$boundMarketId reason=quote_no_data payload=${payload.toString().take(200)}")
+                                return@launch
+                            }
                             runCatching { publishSnapshot(data) }
-                                .onFailure { Log.d(TAG, "Ignoring malformed quote: ${it.message}") }
+                                .onFailure { Log.w(TAG, "QUOTE_REJECT marketId=$boundMarketId reason=malformed message=${it.message}") }
                         }
                     }
 
@@ -819,6 +837,7 @@ open class PredictFunClient(
                 ?: data.optLong("ts", 0L).takeIf { it > 0L }
                 ?: defaultTimestampMs
         val quotes = outcomeQuotes(data)
+        val resolvedMarketId = data.optString("marketId", fallbackMarketId)
         // Prefer a real outcome-derived value. A single-sided quote still emits so the
         // view model can reject it fail-closed and log the partial state.
         val upProb =
@@ -826,7 +845,30 @@ open class PredictFunClient(
                 ?: quotes.upAsk
                 ?: quotes.upBid
                 ?: upProbOf(data)
-                ?: return null
+        if (upProb == null) {
+            lastQuoteRejectReason = "empty_book"
+            Log.w(
+                TAG,
+                "QUOTE_REJECT marketId=$resolvedMarketId reason=empty_book " +
+                    "bestBid=${data.has("bestBid")} bestAsk=${data.has("bestAsk")} " +
+                    "outcomes=${data.optJSONArray("outcomes")?.length() ?: -1}",
+            )
+            return null
+        }
+        val missingSide =
+            when {
+                quotes.upAsk == null -> "missing_up_ask"
+                quotes.downAsk == null -> "missing_down_ask"
+                else -> null
+            }
+        lastQuoteRejectReason = missingSide
+        if (missingSide != null) {
+            Log.w(
+                TAG,
+                "QUOTE_PARTIAL marketId=$resolvedMarketId reason=$missingSide " +
+                    "upBid=${quotes.upBid} upAsk=${quotes.upAsk} downBid=${quotes.downBid} downAsk=${quotes.downAsk}",
+            )
+        }
         val rawEndsAt =
             data.optLong("endsAt", 0L).takeIf { it > 0L }
                 ?: data.optLong("endsAtMs", 0L).takeIf { it > 0L }
@@ -934,11 +976,17 @@ open class PredictFunClient(
             val topDownAsk = priceOf(data, "downBestAsk", "downAsk", "noBestAsk", "noAsk")
             upBid = topUpBid ?: priceOf(data, "bestBid", "bestBidPrice", "bid", "bidPrice")
             upAsk = topUpAsk ?: priceOf(data, "bestAsk", "bestAskPrice", "ask", "askPrice")
-            downBid = topDownBid
-            downAsk = topDownAsk
+            // Predict.fun quotes the book against outcome indexSet 1 (Up/Yes). The
+            // Down/No side is the real complement of that book: bid = 1 - Up ask,
+            // ask = 1 - Up bid. Missing Up levels still yield a missing Down level.
+            downBid = topDownBid ?: upAsk?.let(::complementPrice)
+            downAsk = topDownAsk ?: upBid?.let(::complementPrice)
         }
         return OutcomeQuotes(upBid = upBid, upAsk = upAsk, downBid = downBid, downAsk = downAsk)
     }
+
+    /** Complement of one Yes/Up book level, rounded to six decimals as the venue documents. */
+    private fun complementPrice(price: Double): Double = kotlin.math.round((1.0 - price) * 1_000_000.0) / 1_000_000.0
 
     /** Reads a top-of-book price whether it arrives as an object, a `[price, size]` array, or a bare number. */
     private fun priceOf(

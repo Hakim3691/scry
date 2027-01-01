@@ -404,7 +404,22 @@ class PredictionViewModel(
                                     isMarketStale = false,
                                 )
                         } else {
-                            val reason = if (!fresh) "stale_quote" else "partial_quote"
+                            val missingSide =
+                                when {
+                                    up == null && down == null -> "missing_yes_and_no_ask"
+                                    up == null -> "missing_yes_ask"
+                                    down == null -> "missing_no_ask"
+                                    else -> "unknown"
+                                }
+                            val reason =
+                                if (!fresh) {
+                                    "stale_quote ageMs=$ageMs ttlMs=$PREDICT_MARKET_QUOTE_TTL_MS"
+                                } else {
+                                    "partial_quote $missingSide upBestAsk=${snapshotForMarket.upBestAsk} " +
+                                        "downBestAsk=${snapshotForMarket.downBestAsk} " +
+                                        "upMid=${snapshotForMarket.marketImpliedUpProb} " +
+                                        "downMid=${snapshotForMarket.marketImpliedDownProb}"
+                                }
                             val status = if (!fresh) "Stale" else "PARTIAL_QUOTE"
                             logQuote(
                                 "skip",
